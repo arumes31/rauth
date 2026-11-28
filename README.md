@@ -69,11 +69,11 @@ You need Docker with Compose, a domain with HTTPS (passkeys require a secure con
 git clone https://github.com/arumes31/rauth.git
 cd rauth
 cp example.env .env   # set SERVER_SECRET, COOKIE_DOMAIN, PUBLIC_URL, MAXMIND_*, INITIAL_*, REDIS_PASSWORD, POSTGRES_PASSWORD
-sudo chown -R 10001:10001 geoip-data   # Linux only: the image runs as UID 10001
+mkdir -p geoip-data && sudo chown -R 10001:10001 geoip-data   # Linux only: the image runs as UID 10001
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-Then open `https://auth.example.com/rauthmgmt`, sign in with `INITIAL_USER` / `INITIAL_PASSWORD`, enrol a passkey or TOTP, and [configure your proxy](#proxy-integration). The full walkthrough is in the [deployment guide](#deployment-guide).
+Route `auth.example.com` to RAuth as a plain reverse proxy (no auth subrequest; see [nginx](#nginx)). Then open `https://auth.example.com/rauthmgmt`, sign in with `INITIAL_USER` / `INITIAL_PASSWORD`, enrol a passkey or TOTP, and [protect your apps](#proxy-integration). The full walkthrough is in the [deployment guide](#deployment-guide).
 
 ## Proxy integration
 
@@ -85,7 +85,7 @@ RAuth acts as an "Authorizer" for Nginx. When a request hits your proxy, Nginx p
 # 1. Define the RAuth validation endpoint
 location = /rauth-verify {
     internal;
-    proxy_pass http://rauth-auth-service/rauthvalidate;
+    proxy_pass http://rauth-auth-service:8080/rauthvalidate;
     proxy_pass_request_body off;
     proxy_set_header Content-Length "";
     proxy_set_header X-Original-URI $request_uri;
@@ -258,7 +258,8 @@ command with the intended PostgreSQL configuration while the prior RAuth/feed
 route is still available. It creates the catalog, validates the real HTTPS
 feed and stores its first version. This pre-cutover step avoids a startup loop
 when the feed URL itself is behind RAuth. Do not activate routes until the
-bootstrap reports ready. Missing default data denies affected public URLs;
+bootstrap reports ready. On a cluster node, run it with Control-role bootstrap
+configuration; other roles exit before connecting. Missing default data denies affected public URLs;
 it never silently permits unrestricted access.
 
 Downloads are bounded to 10 MiB decompressed / 500,000 prefixes per feed,
@@ -536,7 +537,7 @@ The application container runs read-only, with all capabilities dropped and `no-
 
 The application image runs as UID/GID `10001`. On Linux hosts, make sure the
 `geoip-data` directory is writable by that identity before starting the stack
-(for example, `sudo chown -R 10001:10001 geoip-data`).
+(for example, `mkdir -p geoip-data && sudo chown -R 10001:10001 geoip-data`).
 
 #### Option B: Build from source
 If you are modifying the codebase, use [`docker-compose.yml`](docker-compose.yml), which builds the image locally:
