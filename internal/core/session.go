@@ -5,20 +5,16 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+
+	"github.com/redis/go-redis/v9"
 )
 
-// SessionBindingValid enforces the geo-fence and device binding of an existing
-// session for the current request. It is shared by the forward-auth endpoint
-// (/rauthvalidate) and AuthMiddleware so a stolen cookie is rejected the same
-// way on rauth's own pages. On any violation the session is invalidated and
-// false is returned.
-func SessionBindingValid(cfg *Config, req *http.Request, token, redisKey string, data map[string]string, clientIP string) bool {
-	valid, err := SessionBindingAuthorization(cfg, req, token, redisKey, data, clientIP)
-	return valid && err == nil
-}
-
-// SessionBindingAuthorization distinguishes a binding violation from a failed
-// persistence operation, without admitting a request in either case.
+// SessionBindingAuthorization enforces the geo-fence and device binding of an
+// existing session for the current request, shared by the forward-auth
+// endpoint and AuthMiddleware so a stolen cookie is rejected the same way on
+// rauth's own pages. On a violation the session is invalidated. It
+// distinguishes a binding violation from a failed persistence operation,
+// without admitting a request in either case.
 func SessionBindingAuthorization(cfg *Config, req *http.Request, token, redisKey string, data map[string]string, clientIP string) (bool, error) {
 	valid, err := sessionGeoAuthorization(req.Context(), cfg, token, redisKey, data, clientIP, CountryCodeForContext(req.Context(), clientIP))
 	if err != nil || !valid {
@@ -46,6 +42,16 @@ func invalidateSession(token, redisKey string, data map[string]string, clientIP 
 	TokenDB.Del(Ctx, redisKey)
 }
 
+// hsetExistingScript sets one field (ARGV[1] = ARGV[2]) only on an existing
+// hash, like restampScript, so it never re-creates a deleted session.
+var hsetExistingScript = redis.NewScript(`
+if redis.call("EXISTS", KEYS[1]) == 1 then
+	redis.call("HSET", KEYS[1], ARGV[1], ARGV[2])
+	return 1
+end
+return 0
+`)
+
 // sessionGeoAuthorization rejects geo-fence violations and distinguishes failed country persistence.
 func sessionGeoAuthorization(ctx context.Context, cfg *Config, token, redisKey string, data map[string]string, clientIP, currentCountry string) (bool, error) {
 	if !cfg.IsCountryAllowed(currentCountry) {
@@ -72,8 +78,14 @@ func sessionGeoAuthorization(ctx context.Context, cfg *Config, token, redisKey s
 					return false, nil
 				}
 			} else {
-				if err := TokenDB.HSet(ctx, redisKey, "country", currentCountry).Err(); err != nil {
+				// Only update a still-existing hash: a plain HSET would re-create
+				// a session deleted meanwhile, without a TTL.
+				changed, err := hsetExistingScript.Run(ctx, TokenDB, []string{redisKey}, "country", currentCountry).Int()
+				if err != nil {
 					return false, err
+				}
+				if changed == 0 {
+					return false, nil
 				}
 			}
 			return true, nil

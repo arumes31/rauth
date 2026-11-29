@@ -119,7 +119,14 @@ func (h *AuthHandler) ssoSession(c *echo.Context, cookieName, audience string) (
 	if err != nil {
 		return "", err
 	}
-	if !ok || !core.SessionBindingValid(h.Cfg, c.Request(), token, "X-rauth-authtoken="+token, data, c.RealIP()) {
+	if !ok {
+		return "", authstate.ErrNotFound
+	}
+	bound, err := core.SessionBindingAuthorization(h.Cfg, c.Request(), token, "X-rauth-authtoken="+token, data, c.RealIP())
+	if err != nil {
+		return "", err // a failed binding write is retryable, not a logout
+	}
+	if !bound {
 		return "", authstate.ErrNotFound
 	}
 	// The SQL store won't let retired grace tokens mint new authorizations.

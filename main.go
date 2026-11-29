@@ -815,22 +815,17 @@ func initializeSystemMode(cfg *core.Config, cluster bool) func() {
 // trusted proxy. Trusted proxies are configured explicitly via TRUSTED_PROXIES
 // (IPs/CIDRs). When it is unset, a legacy "smart" mode treats any private or
 // loopback peer (e.g. a Docker-network proxy) as trusted; that mode relies on the
-// proxy overwriting X-Real-IP and should be replaced by an explicit list.
+// proxy overwriting X-Real-IP and should be replaced by an explicit list. The
+// peer rule is cfg.IsTrustedProxyPeer, shared with bypass and request feeds.
 func CreateIPExtractor(cfg *core.Config) echo.IPExtractor {
 	explicit := len(cfg.TrustedProxies) > 0
-	isTrustedProxy := func(ip string) bool {
-		if explicit {
-			return cfg.IsIPAllowed(ip, cfg.TrustedProxies)
-		}
-		return core.IsPrivateIP(ip)
-	}
 
 	return func(req *http.Request) string {
 		remoteHost, _, _ := net.SplitHostPort(req.RemoteAddr)
 		if remoteHost == "" {
 			remoteHost = req.RemoteAddr
 		}
-		peerTrusted := isTrustedProxy(remoteHost)
+		peerTrusted := cfg.IsTrustedProxyPeer(remoteHost)
 
 		// With an explicit proxy allowlist, a peer outside it can never choose
 		// its own IP through headers, whatever the TRUST_* flags say.
@@ -886,7 +881,7 @@ func CreateIPExtractor(cfg *core.Config) echo.IPExtractor {
 			// only the hop it appended (the rightmost) is trustworthy. Walking
 			// further left past "private" hops would skip the real client's own
 			// LAN address and return an entry the client wrote itself.
-			walkTrust := isTrustedProxy
+			walkTrust := cfg.IsTrustedProxyPeer
 			if !explicit {
 				walkTrust = func(string) bool { return false }
 			}

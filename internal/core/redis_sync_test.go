@@ -87,18 +87,17 @@ func TestSyncSessionIndexes(t *testing.T) {
 
 				TokenDB.SAdd(Ctx, "user_sessions:user1", "invalid_token")
 
-				TokenDB.SAdd(Ctx, "ip_sessions:10.0.0.1", "valid_ip_token")
-				TokenDB.HSet(Ctx, "X-rauth-authtoken=valid_ip_token", "status", "valid")
-
-				TokenDB.SAdd(Ctx, "ip_sessions:10.0.0.1", "invalid_ip_token")
+				// Production indexes every token under both its user and its IP.
+				TokenDB.SAdd(Ctx, "ip_sessions:10.0.0.1", "valid_token")
+				TokenDB.SAdd(Ctx, "ip_sessions:10.0.0.1", "invalid_token")
 			},
-			expected: 2,
+			expected: 1,
 			checkFunc: func(t *testing.T) {
 				assert.False(t, TokenDB.SIsMember(Ctx, "user_sessions:user1", "invalid_token").Val())
-				assert.False(t, TokenDB.SIsMember(Ctx, "ip_sessions:10.0.0.1", "invalid_ip_token").Val())
+				assert.False(t, TokenDB.SIsMember(Ctx, "ip_sessions:10.0.0.1", "invalid_token").Val())
 
 				assert.True(t, TokenDB.SIsMember(Ctx, "user_sessions:user1", "valid_token").Val())
-				assert.True(t, TokenDB.SIsMember(Ctx, "ip_sessions:10.0.0.1", "valid_ip_token").Val())
+				assert.True(t, TokenDB.SIsMember(Ctx, "ip_sessions:10.0.0.1", "valid_token").Val())
 			},
 		},
 	}
@@ -147,51 +146,6 @@ func TestReconcileIndexSets(t *testing.T) {
 			tt.setup()
 			count := reconcileIndexSets(tt.pattern)
 			assert.Equal(t, tt.expected, count)
-			tt.checkFunc(t)
-		})
-	}
-}
-
-func TestAddIPSessionIndex(t *testing.T) {
-	mr := setupTestRedis(t)
-	defer mr.Close()
-
-	tests := []struct {
-		name      string
-		ip        string
-		token     string
-		setup     func()
-		checkFunc func(*testing.T)
-	}{
-		{
-			name:  "Add new IP session index",
-			ip:    "192.168.1.1",
-			token: "token1",
-			setup: func() {},
-			checkFunc: func(t *testing.T) {
-				res := TokenDB.SIsMember(Ctx, "ip_sessions:192.168.1.1", "token1").Val()
-				assert.True(t, res)
-			},
-		},
-		{
-			name:  "Add another token to existing IP session index",
-			ip:    "192.168.1.1",
-			token: "token2",
-			setup: func() {
-				TokenDB.SAdd(Ctx, "ip_sessions:192.168.1.1", "token1")
-			},
-			checkFunc: func(t *testing.T) {
-				res := TokenDB.SIsMember(Ctx, "ip_sessions:192.168.1.1", "token2").Val()
-				assert.True(t, res)
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			mr.FlushAll()
-			tt.setup()
-			AddIPSessionIndex(tt.ip, tt.token)
 			tt.checkFunc(t)
 		})
 	}

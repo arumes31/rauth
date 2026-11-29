@@ -96,10 +96,15 @@ func DeleteAuthArtifact(kind AuthArtifactKind, id string) error {
 	return artifactAuthority().Delete(Ctx, kind, id)
 }
 
+// EnrollmentTTL bounds a 2FA enrollment: the pending token, its cookie and
+// the displayed secret share it, so the secret cannot expire (and be replaced)
+// while the user is still typing a code for it.
+const EnrollmentTTL = 10 * time.Minute
+
 // EnrollmentSecretValue makes repeated page loads and node handoffs display the
 // same temporary secret. Only an expired secret can be replaced.
 func EnrollmentSecretValue(id, user, gen, candidate string) (string, error) {
-	if err := StoreAuthArtifact(EnrollmentSecret, id, []byte(candidate), user, gen, 5*time.Minute); err != nil && !errors.Is(err, authstate.ErrConflict) {
+	if err := StoreAuthArtifact(EnrollmentSecret, id, []byte(candidate), user, gen, EnrollmentTTL); err != nil && !errors.Is(err, authstate.ErrConflict) {
 		return "", err
 	}
 	value, err := GetAuthArtifact(EnrollmentSecret, id)

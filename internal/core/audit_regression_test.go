@@ -1,7 +1,9 @@
 package core
 
 import (
+	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -242,4 +244,115 @@ func TestRegression_RestampOnlyExistingSession(t *testing.T) {
 	TokenDB.HSet(Ctx, "X-rauth-authtoken=live", "status", "valid")
 	require.NoError(t, RestampSession("live", "5"))
 	assert.Equal(t, "5", TokenDB.HGet(Ctx, "X-rauth-authtoken=live", "auth_gen").Val())
+}
+
+// The enrollment secret must outlive the user typing a code for it: it shares
+// the pending enrollment token's lifetime instead of expiring halfway.
+func TestRegression_EnrollmentSecretLivesAsLongAsEnrollment(t *testing.T) {
+	newRegressionRedis(t)
+	id := "enroll-ttl-token"
+	_, err := EnrollmentSecretValue(id, "enroll-ttl-user", "0", "SECRET")
+	require.NoError(t, err)
+	assert.Greater(t, TokenDB.TTL(Ctx, "pending_setup_secret:"+id).Val(), 9*time.Minute)
+}
+
+// Logging out with a token still in its rotation grace period must also end
+// its successor in Redis mode, as SQL mode revokes the whole family.
+func TestRegression_RedisRevokeEndsRotatedSuccessor(t *testing.T) {
+	newRegressionRedis(t)
+	require.NoError(t, StoreSession("old-tok", "rot-user", "203.0.113.9", map[string]interface{}{"status": "valid", "username": "rot-user", "ip": "203.0.113.9"}, time.Hour))
+	rotated, err := RotateSession("old-tok", "new-tok", "rot-user", "203.0.113.9", time.Now().Unix(), time.Hour, 30*time.Second)
+	require.NoError(t, err)
+	require.True(t, rotated)
+
+	require.NoError(t, RevokeAuthSession(Ctx, "old-tok"))
+	assert.Zero(t, TokenDB.Exists(Ctx, "X-rauth-authtoken=old-tok", "X-rauth-authtoken=new-tok").Val())
+	assert.False(t, TokenDB.SIsMember(Ctx, "user_sessions:rot-user", "new-tok").Val())
+	assert.False(t, TokenDB.SIsMember(Ctx, "ip_sessions:203.0.113.9", "new-tok").Val())
+}
+
+// A step-up that replaced the rotation successor must not let a revoke of the
+// grace token miss the replacement: the whole browser family goes.
+func TestRegression_RedisRevokeEndsStepUpReplacementOfSuccessor(t *testing.T) {
+	newRegressionRedis(t)
+	require.NoError(t, StoreSession("a-tok", "fam-user", "203.0.113.9", map[string]interface{}{"status": "valid", "username": "fam-user", "ip": "203.0.113.9"}, time.Hour))
+	require.NoError(t, StoreSession("other-tok", "fam-user", "203.0.113.9", map[string]interface{}{"status": "valid", "username": "fam-user", "ip": "203.0.113.9"}, time.Hour))
+	rotated, err := RotateSession("a-tok", "b-tok", "fam-user", "203.0.113.9", time.Now().Unix(), time.Hour, 30*time.Second)
+	require.NoError(t, err)
+	require.True(t, rotated)
+	replaced, err := ReplaceSession("b-tok", "c-tok")
+	require.NoError(t, err)
+	require.True(t, replaced)
+
+	require.NoError(t, RevokeAuthSession(Ctx, "a-tok"))
+	assert.Zero(t, TokenDB.Exists(Ctx, "X-rauth-authtoken=a-tok", "X-rauth-authtoken=b-tok", "X-rauth-authtoken=c-tok").Val())
+	assert.False(t, TokenDB.SIsMember(Ctx, "user_sessions:fam-user", "c-tok").Val())
+	assert.EqualValues(t, 1, TokenDB.Exists(Ctx, "X-rauth-authtoken=other-tok").Val(), "another login of the same user must survive")
+}
+
+// rotateAfterReadHook rotates the session from a second client right after
+// the revoke's first command on the session key, emulating a concurrent
+// validate that rotates between the revoke's read and its deletes.
+type rotateAfterReadHook struct {
+	other *redis.Client
+	fired bool
+}
+
+func (h *rotateAfterReadHook) DialHook(next redis.DialHook) redis.DialHook { return next }
+func (h *rotateAfterReadHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+func (h *rotateAfterReadHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		err := next(ctx, cmd)
+		if !h.fired && slices.Contains(cmd.Args(), any("X-rauth-authtoken=race-a")) {
+			h.fired = true
+			TokenDB, h.other = h.other, TokenDB
+			_, _ = RotateSession("race-a", "race-b", "race-user", "203.0.113.9", time.Now().Unix(), time.Hour, 30*time.Second)
+			TokenDB, h.other = h.other, TokenDB
+		}
+		return err
+	}
+}
+
+// A rotation racing a Redis revoke must never leave a live successor.
+func TestRegression_RedisRevokeIsAtomicAgainstRotation(t *testing.T) {
+	newRegressionRedis(t)
+	require.NoError(t, StoreSession("race-a", "race-user", "203.0.113.9", map[string]interface{}{"status": "valid", "username": "race-user", "ip": "203.0.113.9"}, time.Hour))
+	primary := TokenDB
+	revoker := redis.NewClient(&redis.Options{Addr: primary.Options().Addr})
+	t.Cleanup(func() { _ = revoker.Close() })
+	revoker.AddHook(&rotateAfterReadHook{other: primary})
+	TokenDB = revoker
+	t.Cleanup(func() { TokenDB = primary })
+
+	require.NoError(t, RevokeAuthSession(Ctx, "race-a"))
+	assert.Zero(t, primary.Exists(Ctx, "X-rauth-authtoken=race-a", "X-rauth-authtoken=race-b").Val())
+}
+
+// Lenient geo mode must not re-create a session deleted meanwhile as a
+// TTL-less hash holding only the country.
+func TestRegression_LenientGeoDoesNotResurrectSession(t *testing.T) {
+	newRegressionRedis(t)
+	cfg := &Config{GeoChangeMode: "lenient"}
+	data := map[string]string{"username": "geo-user", "country": "AT"}
+	valid, err := sessionGeoAuthorization(Ctx, cfg, "gone", "X-rauth-authtoken=gone", data, "203.0.113.10", "DE")
+	require.NoError(t, err)
+	assert.False(t, valid)
+	assert.Zero(t, TokenDB.Exists(Ctx, "X-rauth-authtoken=gone").Val())
+}
+
+// A successful validate refreshes the Redis TTL only once it has run down a
+// little (same bound as SQL mode), not on every request.
+func TestRegression_RedisRefreshIsThrottled(t *testing.T) {
+	newRegressionRedis(t)
+	key := "X-rauth-authtoken=fresh"
+	TokenDB.HSet(Ctx, key, "status", "valid")
+	TokenDB.Expire(Ctx, key, time.Hour-10*time.Second)
+	RefreshSession("fresh", time.Hour)
+	assert.LessOrEqual(t, TokenDB.TTL(Ctx, key).Val(), time.Hour-10*time.Second, "fresh session must not be rewritten")
+
+	TokenDB.Expire(Ctx, key, time.Minute)
+	RefreshSession("fresh", time.Hour)
+	assert.Equal(t, time.Hour, TokenDB.TTL(Ctx, key).Val(), "run-down session must be extended")
 }

@@ -31,7 +31,7 @@ func setupHandlersTest(t *testing.T) {
 		if err != nil {
 			t.Fatalf("failed to generate test dummy hash: %v", err)
 		}
-		dummyBcryptHash = string(cheapHash)
+		dummyBcryptHash = func() string { return string(cheapHash) }
 		s, err := miniredis.Run()
 		if err != nil {
 			t.Fatalf("failed to run miniredis: %v", err)
@@ -101,7 +101,7 @@ func mustGen(t *testing.T, username string) string {
 }
 
 // seedAccount creates a minimal user record so sessions issued for username
-// pass core.SessionAuthorized (which rejects sessions of non-existent accounts).
+// pass core.SessionAuthorization (which rejects sessions of non-existent accounts).
 func seedAccount(t *testing.T, username string) {
 	t.Helper()
 	if err := core.PutUser(core.User{Username: username}); err != nil {

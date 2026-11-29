@@ -51,7 +51,7 @@ func AuthMiddleware(cfg *core.Config) echo.MiddlewareFunc {
 
 			// Reject sessions of deleted accounts or ones issued before the
 			// user's last credential change (see core.BumpAuthGeneration). Not
-			// deleted here: SessionAuthorized also fails closed on transient
+			// deleted here: SessionAuthorization also fails closed on transient
 			// Redis errors, which must not destroy a valid session.
 			authorized, authErr := core.SessionAuthorization(c.Request().Context(), data)
 			if authErr != nil {

@@ -12,6 +12,7 @@ import (
 	"rauth/internal/core"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/labstack/echo/v5"
@@ -23,11 +24,21 @@ type AuthHandler struct {
 	Cfg *core.Config
 }
 
-// dummyBcryptHash is a valid bcrypt hash of a random value used to perform a
-// constant-time comparison when no real user/credential exists, mitigating
-// username-enumeration timing attacks. It is a var so tests can substitute a
-// low-cost hash; production code never reassigns it.
-var dummyBcryptHash = "$2a$12$WJlQ/t/NbjXzEfIi2P54vecljh4fSRxYOkWj5Kbs7hM0eZFmL/Nyq"
+// dummyBcryptHash returns a bcrypt hash used to perform a constant-time
+// comparison when no real user/credential exists, mitigating
+// username-enumeration timing attacks. It is built once, on first use (after
+// main has applied BCRYPT_COST), so its cost matches real password hashes. It
+// is a var so tests can substitute a low-cost hash.
+var dummyBcryptHash = sync.OnceValue(newDummyHash)
+
+func newDummyHash() string {
+	hash, err := core.HashPassword("rauth-timing-dummy")
+	if err != nil {
+		// Never compare against an empty hash: that returns instantly.
+		return "$2a$12$WJlQ/t/NbjXzEfIi2P54vecljh4fSRxYOkWj5Kbs7hM0eZFmL/Nyq"
+	}
+	return hash
+}
 
 const (
 	// pendingTokenBytes sizes the short-lived 2FA/setup pending tokens.
@@ -385,7 +396,7 @@ func (h *AuthHandler) checkUserThrottling(c *echo.Context, username string) (boo
 	if username != "" && core.IsRateLimitExceeded(loginFailUserKey(username, clientIP), h.Cfg.RateLimitLoginFailUserMax) {
 		slog.Warn("Login user rate limit exceeded", "username", username, "ip", clientIP)
 		// We still do the password check work to prevent timing attacks, but we will return 429
-		core.CheckPasswordHash("dummy", dummyBcryptHash)
+		core.CheckPasswordHash("dummy", dummyBcryptHash())
 		return true, c.Render(http.StatusTooManyRequests, "login.html", map[string]interface{}{"error": "This account is temporarily locked due to too many failed attempts.", "csrf": c.Get("csrf"), "rd": getRD(c)})
 	}
 	return false, nil
@@ -415,13 +426,14 @@ func (h *AuthHandler) verifyCredentials(username, password string) (*core.User, 
 		valid = core.CheckPasswordHash(password, userRecord.Password)
 	} else {
 		// Dummy hash to simulate work
-		core.CheckPasswordHash(password, dummyBcryptHash)
+		core.CheckPasswordHash(password, dummyBcryptHash())
 		valid = false
 	}
 
 	if !valid {
 		return nil, false
 	}
+	core.UpgradePasswordHash(username, password, userRecord.Password)
 	return &userRecord, true
 }
 
@@ -502,7 +514,7 @@ func (h *AuthHandler) initiate2FASetupSession(c *echo.Context, username, authGen
 		HttpOnly: true,
 		Secure:   true,
 		SameSite: http.SameSiteLaxMode,
-		Expires:  time.Now().Add(10 * time.Minute),
+		Expires:  time.Now().Add(core.EnrollmentTTL),
 	})
 
 	redirectURL := "/rauthsetup2fa"
@@ -820,7 +832,7 @@ func (h *AuthHandler) issueSetupToken(username, authGen string) string {
 		return ""
 	}
 	token := hex.EncodeToString(b)
-	if err := core.StoreAuthArtifact(core.PendingEnrollment, token, []byte(core.PendingTokenValue(username, authGen)), username, authGen, 10*time.Minute); err != nil {
+	if err := core.StoreAuthArtifact(core.PendingEnrollment, token, []byte(core.PendingTokenValue(username, authGen)), username, authGen, core.EnrollmentTTL); err != nil {
 		slog.Error("Failed to store login challenge", "error", err)
 		return ""
 	}
