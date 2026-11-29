@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
+  <title id="title">RAuth</title>
+  <desc id="desc">RAuth is a self-hosted forward-auth gate. Your reverse proxy asks RAuth about every request; RAuth answers 200 to let it through or 401 to send the visitor to its passkey and TOTP login.</desc>
+  <rect width="1200" height="360" rx="16" fill="#0d0606"/>
+  <rect x="1" y="1" width="1198" height="358" rx="15" fill="none" stroke="#3a1414" stroke-width="2"/>
+
+  <g font-family="'Courier New', Courier, ui-monospace, monospace">
+    <text x="64" y="100" font-size="20" fill="#9a6b6b" letter-spacing="3">SELF-HOSTED FORWARD AUTH · GO</text>
+    <text x="60" y="188" font-size="88" font-weight="700" fill="#ef4444" letter-spacing="6">RAUTH</text>
+    <text x="64" y="248" font-size="28" fill="#f3e6e6">Passkey + TOTP login in front</text>
+    <text x="64" y="286" font-size="28" fill="#f3e6e6">of every app behind your proxy.</text>
+  </g>
+
+  <!-- request flow: proxy asks rauth, rauth answers -->
+  <g font-family="'Courier New', Courier, ui-monospace, monospace" font-size="22">
+    <rect x="700" y="60" width="200" height="64" rx="8" fill="#1a0a0a" stroke="#5c2020" stroke-width="2"/>
+    <text x="800" y="100" fill="#f3e6e6" text-anchor="middle">your proxy</text>
+
+    <line x1="800" y1="124" x2="800" y2="168" stroke="#ef4444" stroke-width="3"/>
+    <path d="M792 160 L800 174 L808 160 Z" fill="#ef4444"/>
+    <text x="788" y="154" font-size="20" fill="#9a6b6b" text-anchor="end">/rauthvalidate</text>
+
+    <rect x="700" y="176" width="200" height="64" rx="8" fill="#2a0c0c" stroke="#ef4444" stroke-width="2"/>
+    <text x="800" y="216" fill="#ef4444" text-anchor="middle" font-weight="700">RAuth</text>
+
+    <line x1="900" y1="208" x2="960" y2="208" stroke="#5c2020" stroke-width="3"/>
+    <line x1="960" y1="208" x2="960" y2="92" stroke="#5c2020" stroke-width="3"/>
+    <line x1="960" y1="208" x2="960" y2="292" stroke="#5c2020" stroke-width="3"/>
+
+    <line x1="960" y1="92" x2="988" y2="92" stroke="#22c55e" stroke-width="3"/>
+    <path d="M982 84 L996 92 L982 100 Z" fill="#22c55e"/>
+    <rect x="1000" y="60" width="140" height="64" rx="8" fill="#0b1a10" stroke="#22c55e" stroke-width="2"/>
+    <text x="1070" y="90" fill="#22c55e" text-anchor="middle" font-weight="700">200</text>
+    <text x="1070" y="112" font-size="18" fill="#a7d8b5" text-anchor="middle">to your app</text>
+
+    <line x1="960" y1="292" x2="988" y2="292" stroke="#ef4444" stroke-width="3"/>
+    <path d="M982 284 L996 292 L982 300 Z" fill="#ef4444"/>
+    <rect x="1000" y="260" width="140" height="64" rx="8" fill="#1a0a0a" stroke="#ef4444" stroke-width="2"/>
+    <text x="1070" y="290" fill="#ef4444" text-anchor="middle" font-weight="700">401</text>
+    <text x="1070" y="312" font-size="18" fill="#e7b4b4" text-anchor="middle">to login</text>
+
+  </g>
+</svg>

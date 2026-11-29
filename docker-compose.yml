@@ -76,6 +76,10 @@ services:
       - SMTP_PASS=${SMTP_PASS}
       - SMTP_FROM=${SMTP_FROM}
       - SMTP_TLS=${SMTP_TLS:-}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - GEO_CHANGE_MODE=${GEO_CHANGE_MODE:-strict}
+      - PWD_CHECK_COMMON=${PWD_CHECK_COMMON:-true}
+      - BCRYPT_COST=${BCRYPT_COST:-12}
     depends_on:
       rauth-auth-redis:
         condition: service_started
