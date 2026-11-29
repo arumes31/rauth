@@ -100,32 +100,38 @@ func RevokeAuthSession(ctx context.Context, token string) error {
 	if TokenDB == nil {
 		return errors.New("session authority unavailable")
 	}
-	key := "X-rauth-authtoken=" + token
-	fields, err := TokenDB.HMGet(ctx, key, "username", "ip", "rotated_to").Result()
-	if err != nil {
-		return err
-	}
-	user, _ := fields[0].(string)
-	ip, _ := fields[1].(string)
-	// A token still in its rotation grace period has a live successor (a copy
-	// of this hash); revoke it too, as SQL mode revokes the whole family.
-	tokens := []string{token}
-	if next, _ := fields[2].(string); next != "" {
-		tokens = append(tokens, next)
-	}
-	pipe := TokenDB.TxPipeline()
-	for _, t := range tokens {
-		pipe.Del(ctx, "X-rauth-authtoken="+t, "bypass_unlock:"+t)
-		if user != "" {
-			pipe.SRem(ctx, "user_sessions:"+user, t)
-		}
-		if ip != "" {
-			pipe.SRem(ctx, "ip_sessions:"+ip, t)
-		}
-	}
-	_, err = pipe.Exec(ctx)
-	return err
+	return revokeFamilyScript.Run(ctx, TokenDB, []string{"X-rauth-authtoken=" + token}, token).Err()
 }
+
+// revokeFamilyScript deletes a session together with every live token of its
+// browser family (a rotation successor, or the token a step-up replaced that
+// successor with), their bypass grants and index entries, in one atomic step:
+// a rotation racing the revoke either finishes first and is swept, or finds
+// the old hash gone and does nothing (rotateScript requires it to exist).
+//
+// KEYS: session hash. ARGV: token.
+var revokeFamilyScript = redis.NewScript(`
+local f = redis.call("HMGET", KEYS[1], "username", "ip", "rotated_to", "session_family")
+local user, family = f[1], f[4]
+local victims = {ARGV[1]}
+if f[3] then victims[#victims + 1] = f[3] end
+if user and family then
+	for _, t in ipairs(redis.call("SMEMBERS", "user_sessions:" .. user)) do
+		if redis.call("HGET", "X-rauth-authtoken=" .. t, "session_family") == family then
+			victims[#victims + 1] = t
+		end
+	end
+end
+for _, t in ipairs(victims) do
+	local key = "X-rauth-authtoken=" .. t
+	local ip = redis.call("HGET", key, "ip") or f[2]
+	redis.call("DEL", key, "bypass_unlock:" .. t)
+	if user then redis.call("SREM", "user_sessions:" .. user, t) end
+	if ip then redis.call("SREM", "ip_sessions:" .. ip, t) end
+end
+return #victims
+`)
+
 func storeSQLSession(token, username, ip string, fields map[string]interface{}, validity time.Duration) error {
 	data := make(map[string]string, len(fields))
 	for key, value := range fields {

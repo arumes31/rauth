@@ -433,6 +433,7 @@ func (h *AuthHandler) verifyCredentials(username, password string) (*core.User, 
 	if !valid {
 		return nil, false
 	}
+	core.UpgradePasswordHash(username, password, userRecord.Password)
 	return &userRecord, true
 }
 

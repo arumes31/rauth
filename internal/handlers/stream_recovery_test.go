@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"rauth/internal/authstate"
 	"rauth/internal/core"
 	"strings"
 	"sync/atomic"
@@ -101,6 +102,26 @@ func (h *failingCountryWriteHook) ProcessHook(next redis.ProcessHook) redis.Proc
 }
 func (h *failingCountryWriteHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
 	return next
+}
+
+// A failed binding write is an outage: SSO must report it (retryable 503)
+// instead of treating the session as missing and sending the user to login.
+func TestSSOSessionBindingWriteFailureIsNotLogout(t *testing.T) {
+	setupHandlersTest(t)
+	seedAccount(t, "sso-bind-user")
+	cfg := &core.Config{GeoChangeMode: "lenient", ServerSecret: "32byte-secret-key-for-testing-!!"}
+	require.NoError(t, core.TokenDB.HSet(core.Ctx, "X-rauth-authtoken=feed-session", "status", "valid", "username", "sso-bind-user", "country", "AT", "auth_gen", mustGen(t, "sso-bind-user")).Err())
+	hook := &failingCountryWriteHook{}
+	hook.enabled.Store(true)
+	core.TokenDB.AddHook(hook)
+	value, err := core.EncryptToken("feed-session", cfg.ServerSecret)
+	require.NoError(t, err)
+	c, _ := createTestContext(echo.New(), http.MethodGet, "/_rauth/authorize", nil)
+	c.Request().AddCookie(&http.Cookie{Name: "sso-test", Value: value})
+
+	_, err = (&AuthHandler{Cfg: cfg}).ssoSession(c, "sso-test", "")
+	require.Error(t, err)
+	require.NotErrorIs(t, err, authstate.ErrNotFound)
 }
 
 func TestAdminStreamMiddlewareCountryWriteFailureIsRetryable(t *testing.T) {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -340,6 +341,26 @@ func TestNewDummyHashUsesConfiguredCost(t *testing.T) {
 	cost, err := bcrypt.Cost([]byte(newDummyHash()))
 	assert.NoError(t, err)
 	assert.Equal(t, 5, cost)
+}
+
+// A successful login moves a hash made at an older BCRYPT_COST to the current
+// cost, so real users and the timing dummy cost the same.
+func TestVerifyCredentialsUpgradesHashCost(t *testing.T) {
+	setupHandlersTest(t)
+	core.SetBcryptCost(4)
+	t.Cleanup(func() { core.SetBcryptCost(12) })
+	require.NoError(t, core.CreateUser("rehash-user", "Password123!", "", false, ""))
+	gen := mustGen(t, "rehash-user")
+	core.SetBcryptCost(5)
+
+	_, ok := (&AuthHandler{Cfg: &core.Config{}}).verifyCredentials("rehash-user", "Password123!")
+	require.True(t, ok)
+	stored := userField(t, "rehash-user", "password")
+	cost, err := bcrypt.Cost([]byte(stored))
+	require.NoError(t, err)
+	assert.Equal(t, 5, cost)
+	assert.True(t, core.CheckPasswordHash("Password123!", stored))
+	assert.Equal(t, gen, mustGen(t, "rehash-user"), "a cost upgrade must not revoke sessions")
 }
 
 // Concurrent wrong passwords must not all pass the lockout check before the
