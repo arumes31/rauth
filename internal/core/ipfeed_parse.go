@@ -59,6 +59,14 @@ func parseFeed(body []byte, allowEmpty bool) (*compiledIPFeed, []byte, error) {
 			}
 			prefix = netip.PrefixFrom(address.Unmap(), prefix.Bits()-96)
 		}
+		// A catch-all range would block every client; fail the refresh instead.
+		minBits := 16
+		if prefix.Addr().Is4() {
+			minBits = 8
+		}
+		if prefix.Bits() < minBits {
+			return nil, nil, fmt.Errorf("prefix wider than /%d on line %d", minBits, line)
+		}
 		prefix = prefix.Masked()
 		if _, exists := canonical[prefix.String()]; exists {
 			continue

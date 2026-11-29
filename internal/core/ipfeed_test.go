@@ -26,7 +26,7 @@ func TestIPFeedParserAndMatching(t *testing.T) {
 	for _, ip := range []string{"8.8.4.4", "2001:4861::1", "11.1.1.1"} {
 		assert.False(t, index.contains(netip.MustParseAddr(ip)), ip)
 	}
-	for _, body := range []string{"", "<html>error</html>", "8.8.8.8 extra", "fe80::1%eth0", "::ffff:1.1.1.1/80", strings.Repeat("x", 5000)} {
+	for _, body := range []string{"", "<html>error</html>", "8.8.8.8 extra", "fe80::1%eth0", "::ffff:1.1.1.1/80", "8.8.8.8\n0.0.0.0/0", "::/0", "::ffff:0.0.0.0/96", "10.0.0.0/7", "2001::/15", strings.Repeat("x", 5000)} {
 		_, _, err := parseFeed([]byte(body), false)
 		assert.Error(t, err)
 	}
