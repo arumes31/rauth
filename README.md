@@ -561,7 +561,7 @@ The application image runs as UID/GID `10001`. On Linux hosts, make sure the
 (for example, `mkdir -p geoip-data && sudo chown -R 10001:10001 geoip-data`).
 
 #### Option B: Build from source
-If you are modifying the codebase, use [`docker-compose.yml`](docker-compose.yml), which builds the image locally. It inherits every other setting from `docker-compose.ghcr.yml`, so make configuration changes there:
+If you are modifying the codebase, use [`docker-compose.yml`](docker-compose.yml), which builds the image locally. It inherits every service setting from `docker-compose.ghcr.yml`, so change services there; a change to the top-level `networks` block must be made in both files:
 
 ```bash
 docker compose up -d --build
