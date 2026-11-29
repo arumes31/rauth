@@ -26,6 +26,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import ssl
 import stat
 import sys
@@ -43,6 +44,9 @@ LIMIT = 64 * 1024
 LEAF_SUFFIXES = ("server", "peer", "etcd-loopback", "dcs-client", "rest-client", "rest-server", "sql-server", "health")
 LEASE_SECONDS = 3 * 3600
 DAILY_ISSUE_LIMIT = 32
+# Replicas report a few KiB of lag for an instant on every write; matches the
+# supervisor's health tolerance of one WAL segment.
+MAX_LAG = 16 * 1024 * 1024
 
 
 class Refused(Exception):
@@ -563,7 +567,9 @@ class Agent:
             return False
         leaders = [m for m in members if m.get("role") == "leader" and m.get("state") == "running"]
         replicas = [m for m in members if m.get("role") != "leader"]
-        return len(members) == 3 and len(leaders) == 1 and all(m.get("state") == "streaming" and m.get("lag") == 0 for m in replicas)
+        return len(members) == 3 and len(leaders) == 1 and all(
+            m.get("state") == "streaming" and type(m.get("lag")) is int and 0 <= m["lag"] <= MAX_LAG for m in replicas
+        )
 
     def leaves(self):
         out = []
@@ -621,6 +627,8 @@ class Agent:
             # Resume after an agent restart: files are committed; await restart.
             ok = self.wait_restart(request["generation"], self.cfg.get("restart_timeout", 7200))
             self.client("/v1/done", {"lease": request["lease"], "result": "ok" if ok else "failed"})
+            if ok:
+                self.prune_backups()
             return "resumed_" + ("ok" if ok else "failed")
         threshold = self.cfg.get("renew_before_days", 30)
         physical = self.days_left("physical") <= threshold
@@ -631,17 +639,17 @@ class Agent:
             return "cluster_not_healthy"
         self.backup_paths()  # reject an unusable backup layout before taking the lease
         lease = self.client("/v1/begin", {})["lease"]
+        generation = int(time.time())
         try:
             staged = (self.issue_all(lease) if physical else []) + (self.issue_identity(lease) if identity else [])
+            originals = self.backup(generation)  # no managed file has changed yet
         except Exception:
             self.client("/v1/done", {"lease": lease, "result": "aborted"})
             raise
-        generation = int(time.time())
         roles = (["physical"] if physical else []) + (["app"] if identity else [])
         request = json.dumps({"generation": generation, "lease": lease, "roles": roles, "requested_at": self.now().isoformat()}).encode()
         marker = self.state_dir / MARKER
         try:
-            originals = self.backup(generation)
             # The supervisor defers consumer starts while this marker exists, so
             # nothing starts against a half-written PEM. It is removed only once
             # the files are known to be consistent (committed or restored).
@@ -662,7 +670,15 @@ class Agent:
         self.log(event="committed", generation=generation, files=len(staged))
         ok = self.wait_restart(generation, self.cfg.get("restart_timeout", 7200))
         self.client("/v1/done", {"lease": lease, "result": "ok" if ok else "failed"})
+        if ok:
+            self.prune_backups()
         return "renewed" if ok else "restart_failed"
+
+    def prune_backups(self):
+        """Keep only the newest backup: older generations hold retired private keys."""
+        generations = sorted(int(p.name[7:]) for p in self.state_dir.glob("backup-*") if re.fullmatch(r"backup-\d+", p.name))
+        for generation in generations[:-1]:
+            shutil.rmtree(self.state_dir / ("backup-%d" % generation), ignore_errors=True)
 
     def issue_all(self, lease):
         trust = self.trust()
@@ -732,7 +748,9 @@ class Agent:
     def backup(self, generation):
         """Copy every managed file under the state directory; return the originals."""
         target = self.state_dir / ("backup-%d" % generation)
-        target.mkdir(mode=0o700)
+        # A leftover directory only ever holds uncommitted originals: recover_commit
+        # settles any pending commit before a new backup is taken.
+        target.mkdir(mode=0o700, exist_ok=True)
         originals = {}
         for path, name in self.backup_paths().items():
             originals[path] = read_private(path)
