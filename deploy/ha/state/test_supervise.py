@@ -533,16 +533,18 @@ class RenewalTests(unittest.TestCase):
         self.switchovers = []
 
         def patroni(ident, probe, *args):
-            if probe is supervise.SWITCHOVER_PROBE:
-                self.switchovers.append(args)
-                self.roles[args[0]], self.roles[args[1]] = "sync_standby", "leader"
+            if probe is supervise.REST_PROBE:
+                body = json.loads(args[2])
+                self.switchovers.append((args[1], body["leader"], body["candidate"]))
+                self.roles[body["leader"]], self.roles[body["candidate"]] = "sync_standby", "leader"
                 return {"status": 503}
             members = [
-                {"name": n, "role": r, "state": "running" if r == "leader" else "streaming", "lag": None if r == "leader" else 0}
+                {"name": n, "role": r, "state": "running" if r == "leader" else "streaming", "lag": None if r == "leader" else next(self.lags, 0)}
                 for n, r in self.roles.items()
             ]
             return {"self": "state-a", "members": members}
 
+        self.lags = iter(())
         self.docker.patroni = patroni
 
     def test_config_accepts_directory_inside_root_only(self):
@@ -566,7 +568,15 @@ class RenewalTests(unittest.TestCase):
         self.roles = {"state-a": "leader", "b": "sync_standby", "c": "replica"}
         self.docker.calls.clear()
         self.actor.renewal()
-        self.assertEqual(self.switchovers, [("state-a", "b")])
+        self.assertEqual(self.switchovers, [("/switchover", "state-a", "b")])
+        self.assertEqual(self.written, [(5, "ok")])
+
+    def test_small_replica_lag_passes_gates_but_switchover_waits_for_zero(self):
+        self.roles = {"state-a": "leader", "b": "sync_standby", "c": "replica"}
+        # Gate and step_down see 4 KiB on both replicas, then b catches up.
+        self.lags = iter([4096, 4096, 4096, 4096, 0, 4096])
+        self.actor.renewal()
+        self.assertEqual(self.switchovers, [("/switchover", "state-a", "b")])
         self.assertEqual(self.written, [(5, "ok")])
 
     def test_waits_while_unhealthy_and_skips_completed_generation(self):
@@ -656,6 +666,36 @@ class FailbackTests(unittest.TestCase):
             return {"self": "state-a", "members": members}
 
         self.docker.patroni = patroni
+        self.actor.failback()  # startup restore of synchronous_node_count
+        self.rest.clear()
+
+    def test_fresh_supervisor_restores_one_sync_standby_first(self):
+        actor = supervise.Supervisor(
+            self.cfg, docker=self.docker, storage=self.storage, ram=self.ram,
+            now=lambda: self.clock[0], wait=lambda _s: None,
+        )
+        actor.tick()
+        self.count = 2  # a previous supervisor died before restoring
+        actor.failback()
+        self.assertEqual(self.rest, [("PATCH", "/config", {"synchronous_node_count": 1})])
+        self.assertEqual(self.count, 1)
+        self.assertFalse(actor.failback_restore)
+
+    def test_raise_that_errors_after_patroni_applied_it_is_still_restored(self):
+        self.actor.failback()
+        self.clock[0] += 601
+        real = self.docker.patroni
+
+        def applied_then_failed(ident, probe, *args):
+            out = real(ident, probe, *args)
+            if probe is supervise.REST_PROBE and json.loads(args[2]).get("synchronous_node_count") == 2:
+                return {"status": 500}
+            return out
+
+        self.docker.patroni = applied_then_failed
+        self.actor.failback()
+        self.assertEqual(self.rest[-1], ("PATCH", "/config", {"synchronous_node_count": 1}))
+        self.assertEqual(self.count, 1)
 
     def test_config_validation(self):
         supervise.validate(self.cfg)
@@ -763,12 +803,12 @@ class FailbackTests(unittest.TestCase):
         self.assertEqual(self.rest, [])
 
     def test_large_or_unknown_lag_resets_the_hold(self):
-        self.assertFalse(supervise.Supervisor.stable([
+        self.assertFalse(supervise.Supervisor.healthy([
             {"name": "a", "role": "leader", "state": "running", "lag": None},
             {"name": "b", "role": "replica", "state": "streaming", "lag": 17 * 1024 * 1024},
             {"name": "c", "role": "sync_standby", "state": "streaming", "lag": 0},
         ]))
-        self.assertFalse(supervise.Supervisor.stable([
+        self.assertFalse(supervise.Supervisor.healthy([
             {"name": "a", "role": "leader", "state": "running", "lag": None},
             {"name": "b", "role": "replica", "state": "streaming", "lag": "unknown"},
             {"name": "c", "role": "sync_standby", "state": "streaming", "lag": 0},

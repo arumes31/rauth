@@ -51,29 +51,6 @@ print(json.dumps({'self': cfg['name'], 'members': [
     {'name': m['name'], 'role': m['role'], 'state': m['state'], 'lag': m.get('lag')}
     for m in d['members']]}))
 """
-SWITCHOVER_PROBE = """
-import base64, json, ssl, sys, urllib.error, urllib.request
-leader, candidate = sys.argv[1:3]
-cfg = json.load(open('/etc/rauth/patroni.json'))
-secret = json.load(open('/etc/rauth-secrets/patroni-auth.json'))['rest']
-ip = cfg['restapi']['connect_address'].split(':')[0]
-assert cfg['name'] == leader
-c = ssl.create_default_context(cafile='/etc/rauth-pki/rest-ca.crt')
-c.minimum_version = ssl.TLSVersion.TLSv1_3
-c.load_cert_chain('/etc/rauth-pki/rest-client.crt', '/etc/rauth-pki/rest-client.key')
-c.check_hostname = False
-auth = base64.b64encode(('rauth_operator:' + secret).encode()).decode()
-req = urllib.request.Request('https://%s:8008/switchover' % ip, method='POST',
-    data=json.dumps({'leader': leader, 'candidate': candidate}).encode(),
-    headers={'Content-Type': 'application/json', 'Authorization': 'Basic ' + auth})
-try:
-    status = urllib.request.urlopen(req, context=c, timeout=45).status
-except urllib.error.HTTPError as e:
-    status = e.code
-print(json.dumps({'status': status}))
-"""
-
-
 REST_PROBE = """
 import base64, json, ssl, sys, urllib.error, urllib.request
 method, path, body = sys.argv[1:4]
@@ -97,9 +74,9 @@ except urllib.error.HTTPError as e:
 print(json.dumps({'status': status}))
 """
 FAILBACK_RETRY = 900
-# Replicas report a few KiB of lag for an instant on every write. The hold only
-# needs a stable cluster; the switchover itself still requires zero lag.
-FAILBACK_MAX_LAG = 16 * 1024 * 1024
+# Replicas report a few KiB of lag for an instant on every write. Health gates
+# only need a stable cluster; switchover candidates still require zero lag.
+MAX_LAG = 16 * 1024 * 1024
 
 
 class Fault(RuntimeError):
@@ -824,7 +801,8 @@ class Supervisor:
         self.roles = sorted(config["roles"], key=lambda r: ROLES.index(r["role"]))
         self.known, self.attempts, self.events = {}, {}, {}
         self.failback_since, self.failback_next = None, 0.0
-        self.failback_restore = False
+        # Restore once at startup: a restart may have interrupted a raised count.
+        self.failback_restore = bool(config.get("failback"))
 
     def event(self, role, state):
         if self.events.get(role) != state:
@@ -1061,15 +1039,17 @@ class Supervisor:
 
     @staticmethod
     def healthy(members):
-        leaders = [
-            m for m in members if m["role"] == "leader" and m["state"] == "running"
-        ]
+        """Healthy topology with every replica streaming within one WAL segment."""
+        leaders = [m for m in members if m["role"] == "leader" and m["state"] == "running"]
         others = [m for m in members if m["role"] != "leader"]
         return (
             len(members) == 3
             and len(leaders) == 1
             and all(
-                m["state"] == "streaming" and m.get("lag") == 0 for m in others
+                m["state"] == "streaming"
+                and type(m.get("lag")) is int
+                and 0 <= m["lag"] <= MAX_LAG
+                for m in others
             )
         )
 
@@ -1090,19 +1070,26 @@ class Supervisor:
         me, members = self.cluster()
         if not any(m["name"] == me and m["role"] == "leader" for m in members):
             return
-        candidates = [
-            m["name"]
-            for m in members
-            if m["role"] == "sync_standby"
-            and m["state"] == "streaming"
-            and m["lag"] == 0
-        ]
-        if not candidates:
-            raise Fault("no_switchover_candidate")
+        # The health gate tolerates brief lag; the candidate must be at zero.
+        for attempt in range(21):
+            candidates = [
+                m["name"]
+                for m in members
+                if m["role"] == "sync_standby"
+                and m["state"] == "streaming"
+                and m.get("lag") == 0
+            ]
+            if candidates:
+                break
+            if attempt == 20:
+                raise Fault("no_switchover_candidate")
+            self.wait(3)
+            try:
+                members = self.cluster()[1]
+            except (Fault, ValueError, KeyError, TypeError):
+                continue
         # 503 means Patroni could not confirm in time; the outcome is polled.
-        self.docker.patroni(
-            self.known["patroni"]["Id"], SWITCHOVER_PROBE, me, candidates[0]
-        )
+        self.rest("POST", "/switchover", {"leader": me, "candidate": candidates[0]}, accept=(200, 503))
         for _ in range(30):
             self.wait(4)
             try:
@@ -1233,29 +1220,13 @@ class Supervisor:
         return request is not None and (done is None or done["generation"] != request["generation"])
 
     def restore_sync_count(self):
+        # Two required standbys would stop writes if one fails: keep retrying.
+        self.failback_restore = True
         try:
             self.rest("PATCH", "/config", {"synchronous_node_count": 1})
             self.failback_restore = False
-        except Fault:
-            # Two required standbys would stop writes if one fails: keep retrying.
-            self.failback_restore = True
+        except (Fault, ValueError, KeyError, TypeError):
             self.event("patroni", "failback_sync_count_restore_pending")
-
-    @staticmethod
-    def stable(members):
-        """Healthy topology with every replica streaming within one WAL segment."""
-        leaders = [m for m in members if m["role"] == "leader" and m["state"] == "running"]
-        others = [m for m in members if m["role"] != "leader"]
-        return (
-            len(members) == 3
-            and len(leaders) == 1
-            and all(
-                m["state"] == "streaming"
-                and type(m.get("lag")) is int
-                and 0 <= m["lag"] <= FAILBACK_MAX_LAG
-                for m in others
-            )
-        )
 
     def failback(self):
         """Move leadership back to this preferred node once it is safe.
@@ -1276,7 +1247,7 @@ class Supervisor:
         except (Fault, ValueError, KeyError, TypeError):
             self.failback_since = None
             return
-        if any(m["name"] == me and m["role"] == "leader" for m in members) or not self.stable(members):
+        if any(m["name"] == me and m["role"] == "leader" for m in members) or not self.healthy(members):
             self.failback_since = None
             return
         if self.failback_since is None:
@@ -1292,8 +1263,8 @@ class Supervisor:
         raised = False
         try:
             if not any(m["name"] == me and m["role"] == "sync_standby" for m in members):
+                raised = True  # Patroni may apply the PATCH even if rest() raises
                 self.rest("PATCH", "/config", {"synchronous_node_count": 2})
-                raised = True
             # Both paths: switch over only as a zero-lag sync standby.
             for attempt in range(21):
                 if any(m["name"] == me and m["role"] == "sync_standby" and m.get("lag") == 0 for m in members):
