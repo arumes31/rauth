@@ -205,6 +205,7 @@ type durableFeedFixture struct {
 	changed        chan struct{}
 	err            error
 	nodes          []string
+	cursors        []uint64
 }
 
 func (*durableFeedFixture) Epoch() string { return "durable-epoch" }
@@ -215,6 +216,7 @@ func (f *durableFeedFixture) After(_ context.Context, cursor uint64, node string
 		return eventstore.Batch{}, f.err
 	}
 	f.nodes = append(f.nodes, node)
+	f.cursors = append(f.cursors, cursor)
 	out := eventstore.Batch{Events: []core.RequestEvent{}, Latest: f.latest, Next: f.latest, PrunedThrough: f.pruned, Changed: f.changed}
 	if len(f.events) > 0 {
 		out.Oldest = f.events[0].ID
@@ -272,6 +274,7 @@ func TestLiveFeedDurableSourceUsesProcessingNodeFilterAndSurvivesReconnect(t *te
 	for _, node := range source.nodes {
 		require.Equal(t, nodeA, node)
 	}
+	require.Greater(t, source.cursors[0], source.latest, "connect reads only Latest, not a page of rows")
 }
 func TestLiveFeedConfiguredHistoryFailureDoesNotFallBackToMemory(t *testing.T) {
 	setupHandlersTest(t)

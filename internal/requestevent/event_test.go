@@ -9,6 +9,13 @@ import (
 	"time"
 )
 
+func TestDecisionKeepsPrivateNetworkCountryLabels(t *testing.T) {
+	for _, c := range []string{"Internal", "Tailscale", "AT"} {
+		require.Equal(t, c, Decision(Event{Country: c, Action: "bypass", Status: 200, Time: time.Now()}).Country)
+	}
+	require.Equal(t, "unknown", Decision(Event{Country: "internal", Action: "bypass", Status: 200, Time: time.Now()}).Country)
+}
+
 func TestDecisionDropsSecretsBeforePersistence(t *testing.T) {
 	e := Decision(Event{URL: "https://name:password@example.com/document?token=secret#fragment", Source: "::ffff:192.0.2.1", Country: "US", Action: "authenticated", Status: 200, Time: time.Now()})
 	require.Equal(t, "https://example.com/document", e.URL)

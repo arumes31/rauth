@@ -155,6 +155,15 @@ type Event struct {
 
 func ValidName(raw string) bool { return raw != "" && text(raw, 64) }
 
+// ValidCountry accepts an ISO alpha-2 code or a label core assigns to
+// non-geolocated sources.
+func ValidCountry(c string) bool {
+	switch c {
+	case "unknown", "Internal", "Tailscale":
+		return true
+	}
+	return len(c) == 2 && c[0] >= 'A' && c[0] <= 'Z' && c[1] >= 'A' && c[1] <= 'Z'
+}
 func ValidID(raw string) bool {
 	id, err := uuid.Parse(raw)
 	return err == nil && id != uuid.Nil && id.String() == raw
@@ -198,7 +207,7 @@ func Decision(e Event) Event {
 	} else {
 		e.Source = "unknown"
 	}
-	if len(e.Country) != 2 || e.Country[0] < 'A' || e.Country[0] > 'Z' || e.Country[1] < 'A' || e.Country[1] > 'Z' {
+	if !ValidCountry(e.Country) {
 		e.Country = "unknown"
 	}
 	switch e.Action {

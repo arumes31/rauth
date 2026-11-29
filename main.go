@@ -774,7 +774,9 @@ func initializeSystemMode(cfg *core.Config, cluster bool) func() {
 	if !cluster {
 		core.StartBypassRefresher(ctx, bypassRefreshInterval)
 	} else {
-		_ = core.ReloadBypassRules()
+		if err := core.ReloadBypassRules(); err != nil {
+			slog.Error("Failed to load auth bypass rules", "error", err)
+		}
 	}
 	done := make(chan struct{})
 	go func() {

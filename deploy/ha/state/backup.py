@@ -19,6 +19,10 @@ schedules it. Each run:
 6. prunes archived WAL segments that end at or before the oldest kept backup's
    start LSN. Timeline history files are always kept.
 
+Only one run holds <archive>/base/.lock at a time; a second run exits at once
+with {"backup": "busy"}. A run stops itself after DEADLINE, because stopping the
+host's docker exec client does not stop this process.
+
 Before publication, a failed or unverified run removes only its own pending
 directory and prunes nothing; retention never runs after a failed run. A
 failure after publication leaves the published backup in place. A failure
@@ -27,6 +31,10 @@ during retention can leave some old backups or WAL segments already removed.
 
 import argparse
 import datetime
+try:
+    import fcntl
+except ImportError:  # model tests on Windows only; the runtime is Linux
+    fcntl = None
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -35,6 +43,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import time
 
 ARCHIVE = Path("/var/lib/rauth-archive")
 SEGMENT = re.compile(r"([0-9A-F]{8})([0-9A-F]{8})([0-9A-F]{8})(\.partial|\.[0-9A-F]{8}\.backup)?\Z")
@@ -46,6 +55,38 @@ WAL_FILE = re.compile(r"(?:[0-9A-F]{24}(?:\.partial)?|[0-9A-F]{8}\.history)\Z")
 RESERVE = 8 * 1024**3
 STALE_PENDING = 6 * 3600
 MAX_WAL_FILE = 1024**3
+# Below the supervisor's four-hour limit, so a run ends before it is abandoned.
+DEADLINE = 4 * 3600 - 600
+
+
+class Busy(Exception):
+    """Another run holds the archive lock."""
+
+
+def lock(base):
+    """Hold an exclusive non-blocking lock on <base>/.lock; the fd keeps it."""
+    fd = os.open(base / ".lock", os.O_RDWR | os.O_CREAT, 0o600)
+    if fcntl is None:
+        return fd
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        raise Busy from None
+    return fd
+
+
+def remaining(cfg):
+    """Seconds left before the run's deadline; raise once it has passed."""
+    left = cfg.get("deadline", float("inf")) - time.monotonic()
+    if left <= 0:
+        raise subprocess.TimeoutExpired("backup", 0)
+    return left
+
+
+def step_timeout(cfg):
+    """Per-step timeout, capped by what is left of the run's deadline."""
+    return min(cfg.get("timeout", 3600), remaining(cfg))
 
 
 def lsn_value(text):
@@ -105,18 +146,19 @@ def check_free_space(archive, base, reserve):
         raise ValueError("Insufficient free space for a base backup")
 
 
-def extract_wal(source, target):
+def extract_wal(source, target, cfg=None):
     """Extract only plain WAL and history files from pg_basebackup's WAL tar."""
     target.mkdir(mode=0o700)
     try:
-        _extract_wal(source, target)
+        _extract_wal(source, target, cfg or {})
     except (tarfile.TarError, EOFError) as exc:
         raise ValueError("Unreadable WAL archive") from exc
 
 
-def _extract_wal(source, target):
+def _extract_wal(source, target, cfg):
     with tarfile.open(source, "r:gz") as tar:
         for member in tar:
+            remaining(cfg)
             parts = [p for p in PurePosixPath(member.name).parts if p != "."]
             if member.isdir() and parts in ([], ["archive_status"]):
                 continue
@@ -134,7 +176,7 @@ def verify_wal(cfg, pending, runner):
     """Parse every manifest WAL range from the streamed WAL with pg_waldump."""
     wal = pending / "wal-check"
     try:
-        extract_wal(pending / "pg_wal.tar.gz", wal)
+        extract_wal(pending / "pg_wal.tar.gz", wal, cfg)
         ranges = json.loads((pending / "backup_manifest").read_text())["WAL-Ranges"]
         if not ranges:
             raise ValueError("Backup manifest has no WAL ranges")
@@ -145,7 +187,7 @@ def verify_wal(cfg, pending, runner):
                     "--timeline=" + str(int(r["Timeline"])),
                     "--start=" + r["Start-LSN"], "--end=" + r["End-LSN"],
                 ],
-                check=True, capture_output=True, timeout=cfg.get("timeout", 3600),
+                check=True, capture_output=True, timeout=step_timeout(cfg),
             )
     finally:
         shutil.rmtree(wal, ignore_errors=True)
@@ -171,10 +213,10 @@ def run_backup(cfg, now=None, runner=None):
             "-U", cfg["user"], "-D", str(pending), "-F", "t", "-z", "-X", "stream",
             "-c", "fast", "--manifest-checksums=SHA256", "--no-password",
         ]
-        runner(cmd, env=env, check=True, capture_output=True, timeout=cfg.get("timeout", 3600))
+        runner(cmd, env=env, check=True, capture_output=True, timeout=step_timeout(cfg))
         # -n because pg_verifybackup cannot parse WAL inside a tar archive.
         # verify_wal parses the streamed WAL before the backup counts as verified.
-        runner([cfg.get("pg_verifybackup", "pg_verifybackup"), "-n", str(pending)], check=True, capture_output=True, timeout=cfg.get("timeout", 3600))
+        runner([cfg.get("pg_verifybackup", "pg_verifybackup"), "-n", str(pending)], check=True, capture_output=True, timeout=step_timeout(cfg))
         verify_wal(cfg, pending, runner)
         start, start_text, timeline = manifest_start(pending)
         size = sum(f.stat().st_size for f in pending.iterdir() if f.is_file())
@@ -186,8 +228,10 @@ def run_backup(cfg, now=None, runner=None):
         finally:
             os.close(fd)
         for f in pending.iterdir():
+            remaining(cfg)
             with open(f, "rb+") as handle:
                 os.fsync(handle.fileno())
+        remaining(cfg)  # never publish after the deadline
         os.rename(pending, base / stamp)
         fsync_dir(base)
         return info
@@ -217,6 +261,7 @@ def retain(cfg, now=None):
     backups = published(base)
     removed = []
     for old in backups[:-keep]:
+        remaining(cfg)
         shutil.rmtree(old)
         removed.append(old.name)
     kept = backups[-keep:]
@@ -225,6 +270,7 @@ def retain(cfg, now=None):
     if kept:
         oldest = min(manifest_start(b)[0] for b in kept)
         for entry in archive.iterdir():
+            remaining(cfg)
             if not entry.is_file() or entry.name.endswith(".history"):
                 continue
             end = segment_end(entry.name)
@@ -255,8 +301,19 @@ def main():
     args = parser.parse_args()
     os.umask(0o077)
     cfg = load_config(args.keep)
-    info = run_backup(cfg)
-    print(json.dumps({"backup": info, **retain(cfg)}))
+    cfg["deadline"] = time.monotonic() + DEADLINE
+    base = Path(cfg.get("archive", ARCHIVE)) / "base"
+    base.mkdir(mode=0o700, exist_ok=True)
+    try:
+        held = lock(base)
+    except Busy:
+        print(json.dumps({"backup": "busy"}))
+        return 1
+    try:
+        info = run_backup(cfg)
+        print(json.dumps({"backup": info, **retain(cfg)}))
+    finally:
+        os.close(held)
     return 0
 
 

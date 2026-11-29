@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -197,18 +198,9 @@ func GetCountryCode(ipStr string) string {
 		return "unknown"
 	}
 
-	// Check for Tailscale FIRST (CGNAT range 100.64.0.0/10 and IPv6 range fd7a:115c:a1e0::/48)
-	// We check this before general private IPs because Tailscale IPv6 uses the ULA range.
-	_, tailscaleNetV4, _ := net.ParseCIDR("100.64.0.0/10")
-	_, tailscaleNetV6, _ := net.ParseCIDR("fd7a:115c:a1e0::/48")
-	if tailscaleNetV4.Contains(parsedIP) || tailscaleNetV6.Contains(parsedIP) {
-		GeoIPLookupsTotal.WithLabelValues("tailscale").Inc()
-		return "Tailscale"
-	}
-
-	if isPrivateNetIP(parsedIP) {
-		GeoIPLookupsTotal.WithLabelValues("internal").Inc()
-		return "Internal"
+	if label := privateNetworkLabel(parsedIP); label != "" {
+		GeoIPLookupsTotal.WithLabelValues(strings.ToLower(label)).Inc()
+		return label
 	}
 
 	// Memory Cache Check
@@ -268,18 +260,30 @@ func GetGeoMetadata() map[string]interface{} {
 	}
 }
 
-func GetGeoReaderStatus() bool {
-	geoLock.RLock()
-	defer geoLock.RUnlock()
-	return geoReader != nil
-}
-
 func IsPrivateIP(ipStr string) bool {
 	ip := net.ParseIP(ipStr)
 	if ip == nil {
 		return false
 	}
 	return isPrivateNetIP(ip)
+}
+
+var (
+	tailscaleNetV4 = &net.IPNet{IP: net.IPv4(100, 64, 0, 0).To4(), Mask: net.CIDRMask(10, 32)}
+	tailscaleNetV6 = &net.IPNet{IP: net.ParseIP("fd7a:115c:a1e0::"), Mask: net.CIDRMask(48, 128)}
+)
+
+// privateNetworkLabel returns "Tailscale", "Internal" or "" for a public IP.
+// It is the single definition of a private network for labels and policy.
+// Tailscale is checked first because its IPv6 range is inside the ULA range.
+func privateNetworkLabel(ip net.IP) string {
+	if tailscaleNetV4.Contains(ip) || tailscaleNetV6.Contains(ip) {
+		return "Tailscale"
+	}
+	if isPrivateNetIP(ip) {
+		return "Internal"
+	}
+	return ""
 }
 
 func isPrivateNetIP(ip net.IP) bool {

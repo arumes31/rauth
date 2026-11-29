@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"sort"
 	"strings"
@@ -15,6 +16,11 @@ const (
 	CountryAll      = "all"
 	CountrySelected = "selected"
 )
+
+// invalidRulePolicy marks a stored policy that could not be read. Its mode is
+// neither all nor selected, so it counts as restricted and evaluate denies
+// every client with "policy_invalid".
+var invalidRulePolicy = RulePolicy{CountryMode: "invalid"}
 
 // RulePolicy restricts the winning URL rule before session authorization.
 // Zero values preserve the behavior of rules created before policies existed.
@@ -143,8 +149,7 @@ func (p RulePolicy) evaluate(clientIP, country string, feeds *feedSnapshot) Poli
 		return PolicyDecision{Allowed: false, Reason: "invalid_client_ip"}
 	}
 	ip = ip.Unmap()
-	private := ip.IsPrivate() || ip.IsLoopback() || netip.MustParsePrefix("100.64.0.0/10").Contains(ip)
-	if private {
+	if privateNetworkLabel(net.IP(ip.AsSlice())) != "" {
 		if p.AllowPrivateNetworks {
 			return PolicyDecision{Allowed: true}
 		}
@@ -158,30 +163,21 @@ func (p RulePolicy) evaluate(clientIP, country string, feeds *feedSnapshot) Poli
 	return PolicyDecision{Allowed: false, Reason: "country_blocked"}
 }
 
-func HasRestrictedBypassRules() bool {
-	set := activeBypass.Load()
-	for _, list := range [][]BypassRule{set.env, set.ui} {
-		for _, rule := range list {
-			if rule.Restricted() {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func (p RulePolicy) CountryCodes() string { return strings.Join(p.AllowedCountries, ",") }
 
 // HasRestrictedBypassRulesForHost limits policy enforcement to a known target.
 // Reading a claimed host here can only cause a denial; allowing a public rule
 // still requires trusted, overwritten proxy metadata.
 func HasRestrictedBypassRulesForHost(rawHost string) bool {
+	return activeBypass.Load().restrictedForHost(rawHost)
+}
+
+func (s *bypassSet) restrictedForHost(rawHost string) bool {
 	host := normalizeRequestHost(rawHost)
 	if host == "" {
 		return false
 	}
-	set := activeBypass.Load()
-	for _, list := range [][]BypassRule{set.env, set.ui} {
+	for _, list := range [][]BypassRule{s.env, s.ui} {
 		for _, rule := range list {
 			if rule.matchesHost(host) && rule.Restricted() {
 				return true

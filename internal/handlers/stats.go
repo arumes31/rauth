@@ -211,25 +211,22 @@ func (h *AdminHandler) StatsStream(c *echo.Context) error {
 	if write("stats", first) != nil {
 		return nil
 	}
-	tick := time.NewTicker(time.Second)
+	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
-	lastAuth := time.Now()
 	for {
 		select {
 		case <-c.Request().Context().Done():
 			return nil
 		case <-tick.C:
-			if time.Since(lastAuth) >= liveFeedAuthInterval {
-				valid, authErr := h.feedSessionValid(c, user, token)
-				if authErr != nil {
-					// Retry after a transport/store failure.
-					return nil
-				}
-				if !valid {
-					_ = write("session-ended", map[string]string{"message": "Administrator access ended"})
-					return nil
-				}
-				lastAuth = time.Now()
+			// Check the session before every snapshot so a revoked admin gets none.
+			valid, authErr := h.feedSessionValid(c, user, token)
+			if authErr != nil {
+				// Retry after a transport/store failure.
+				return nil
+			}
+			if !valid {
+				_ = write("session-ended", map[string]string{"message": "Administrator access ended"})
+				return nil
 			}
 			data, err := h.statistics(c, q)
 			if err != nil {
