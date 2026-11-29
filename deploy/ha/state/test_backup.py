@@ -165,6 +165,7 @@ class BackupTests(unittest.TestCase):
                 backup.run_backup(self.cfg, now=NOW + datetime.timedelta(hours=6), runner=fake_runner(calls=calls))
         self.assertEqual(calls, [])
 
+    @unittest.skipIf(backup.fcntl is None, "flock is Linux-only")
     def test_second_run_is_refused_while_the_lock_is_held(self):
         base = self.archive / "base"
         base.mkdir()

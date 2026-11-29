@@ -31,7 +31,10 @@ during retention can leave some old backups or WAL segments already removed.
 
 import argparse
 import datetime
-import fcntl
+try:
+    import fcntl
+except ImportError:  # model tests on Windows only; the runtime is Linux
+    fcntl = None
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -63,6 +66,8 @@ class Busy(Exception):
 def lock(base):
     """Hold an exclusive non-blocking lock on <base>/.lock; the fd keeps it."""
     fd = os.open(base / ".lock", os.O_RDWR | os.O_CREAT, 0o600)
+    if fcntl is None:
+        return fd
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
