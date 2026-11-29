@@ -319,7 +319,7 @@ func (h *WebAuthnHandler) FinishLogin(c *echo.Context) error {
 		return err
 	}
 
-	redirect := core.ValidateRedirectURL(c.QueryParam("rd"), "/rauthprofile", username, h.Cfg)
+	redirect := core.ValidateRedirectURL(getRD(c), "/rauthprofile", username, h.Cfg)
 
 	return c.JSON(http.StatusOK, map[string]string{"redirect": redirect})
 }

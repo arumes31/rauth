@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/labstack/echo/v5"
 	dto "github.com/prometheus/client_model/go"
+	"log/slog"
 	"net/http"
 	"rauth/internal/core"
 	"rauth/internal/eventstore"
@@ -37,7 +38,24 @@ func statsQuery(c *echo.Context) (eventstore.StatsQuery, error) {
 }
 func (h *AdminHandler) StatsPage(c *echo.Context) error {
 	c.Response().Header().Set("Cache-Control", "no-store")
-	return c.Render(http.StatusOK, "stats.html", map[string]any{"username": c.Get("username"), "root_user": h.Cfg.InitialUser, "csrf": c.Get("csrf"), "stats_page": true, "cluster_enabled": h.ReadPolicyStatus != nil, "users": []any{}, "sessions": []any{}, "bypass_rules": []any{}, "ip_feeds": []any{}})
+	ctx := c.Request().Context()
+	// The shared sidebar shows the same counts as the dashboard; a failed
+	// lookup leaves that count empty instead of failing the page.
+	users, err := core.ListUsers()
+	if err != nil {
+		slog.Error("Failed to list users", "error", err)
+	}
+	var sessions []map[string]string
+	if page, err := core.ListManagedSessions(ctx, "", "", "", 200); err != nil {
+		slog.Error("Failed to list sessions", "error", err)
+	} else {
+		sessions = page.Sessions
+	}
+	feeds, err := core.ListIPFeeds(ctx)
+	if err != nil {
+		slog.Error("Failed to list IP feeds", "error", err)
+	}
+	return c.Render(http.StatusOK, "stats.html", map[string]any{"username": c.Get("username"), "root_user": h.Cfg.InitialUser, "csrf": c.Get("csrf"), "stats_page": true, "cluster_enabled": h.ReadPolicyStatus != nil, "users": users, "sessions": sessions, "bypass_rules": bypassRuleViews(), "ip_feeds": feeds})
 }
 func (h *AdminHandler) statsSource() (StatsSource, bool) {
 	if source, ok := h.RequestEvents.(StatsSource); ok {

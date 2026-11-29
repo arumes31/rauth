@@ -64,7 +64,7 @@ func (h *AuthHandler) SSOStart(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
-	returnURI := c.QueryParam("rd")
+	returnURI := getRD(c)
 	// A named NPM error location can pass the untouched URI in an overwritten
 	// header, avoiding lossy concatenation of an unescaped URI into a query.
 	if original := c.Request().Header.Get("X-RAuth-Return-URI"); original != "" {

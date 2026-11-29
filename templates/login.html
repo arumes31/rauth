@@ -72,8 +72,9 @@
                             const { startAuthentication } = SimpleWebAuthnBrowser;
                             const username = document.querySelector('input[name="username"]').value;
                             const msg = document.getElementById('webauthn-msg');
-                            const urlParams = new URLSearchParams(window.location.search);
-                            const rd = urlParams.get('rd');
+
+                            // The server-rendered field keeps an unencoded proxy rd whole.
+                            const rd = document.querySelector('input[name="rd"]')?.value || '';
 
                             msg.className = "text-center extra-small mt-2 text-primary animate-pulse-red";
                             msg.textContent = "INITIALIZING SECURE HANDSHAKE...";

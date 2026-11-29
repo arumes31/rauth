@@ -38,7 +38,15 @@ const (
 
 // getRD returns the post-login redirect target from the URL. Login forms keep
 // rd in their action query so rate-limit responses never need to parse a body.
+// nginx and Caddy cannot percent-encode the original URI, so "?rd=https://app/x?a=1&b=2"
+// would split at "&". An encoded value never holds a literal "?", so one before
+// the first "&" means the rest of the raw query is the unencoded target.
 func getRD(c *echo.Context) string {
+	if raw, ok := strings.CutPrefix(c.Request().URL.RawQuery, "rd="); ok {
+		if first, _, _ := strings.Cut(raw, "&"); strings.Contains(first, "?") {
+			return raw
+		}
+	}
 	return c.QueryParam("rd")
 }
 
@@ -300,7 +308,7 @@ func (h *AuthHandler) Login(c *echo.Context) error {
 	// Fast-path read-only check to prevent large payload parsing if already throttled.
 	if core.IsRateLimitExceeded("login_access:"+ipBucket, h.Cfg.RateLimitLoginAccessMax) {
 		slog.Warn("General login access rate limit exceeded (fast-path)", "ip", clientIP)
-		return c.Render(http.StatusTooManyRequests, "login.html", map[string]interface{}{"error": "Too many requests. Please wait a minute.", "csrf": c.Get("csrf"), "rd": c.QueryParam("rd")})
+		return c.Render(http.StatusTooManyRequests, "login.html", map[string]interface{}{"error": "Too many requests. Please wait a minute.", "csrf": c.Get("csrf"), "rd": getRD(c)})
 	}
 
 	// Delegate 2FA verification before consuming this handler's rate-limit
@@ -507,7 +515,7 @@ func (h *AuthHandler) initiate2FASetupSession(c *echo.Context, username, authGen
 func (h *AuthHandler) checkLoginIPRateLimits(c *echo.Context, clientIP, template string, extraContext map[string]interface{}) error {
 	ipBucket := core.RateLimitIP(clientIP)
 	if core.IsRateLimitExceeded("login_access:"+ipBucket, h.Cfg.RateLimitLoginAccessMax) {
-		ctx := map[string]interface{}{"error": "Too many requests. Please wait a minute.", "csrf": c.Get("csrf"), "rd": c.QueryParam("rd")}
+		ctx := map[string]interface{}{"error": "Too many requests. Please wait a minute.", "csrf": c.Get("csrf"), "rd": getRD(c)}
 		for k, v := range extraContext {
 			ctx[k] = v
 		}
@@ -637,7 +645,7 @@ func (h *AuthHandler) Verify2FA(c *echo.Context) error {
 	}
 
 	if !h.reserve2FAAttempt(username) {
-		return c.Render(http.StatusTooManyRequests, "login.html", map[string]interface{}{"error": "Too many failed attempts. Please try again later.", "csrf": c.Get("csrf"), "display2fa": true, "rd": c.QueryParam("rd")})
+		return c.Render(http.StatusTooManyRequests, "login.html", map[string]interface{}{"error": "Too many failed attempts. Please try again later.", "csrf": c.Get("csrf"), "display2fa": true, "rd": getRD(c)})
 	}
 
 	// An unreadable stored secret disables TOTP validation (fail closed) but
@@ -724,7 +732,7 @@ func (h *AuthHandler) CompleteSetup2FA(c *echo.Context) error {
 	}
 
 	if !h.reserve2FAAttempt(username) {
-		return c.Render(http.StatusTooManyRequests, "setup_2fa.html", map[string]interface{}{"error": "Too many failed attempts. Please try again later.", "csrf": c.Get("csrf"), "rd": c.QueryParam("rd")})
+		return c.Render(http.StatusTooManyRequests, "setup_2fa.html", map[string]interface{}{"error": "Too many failed attempts. Please try again later.", "csrf": c.Get("csrf"), "rd": getRD(c)})
 	}
 
 	code := c.FormValue("totp_code")
