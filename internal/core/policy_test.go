@@ -53,6 +53,10 @@ func TestRulePolicyCountryDecisions(t *testing.T) {
 	p.AllowPrivateNetworks = true
 	assert.True(t, p.Evaluate("100.95.137.18", "Tailscale").Allowed)
 	assert.True(t, p.Evaluate("::ffff:192.168.1.3", "Internal").Allowed)
+	for _, ip := range []string{"169.254.1.1", "fe80::1"} {
+		assert.Equal(t, "Internal", GetCountryCode(ip), ip)
+		assert.True(t, p.Evaluate(ip, "Internal").Allowed, "link-local is labelled Internal and must be allowed as private: "+ip)
+	}
 	assert.False(t, p.Evaluate("8.8.8.8", "unknown").Allowed)
 	p.BlockedFeedIDs = []string{"missing"}
 	assert.False(t, p.Evaluate("127.0.0.1", "Internal").Allowed, "a private exception never opens missing feed policy")
@@ -68,7 +72,7 @@ func TestRulePolicyWinningRuleNeverFallsThrough(t *testing.T) {
 	private, err := ParseBypassRule("!app.example.com/private")
 	require.NoError(t, err)
 	activeBypass.Store(&bypassSet{ui: []BypassRule{broad, narrow, private}})
-	assert.True(t, HasRestrictedBypassRules())
+	assert.True(t, HasRestrictedBypassRulesForHost("app.example.com"))
 	rule, found, err := SelectBypassRule("app.example.com", "/restricted/file")
 	require.NoError(t, err)
 	require.True(t, found)
@@ -97,8 +101,23 @@ func TestRulePolicyPersistenceAndInvalidReload(t *testing.T) {
 	assert.Equal(t, []string{"AT"}, ListBypassRules()[0].AllowedCountries)
 	_, err = PG.Exec(Ctx, `UPDATE bypass_rules SET meta='{"action":"allow","country_mode":"selected","allowed_countries":[]}' WHERE rule='policy.example.com'`)
 	require.NoError(t, err)
-	assert.Error(t, ReloadBypassRules())
-	assert.Equal(t, []string{"AT"}, ListBypassRules()[0].AllowedCountries, "last complete policy survives malformed refresh")
+	_, err = AddBypassRule("policy.example.com/admin", "deny", "", "admin", RulePolicy{})
+	require.NoError(t, err)
+	require.NoError(t, ReloadBypassRules(), "one malformed row must not abort the reload")
+	rules = ListBypassRules()
+	require.Len(t, rules, 2, "other rules still load")
+	for _, r := range rules {
+		assert.False(t, r.Allows(), "%s: malformed policy fails closed, deny rule kept", r.Rule)
+	}
+	// The corrupt rule must still restrict its host, also for signed-in users.
+	assert.True(t, HasRestrictedBypassRulesForHost("policy.example.com"))
+	broken, _, err := SelectBypassRule("policy.example.com", "/")
+	require.NoError(t, err)
+	assert.Equal(t, PolicyDecision{Allowed: false, Reason: "policy_invalid"}, broken.Evaluate("8.8.8.8", "AT"))
+	// An unknown action alone keeps the stored policy.
+	unknown := decodeStoredRuleMeta("x.example.com", []byte(`{"action":"block","country_mode":"selected","allowed_countries":["AT"]}`))
+	assert.Equal(t, BypassDeny, unknown.Action)
+	assert.Equal(t, []string{"AT"}, unknown.AllowedCountries)
 }
 
 func TestRulePolicySelectorIgnoresUnrelatedTargets(t *testing.T) {

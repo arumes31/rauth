@@ -139,20 +139,12 @@ func CaptureWorkerPolicy(parent context.Context, pool *pgxpool.Pool, options Wor
 			rows.Close()
 			return nil, errors.New("invalid stored policy rule")
 		}
-		var stored BypassRule
-		if json.Unmarshal(meta, &stored) != nil {
+		stored := decodeStoredRuleMeta(text, meta)
+		action, p := stored.Action, stored.RulePolicy
+		if p.CountryMode == invalidRulePolicy.CountryMode {
+			// Workers refuse it, so keep the last signed bundle in force instead.
 			rows.Close()
-			return nil, errors.New("invalid stored policy metadata")
-		}
-		action, e := normalizeAction(stored.Action)
-		if e != nil {
-			rows.Close()
-			return nil, e
-		}
-		p, e := NormalizeRulePolicy(stored.RulePolicy)
-		if e != nil {
-			rows.Close()
-			return nil, e
+			return nil, errors.New("stored policy rule has an invalid policy")
 		}
 		if action == BypassAllow && !p.DefaultFeedConfigured {
 			rows.Close()

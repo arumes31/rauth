@@ -30,6 +30,13 @@ func TestIPFeedParserAndMatching(t *testing.T) {
 		_, _, err := parseFeed([]byte(body), false)
 		assert.Error(t, err)
 	}
+	// Catch-all ranges parse (stored snapshots must still load) but fail a refresh.
+	for _, body := range []string{"8.8.8.8\n0.0.0.0/0", "::/0", "::ffff:0.0.0.0/96", "10.0.0.0/7", "2001::/15"} {
+		wide, _, err := parseFeed([]byte(body), false)
+		require.NoError(t, err, body)
+		assert.Error(t, wide.tooWide(), body)
+	}
+	require.NoError(t, index.tooWide())
 	empty, _, err := parseFeed(nil, true)
 	require.NoError(t, err)
 	assert.Equal(t, 0, empty.count)

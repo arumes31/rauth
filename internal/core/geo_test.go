@@ -167,27 +167,6 @@ func TestGetGeoMetadata(t *testing.T) {
 	assert.Equal(t, uint64(123456789), meta["build_date"].(uint64))
 }
 
-func TestGetGeoReaderStatus(t *testing.T) {
-	geoLock.Lock()
-	oldReader := geoReader
-	geoReader = nil
-	geoLock.Unlock()
-
-	defer func() {
-		geoLock.Lock()
-		geoReader = oldReader
-		geoLock.Unlock()
-	}()
-
-	assert.False(t, GetGeoReaderStatus())
-
-	geoLock.Lock()
-	geoReader = &mockGeoReader{}
-	geoLock.Unlock()
-
-	assert.True(t, GetGeoReaderStatus())
-}
-
 func TestGeoLRUCache_Eviction(t *testing.T) {
 	cache := NewGeoLRUCache(2)
 	cache.Put("a", "1")
@@ -261,9 +240,6 @@ func TestGetGeoMetadataAndStatus(t *testing.T) {
 	}()
 
 	// Not loaded
-	status := GetGeoReaderStatus()
-	require.False(t, status)
-
 	metadata := GetGeoMetadata()
 	require.False(t, metadata["loaded"].(bool))
 	require.Equal(t, uint64(0), metadata["build_date"])
