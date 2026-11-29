@@ -76,12 +76,17 @@ def lock(base):
     return fd
 
 
-def step_timeout(cfg):
-    """Per-step timeout, capped by what is left of the run's deadline."""
+def remaining(cfg):
+    """Seconds left before the run's deadline; raise once it has passed."""
     left = cfg.get("deadline", float("inf")) - time.monotonic()
     if left <= 0:
         raise subprocess.TimeoutExpired("backup", 0)
-    return min(cfg.get("timeout", 3600), left)
+    return left
+
+
+def step_timeout(cfg):
+    """Per-step timeout, capped by what is left of the run's deadline."""
+    return min(cfg.get("timeout", 3600), remaining(cfg))
 
 
 def lsn_value(text):
@@ -141,18 +146,19 @@ def check_free_space(archive, base, reserve):
         raise ValueError("Insufficient free space for a base backup")
 
 
-def extract_wal(source, target):
+def extract_wal(source, target, cfg=None):
     """Extract only plain WAL and history files from pg_basebackup's WAL tar."""
     target.mkdir(mode=0o700)
     try:
-        _extract_wal(source, target)
+        _extract_wal(source, target, cfg or {})
     except (tarfile.TarError, EOFError) as exc:
         raise ValueError("Unreadable WAL archive") from exc
 
 
-def _extract_wal(source, target):
+def _extract_wal(source, target, cfg):
     with tarfile.open(source, "r:gz") as tar:
         for member in tar:
+            remaining(cfg)
             parts = [p for p in PurePosixPath(member.name).parts if p != "."]
             if member.isdir() and parts in ([], ["archive_status"]):
                 continue
@@ -170,7 +176,7 @@ def verify_wal(cfg, pending, runner):
     """Parse every manifest WAL range from the streamed WAL with pg_waldump."""
     wal = pending / "wal-check"
     try:
-        extract_wal(pending / "pg_wal.tar.gz", wal)
+        extract_wal(pending / "pg_wal.tar.gz", wal, cfg)
         ranges = json.loads((pending / "backup_manifest").read_text())["WAL-Ranges"]
         if not ranges:
             raise ValueError("Backup manifest has no WAL ranges")
@@ -222,8 +228,10 @@ def run_backup(cfg, now=None, runner=None):
         finally:
             os.close(fd)
         for f in pending.iterdir():
+            remaining(cfg)
             with open(f, "rb+") as handle:
                 os.fsync(handle.fileno())
+        remaining(cfg)  # never publish after the deadline
         os.rename(pending, base / stamp)
         fsync_dir(base)
         return info
@@ -253,6 +261,7 @@ def retain(cfg, now=None):
     backups = published(base)
     removed = []
     for old in backups[:-keep]:
+        remaining(cfg)
         shutil.rmtree(old)
         removed.append(old.name)
     kept = backups[-keep:]
@@ -261,6 +270,7 @@ def retain(cfg, now=None):
     if kept:
         oldest = min(manifest_start(b)[0] for b in kept)
         for entry in archive.iterdir():
+            remaining(cfg)
             if not entry.is_file() or entry.name.endswith(".history"):
                 continue
             end = segment_end(entry.name)

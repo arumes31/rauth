@@ -800,6 +800,7 @@ class Supervisor:
         self.backup_due = self.now() + 600 + stagger
         self.roles = sorted(config["roles"], key=lambda r: ROLES.index(r["role"]))
         self.known, self.attempts, self.events = {}, {}, {}
+        self.available = set()
         self.failback_since, self.failback_next = None, 0.0
         # Restore once at startup: a restart may have interrupted a raised count.
         self.failback_restore = bool(config.get("failback"))
@@ -846,6 +847,7 @@ class Supervisor:
         # The dedicated provider is a shared dependency. Other metadata faults
         # isolate that role while retaining positively owned IDs for safe stop.
         provider_role = self.roles[0]
+        self.available = set()  # never act on a previous tick's verification
         provider = self.docker.inspect(provider_role["name"])
         container(provider_role, provider, self.ram)
         previous = self.known.get("tailscale")
@@ -1320,6 +1322,9 @@ class Supervisor:
                     self.event("supervisor", "dependency_or_role_unavailable")
                     if once:
                         raise Fault("supervisor_preflight_failed") from None
+                    # Another role's failure must not leave two required standbys.
+                    if self.failback_restore and "patroni" in self.available:
+                        self.restore_sync_count()
                 if once:
                     return
                 STOP.wait(5)

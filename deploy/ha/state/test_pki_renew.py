@@ -414,6 +414,34 @@ class AgentTests(unittest.TestCase):
         self.assertIsNone(self.state.load()["lease"])
         self.assertIsNone(self.state.load()["blocked"])
 
+    def test_lease_report_failure_does_not_mask_the_original_error(self):
+        agent = self.agent()
+        real = agent.client
+
+        def client(path, body):
+            if path == "/v1/done":
+                raise RuntimeError("issuer down")
+            return real(path, body)
+
+        def full(_generation):
+            raise OSError("disk full")
+
+        agent.client, agent.backup = client, full
+        with self.assertRaisesRegex(OSError, "disk full"):
+            agent.renew()
+
+    def test_completed_restart_from_an_earlier_run_is_pruned(self):
+        state = self.root / "state"
+        for generation in (9, 10):
+            (state / ("backup-%d" % generation)).mkdir()
+        pki_renew.atomic_write(state / "restart-request.json", json.dumps({"generation": 10, "lease": "x"}).encode())
+        pki_renew.atomic_write(state / "restart-done.json", json.dumps({"generation": 10, "result": "failed"}).encode())
+        self.assertEqual(self.agent(healthy=False).renew(), "cluster_not_healthy")
+        self.assertEqual(len(list(state.glob("backup-*"))), 2)  # kept after a failed restart
+        pki_renew.atomic_write(state / "restart-done.json", json.dumps({"generation": 10, "result": "ok"}).encode())
+        self.assertEqual(self.agent(healthy=False).renew(), "cluster_not_healthy")
+        self.assertEqual([p.name for p in state.glob("backup-*")], ["backup-10"])
+
     def test_confirmed_restart_keeps_only_the_newest_backup(self):
         for generation in (9, 10):
             (self.root / "state" / ("backup-%d" % generation)).mkdir()

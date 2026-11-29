@@ -681,6 +681,16 @@ class FailbackTests(unittest.TestCase):
         self.assertEqual(self.count, 1)
         self.assertFalse(actor.failback_restore)
 
+    def test_pending_restore_runs_while_another_role_keeps_failing(self):
+        self.docker.rows["rauth-test-app"]["Config"]["Labels"] = None  # tick() raises every loop
+        self.actor.failback_restore, self.count = True, 2
+        stop = supervise.threading.Event()
+        stop.wait = lambda _t: stop.set()
+        with mock.patch.object(supervise, "STOP", stop):
+            self.actor.run()
+        self.assertEqual(self.rest, [("PATCH", "/config", {"synchronous_node_count": 1})])
+        self.assertEqual(self.count, 1)
+
     def test_raise_that_errors_after_patroni_applied_it_is_still_restored(self):
         self.actor.failback()
         self.clock[0] += 601

@@ -198,6 +198,25 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(len(backup.published(self.archive / "base")), 1)
         self.assertFalse(list((self.archive / "base").glob("*.pending")))
 
+    def test_deadline_passing_in_local_steps_publishes_and_prunes_nothing(self):
+        backup.run_backup(self.cfg, now=NOW, runner=fake_runner("0/3000028"))
+        cfg = dict(self.cfg, deadline=backup.time.monotonic() + 3600)
+
+        def runner(cmd, **kwargs):
+            result = fake_runner("0/5000028")(cmd, **kwargs)
+            if "pg_waldump" in cmd[0]:
+                cfg["deadline"] = backup.time.monotonic() - 1  # expires during verification
+            return result
+
+        with self.assertRaises(subprocess.TimeoutExpired):
+            backup.run_backup(cfg, now=NOW + datetime.timedelta(hours=6), runner=runner)
+        self.assertEqual([p.name for p in (self.archive / "base").iterdir()], ["20261105T120000Z"])
+        segment = self.archive / "000000010000000000000001"
+        segment.write_bytes(b"w")
+        with self.assertRaises(subprocess.TimeoutExpired):
+            backup.retain(dict(cfg, keep=1), now=NOW)
+        self.assertTrue(segment.exists())
+
     def test_main_failed_run_skips_retention(self):
         backup.run_backup(self.cfg, now=NOW, runner=fake_runner("0/3000028"))
         backup.run_backup(self.cfg, now=NOW + datetime.timedelta(hours=6), runner=fake_runner("0/5000028"))

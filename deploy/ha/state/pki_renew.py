@@ -630,6 +630,8 @@ class Agent:
             if ok:
                 self.prune_backups()
             return "resumed_" + ("ok" if ok else "failed")
+        if request and done.get("result") == "ok":
+            self.prune_backups()  # the agent may have exited before pruning
         threshold = self.cfg.get("renew_before_days", 30)
         physical = self.days_left("physical") <= threshold
         identity = self.days_left("identity") <= threshold
@@ -649,7 +651,7 @@ class Agent:
             # the files are known to be consistent (committed or restored).
             atomic_write(marker, json.dumps({"generation": generation, "lease": lease}).encode())
         except Exception:
-            self.client("/v1/done", {"lease": lease, "result": "aborted"})
+            self.report_failure(lease, "aborted")
             raise
         roles = (["physical"] if physical else []) + (["app"] if identity else [])
         request = json.dumps({"generation": generation, "lease": lease, "roles": roles, "requested_at": self.now().isoformat()}).encode()
@@ -665,7 +667,7 @@ class Agent:
                 raise
             marker.unlink(missing_ok=True)
         except Exception:
-            self.client("/v1/done", {"lease": lease, "result": "failed"})
+            self.report_failure(lease, "failed")
             raise
         self.log(event="committed", generation=generation, files=len(staged))
         ok = self.wait_restart(generation, self.cfg.get("restart_timeout", 7200))
@@ -673,6 +675,13 @@ class Agent:
         if ok:
             self.prune_backups()
         return "renewed" if ok else "restart_failed"
+
+    def report_failure(self, lease, result):
+        """Report from an except block without masking the original error."""
+        try:
+            self.client("/v1/done", {"lease": lease, "result": result})
+        except Exception as e:
+            self.log(event="lease_report_failed", result=result, reason=type(e).__name__)
 
     def prune_backups(self):
         """Keep only the newest backup: older generations hold retired private keys."""
