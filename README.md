@@ -68,7 +68,7 @@ You need Docker with Compose, a domain with HTTPS (passkeys require a secure con
 ```bash
 git clone https://github.com/arumes31/rauth.git
 cd rauth
-cp example.env .env   # set SERVER_SECRET, COOKIE_DOMAIN, PUBLIC_URL, MAXMIND_*, INITIAL_*, REDIS_PASSWORD, POSTGRES_PASSWORD
+cp example.env .env   # set SERVER_SECRET, COOKIE_DOMAIN, PUBLIC_URL, MAXMIND_*, INITIAL_* (clear INITIAL_2FA_SECRET unless you set a real one), REDIS_PASSWORD, POSTGRES_PASSWORD
 mkdir -p geoip-data && sudo chown -R 10001:10001 geoip-data   # Linux only: the image runs as UID 10001
 docker compose -f docker-compose.ghcr.yml up -d
 ```
@@ -163,6 +163,12 @@ app.example.com {
     forward_auth http://rauth-auth-service:8080 {
         uri /rauthvalidate
         copy_headers X-RAuth-User
+
+        # RAuth answers 401 without a redirect; send the visitor to the login page
+        @unauthorized status 401
+        handle_response @unauthorized {
+            redir https://auth.example.com/rauthlogin?rd={scheme}://{host}{uri}
+        }
     }
 
     # 2. Reverse proxy to your backend service if authorized
@@ -191,6 +197,9 @@ services:
       - "traefik.http.routers.your-app.rule=Host(`app.example.com`)"
       - "traefik.http.routers.your-app.middlewares=rauth-auth"
 ```
+
+> [!NOTE]
+> `/rauthvalidate` answers an unauthenticated request with a bare `401` and no redirect, and Traefik's `ForwardAuth` passes that response to the visitor unchanged. With Traefik alone, visitors without a session see a 401 instead of the login page; they need to sign in at `https://auth.example.com/rauthlogin` first. nginx (`error_page 401`) and Caddy (`handle_response`) can turn the 401 into a redirect, as shown above.
 
 > [!WARNING]
 > Leave `trustForwardHeader` off (the default). With it enabled, Traefik passes client-supplied `X-Forwarded-*` headers to RAuth, so a client could pick its own `X-Forwarded-Host` / `X-Forwarded-Uri` and match a [bypass rule](#public-access-and-bypass-rules). Real client IPs belong in the entrypoint's `forwardedHeaders.trustedIPs` instead.
@@ -261,6 +270,16 @@ when the feed URL itself is behind RAuth. Do not activate routes until the
 bootstrap reports ready. On a cluster node, run it with Control-role bootstrap
 configuration; other roles exit before connecting. Missing default data denies affected public URLs;
 it never silently permits unrestricted access.
+
+With the bundled Compose files, start PostgreSQL first and run the bootstrap
+in the application image (its entrypoint starts RAuth, so override it):
+
+```bash
+docker compose -f docker-compose.ghcr.yml up -d rauth-auth-postgres
+docker compose -f docker-compose.ghcr.yml run --rm --no-deps --entrypoint /app/rauth-feed-bootstrap rauth-auth-service
+```
+
+It prints JSON with `"ready": true` once the feed is stored.
 
 Downloads are bounded to 10 MiB decompressed / 500,000 prefixes per feed,
 32 feeds and 2 million active prefixes per worker. Only HTTPS public
@@ -512,6 +531,8 @@ RAuth requires MaxMind GeoLite2 databases for advanced session geo-fencing and s
    INITIAL_USER=admin
    INITIAL_PASSWORD=temporary_secure_password
    INITIAL_EMAIL=admin@example.com
+   # Leave empty to enrol TOTP on first sign-in (example.env ships a placeholder)
+   INITIAL_2FA_SECRET=
 
    # Datastore passwords (required by the compose files)
    REDIS_PASSWORD=change_me
@@ -548,7 +569,7 @@ docker compose up -d --build
 
 Either way, on first start RAuth downloads the Geo-IP database, connects to Redis and PostgreSQL, and seeds your initial admin user.
 
-> **Upgrading from a Redis-only release:** add the `rauth-auth-postgres` service and `POSTGRES_PASSWORD`, keep Redis and its volume, then start the new image. On its first start RAuth copies accounts, passkeys, recovery codes, auth generations, bypass rules and the audit log from Redis DB 0/3 into PostgreSQL, once, in one transaction. Redis is left untouched, so rolling back to the previous image keeps working (changes made after the upgrade are not copied back).
+> **Upgrading from a Redis-only release:** add the `rauth-auth-postgres` service and `POSTGRES_PASSWORD`, keep Redis and its volume, run `rauth-feed-bootstrap` against the new PostgreSQL configuration (see [Country policies and IP feeds](#country-policies-and-ip-feeds)), then start the new image. On its first start RAuth copies accounts, passkeys, recovery codes, auth generations, bypass rules and the audit log from Redis DB 0/3 into PostgreSQL, once, in one transaction. Redis is left untouched, so rolling back to the previous image keeps working (changes made after the upgrade are not copied back).
 
 ### Step 5: Sign in and secure the admin account
 1. Open your browser and navigate to RAuth's administration portal at `https://auth.example.com/rauthmgmt` (or `http://localhost:5980/rauthmgmt` for local development).
