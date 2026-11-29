@@ -38,6 +38,36 @@ func TestGetRD(t *testing.T) {
 			formRD:   "/from-form",
 			expected: "/from-query",
 		},
+		{
+			name:     "encoded redirect keeps its query",
+			target:   "/rauthlogin?rd=https%3A%2F%2Fapp.example.com%2Fx%3Fa%3D1%26b%3D2",
+			expected: "https://app.example.com/x?a=1&b=2",
+		},
+		{
+			name:     "unencoded proxy redirect keeps every parameter",
+			target:   "/rauthlogin?rd=https://app.example.com/x?a=1&b=2",
+			expected: "https://app.example.com/x?a=1&b=2",
+		},
+		{
+			name:     "unencoded proxy redirect keeps its escapes",
+			target:   "/rauthlogin?rd=https://app.example.com/a%20b?q=x%26y+z&n=1",
+			expected: "https://app.example.com/a%20b?q=x%26y+z&n=1",
+		},
+		{
+			name:     "unencoded redirect without query",
+			target:   "/rauthlogin?rd=https://app.example.com/x",
+			expected: "https://app.example.com/x",
+		},
+		{
+			name:     "encoded redirect after another parameter",
+			target:   "/webauthn/login/finish?username=alice&rd=%2Fdash%3Fa%3D1",
+			expected: "/dash?a=1",
+		},
+		{
+			name:     "duplicate encoded redirect takes the first",
+			target:   "/rauthlogin?rd=%2Fa&rd=%2Fb",
+			expected: "/a",
+		},
 	}
 
 	for _, tt := range tests {
