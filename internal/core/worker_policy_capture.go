@@ -139,21 +139,8 @@ func CaptureWorkerPolicy(parent context.Context, pool *pgxpool.Pool, options Wor
 			rows.Close()
 			return nil, errors.New("invalid stored policy rule")
 		}
-		var stored BypassRule
-		if json.Unmarshal(meta, &stored) != nil {
-			rows.Close()
-			return nil, errors.New("invalid stored policy metadata")
-		}
-		action, e := normalizeAction(stored.Action)
-		if e != nil {
-			rows.Close()
-			return nil, e
-		}
-		p, e := NormalizeRulePolicy(stored.RulePolicy)
-		if e != nil {
-			rows.Close()
-			return nil, e
-		}
+		stored := decodeStoredRuleMeta(text, meta)
+		action, p := stored.Action, stored.RulePolicy
 		if action == BypassAllow && !p.DefaultFeedConfigured {
 			rows.Close()
 			return nil, errors.New("managed default rule bootstrap must complete before policy publication")

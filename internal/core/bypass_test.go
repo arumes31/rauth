@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -115,7 +116,7 @@ func TestMatchBypass(t *testing.T) {
 		{"bad_host", "/", false},
 	}
 	for _, tc := range cases {
-		_, got := MatchBypass(tc.host, tc.uri)
+		_, got := MatchBypassForContext(context.Background(), tc.host, tc.uri)
 		assert.Equal(t, tc.want, got, "host=%q uri=%q", tc.host, tc.uri)
 	}
 }
@@ -132,7 +133,7 @@ func TestBypassRuleStorage(t *testing.T) {
 	r, err := AddBypassRule("Web.Example.com/webhook/", "allow", "GitHub hooks", "admin")
 	require.NoError(t, err)
 	assert.Equal(t, "web.example.com/webhook", r.Rule)
-	_, ok := MatchBypass("web.example.com", "/webhook/x")
+	_, ok := MatchBypassForContext(context.Background(), "web.example.com", "/webhook/x")
 	assert.True(t, ok)
 
 	rules := ListBypassRules()
@@ -144,12 +145,12 @@ func TestBypassRuleStorage(t *testing.T) {
 	// Another instance picks the rule up from Redis.
 	activeBypass.Store(&bypassSet{})
 	require.NoError(t, ReloadBypassRules())
-	_, ok = MatchBypass("web.example.com", "/webhook")
+	_, ok = MatchBypassForContext(context.Background(), "web.example.com", "/webhook")
 	assert.True(t, ok)
 
 	_, err = AddBypassRule("web.example.com/webhook", "deny", "", "admin")
 	assert.Error(t, err, "duplicate host/path must not overwrite")
-	_, ok = MatchBypass("web.example.com", "/webhook")
+	_, ok = MatchBypassForContext(context.Background(), "web.example.com", "/webhook")
 	assert.True(t, ok)
 
 	// Edit: change action and path, keep creation metadata.
@@ -167,13 +168,13 @@ func TestBypassRuleStorage(t *testing.T) {
 	assert.Equal(t, "now private", rules[0].Note)
 	assert.Equal(t, "admin", rules[0].CreatedBy)
 	assert.Equal(t, "admin2", rules[0].UpdatedBy)
-	_, ok = MatchBypass("web.example.com", "/webhook")
+	_, ok = MatchBypassForContext(context.Background(), "web.example.com", "/webhook")
 	assert.False(t, ok)
 
 	// Editing in place (same rule text) flips the action back.
 	_, _, err = UpdateBypassRule("web.example.com/hooks", "web.example.com/hooks/", "allow", "", "admin2")
 	require.NoError(t, err)
-	_, ok = MatchBypass("web.example.com", "/hooks/a")
+	_, ok = MatchBypassForContext(context.Background(), "web.example.com", "/hooks/a")
 	assert.True(t, ok)
 
 	// Renaming onto an existing rule is refused.
@@ -187,7 +188,7 @@ func TestBypassRuleStorage(t *testing.T) {
 	existed, err := DeleteBypassRule("web.example.com/hooks")
 	require.NoError(t, err)
 	assert.True(t, existed)
-	_, ok = MatchBypass("web.example.com", "/webhook")
+	_, ok = MatchBypassForContext(context.Background(), "web.example.com", "/webhook")
 	assert.False(t, ok)
 
 	existed, err = DeleteBypassRule("web.example.com/hooks")
@@ -229,9 +230,14 @@ func TestMatchBypassPrecedence(t *testing.T) {
 		{"secret.pub.example.com", "/status", true},
 		{"secret.pub.example.com", "/admin", false},
 		{"tie.example.com", "/x", false},
+		// Deny paths ignore case; allow paths stay exact.
+		{"app.example.com", "/Example/settings", false},
+		{"app.example.com", "/EXAMPLE", false},
+		{"a.pub.example.com", "/Admin/x", false},
+		{"secret.pub.example.com", "/Status", false},
 	}
 	for _, tc := range cases {
-		_, got := MatchBypass(tc.host, tc.uri)
+		_, got := MatchBypassForContext(context.Background(), tc.host, tc.uri)
 		assert.Equal(t, tc.want, got, "host=%q uri=%q", tc.host, tc.uri)
 	}
 
@@ -277,7 +283,7 @@ func TestMatchBypassSemicolonFilenames(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			SetEnvBypassRules(tc.rules)
-			_, allowed := MatchBypass(tc.host, tc.uri)
+			_, allowed := MatchBypassForContext(context.Background(), tc.host, tc.uri)
 			assert.Equal(t, tc.want, allowed)
 		})
 	}

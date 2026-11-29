@@ -284,13 +284,19 @@ func (r BypassRule) matches(host, reqPath string) bool {
 	if !r.matchesHost(host) {
 		return false
 	}
-	if r.Exact {
-		return reqPath == r.Path
+	rulePath := r.Path
+	if !r.Allows() {
+		// Deny rules ignore case so /Admin cannot dodge !host/admin on a
+		// case-insensitive upstream; allow rules stay exact.
+		rulePath, reqPath = strings.ToLower(rulePath), strings.ToLower(reqPath)
 	}
-	if r.Path == "" {
+	if r.Exact {
+		return reqPath == rulePath
+	}
+	if rulePath == "" {
 		return true
 	}
-	return reqPath == r.Path || strings.HasPrefix(reqPath, r.Path+"/")
+	return reqPath == rulePath || strings.HasPrefix(reqPath, rulePath+"/")
 }
 
 // moreSpecific reports whether r should win over other when both match.
@@ -321,14 +327,6 @@ var activeBypass atomic.Pointer[bypassSet]
 
 func init() {
 	activeBypass.Store(&bypassSet{})
-}
-
-// MatchBypass returns the most specific rule matching the given host and URI,
-// as reported by the reverse proxy, and whether it allows anonymous access.
-// It fails closed on anything unclear.
-func MatchBypass(rawHost, rawURI string) (BypassRule, bool) {
-	rule, found, err := SelectBypassRule(rawHost, rawURI)
-	return rule, err == nil && found && rule.Allows()
 }
 
 // SelectBypassRule selects the winning rule, including login-required rules.
@@ -390,9 +388,10 @@ func selectBypassRule(set *bypassSet, rawHost, rawURI string) (BypassRule, bool,
 
 // HasBypassRules reports whether any allow rule is active (deny rules alone
 // never open anything).
-func HasBypassRules() bool {
-	set := activeBypass.Load()
-	for _, list := range [][]BypassRule{set.env, set.ui} {
+func HasBypassRules() bool { return activeBypass.Load().hasAllowRules() }
+
+func (s *bypassSet) hasAllowRules() bool {
+	for _, list := range [][]BypassRule{s.env, s.ui} {
 		for _, r := range list {
 			if r.Allows() {
 				return true
@@ -436,8 +435,28 @@ func SetEnvBypassRules(raw []string) {
 	}
 }
 
-// ReloadBypassRules refreshes the UI-managed rules from the database. On error
-// the previous set is kept.
+// decodeStoredRuleMeta returns a stored rule's metadata with a normalized
+// action and policy. A corrupt row must not drop the other rules (losing a
+// deny rule would open its path), so it fails closed as login-required with
+// no policy.
+func decodeStoredRuleMeta(rule string, meta []byte) BypassRule {
+	var m BypassRule
+	err := json.Unmarshal(meta, &m)
+	if err == nil {
+		m.Action, err = normalizeAction(m.Action)
+	}
+	if err == nil {
+		m.RulePolicy, err = NormalizeRulePolicy(m.RulePolicy)
+	}
+	if err != nil {
+		slog.Error("Stored bypass rule has invalid metadata; requiring login", "rule", rule, "error", err)
+		m.Action, m.RulePolicy = BypassDeny, RulePolicy{}
+	}
+	return m
+}
+
+// ReloadBypassRules refreshes the UI-managed rules from the database. A
+// database error keeps the previous set; a corrupt row fails closed alone.
 func ReloadBypassRules() error {
 	// bypass_rules holds the canonical rule text and its JSON metadata
 	// (action, note, audit fields).
@@ -466,21 +485,9 @@ func ReloadBypassRules() error {
 			slog.Error("Ignoring invalid stored bypass rule", "rule", field, "error", err)
 			continue
 		}
-		var m BypassRule
-		if err := json.Unmarshal(meta, &m); err != nil {
-			return fmt.Errorf("invalid bypass metadata for %s: %w", field, err)
-		}
-		action, err := normalizeAction(m.Action)
-		if err != nil {
-			// Unknown action: fail closed rather than open the path.
-			action = BypassDeny
-		}
-		r.Action = action
-		policy, err := NormalizeRulePolicy(m.RulePolicy)
-		if err != nil {
-			return fmt.Errorf("invalid bypass policy for %s: %w", field, err)
-		}
-		r.RulePolicy = policy
+		m := decodeStoredRuleMeta(field, meta)
+		r.Action = m.Action
+		r.RulePolicy = m.RulePolicy
 		r.Source = "ui"
 		r.Note, r.CreatedBy, r.CreatedAt = m.Note, m.CreatedBy, m.CreatedAt
 		r.UpdatedBy, r.UpdatedAt = m.UpdatedBy, m.UpdatedAt
