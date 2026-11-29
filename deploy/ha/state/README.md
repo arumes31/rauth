@@ -201,7 +201,7 @@ Strict synchronous mode accepts only the current sync standby as a switchover ca
 
 ## Base backups and archived-WAL retention
 
-`backup.py` runs inside each node's Patroni container (UID 999), which already holds the replication credential, the SQL CA and the archive bind. With an optional supervisor config `"backup": {"interval_hours": 6, "keep": 4}`, the host supervisor starts it as a non-blocking `docker exec`. It starts only while the cluster is healthy. A running backup continues when health changes, until it completes, fails or is killed at the four-hour limit. The first run on each node is staggered.
+`backup.py` runs inside each node's Patroni container (UID 999), which already holds the replication credential, the SQL CA and the archive bind. With an optional supervisor config `"backup": {"interval_hours": 6, "keep": 4}`, the host supervisor starts it as a non-blocking `docker exec`. It starts only while the cluster is healthy. A running backup continues when health changes, until it completes or fails. The supervisor abandons it after four hours; because stopping the host `docker exec` client does not stop the process in the container, `backup.py` also stops itself after 3 hours 50 minutes. An exclusive lock on `archive/base/.lock` makes a second concurrent run exit at once with `{"backup": "busy"}`. The first run on each node is staggered.
 
 Each run:
 1. Removes pending directories older than six hours, left by killed runs. It refuses to start unless the archive filesystem has room for the largest retained backup plus an 8 GiB reserve.

@@ -165,6 +165,38 @@ class BackupTests(unittest.TestCase):
                 backup.run_backup(self.cfg, now=NOW + datetime.timedelta(hours=6), runner=fake_runner(calls=calls))
         self.assertEqual(calls, [])
 
+    def test_second_run_is_refused_while_the_lock_is_held(self):
+        base = self.archive / "base"
+        base.mkdir()
+        held = backup.lock(base)
+        try:
+            with self.assertRaises(backup.Busy):
+                backup.lock(base)
+            with mock.patch.object(backup, "load_config", return_value=dict(self.cfg)), \
+                    mock.patch("sys.argv", ["backup.py"]), mock.patch.object(backup.os, "umask"), \
+                    mock.patch("builtins.print") as out:
+                self.assertEqual(backup.main(), 1)  # non-zero: the supervisor logs it as failed
+            out.assert_called_once_with(json.dumps({"backup": "busy"}))
+        finally:
+            os.close(held)
+        os.close(backup.lock(base))  # released with its descriptor
+
+    def test_step_timeouts_are_capped_by_the_run_deadline(self):
+        timeouts = []
+
+        def runner(cmd, **kwargs):
+            timeouts.append(kwargs["timeout"])
+            return fake_runner()(cmd, **kwargs)
+
+        backup.run_backup(dict(self.cfg, deadline=backup.time.monotonic() + 100), now=NOW, runner=runner)
+        self.assertTrue(timeouts and all(0 < t <= 100 for t in timeouts))
+        calls = []
+        with self.assertRaises(subprocess.TimeoutExpired):
+            backup.run_backup(dict(self.cfg, deadline=backup.time.monotonic() - 1), now=NOW + datetime.timedelta(hours=6), runner=fake_runner(calls=calls))
+        self.assertEqual(calls, [])
+        self.assertEqual(len(backup.published(self.archive / "base")), 1)
+        self.assertFalse(list((self.archive / "base").glob("*.pending")))
+
     def test_main_failed_run_skips_retention(self):
         backup.run_backup(self.cfg, now=NOW, runner=fake_runner("0/3000028"))
         backup.run_backup(self.cfg, now=NOW + datetime.timedelta(hours=6), runner=fake_runner("0/5000028"))
