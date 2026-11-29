@@ -59,14 +59,6 @@ func parseFeed(body []byte, allowEmpty bool) (*compiledIPFeed, []byte, error) {
 			}
 			prefix = netip.PrefixFrom(address.Unmap(), prefix.Bits()-96)
 		}
-		// A catch-all range would block every client; fail the refresh instead.
-		minBits := 16
-		if prefix.Addr().Is4() {
-			minBits = 8
-		}
-		if prefix.Bits() < minBits {
-			return nil, nil, fmt.Errorf("prefix wider than /%d on line %d", minBits, line)
-		}
 		prefix = prefix.Masked()
 		if _, exists := canonical[prefix.String()]; exists {
 			continue
@@ -113,4 +105,21 @@ func (f *compiledIPFeed) contains(address netip.Addr) bool {
 		}
 	}
 	return false
+}
+
+// tooWide rejects a downloaded feed holding a catch-all range, which would block
+// every client. Stored snapshots skip it so one old entry cannot fail every load.
+func (f *compiledIPFeed) tooWide() error {
+	for bits, addresses := range f.prefixes {
+		for address := range addresses {
+			minBits := 16
+			if address.Is4() {
+				minBits = 8
+			}
+			if bits < minBits {
+				return fmt.Errorf("feed holds %s/%d, wider than /%d", address, bits, minBits)
+			}
+		}
+	}
+	return nil
 }
