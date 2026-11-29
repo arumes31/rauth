@@ -640,20 +640,20 @@ class Agent:
         self.backup_paths()  # reject an unusable backup layout before taking the lease
         lease = self.client("/v1/begin", {})["lease"]
         generation = int(time.time())
+        marker = self.state_dir / MARKER
         try:
             staged = (self.issue_all(lease) if physical else []) + (self.issue_identity(lease) if identity else [])
             originals = self.backup(generation)  # no managed file has changed yet
+            # The supervisor defers consumer starts while this marker exists, so
+            # nothing starts against a half-written PEM. It is removed only once
+            # the files are known to be consistent (committed or restored).
+            atomic_write(marker, json.dumps({"generation": generation, "lease": lease}).encode())
         except Exception:
             self.client("/v1/done", {"lease": lease, "result": "aborted"})
             raise
         roles = (["physical"] if physical else []) + (["app"] if identity else [])
         request = json.dumps({"generation": generation, "lease": lease, "roles": roles, "requested_at": self.now().isoformat()}).encode()
-        marker = self.state_dir / MARKER
         try:
-            # The supervisor defers consumer starts while this marker exists, so
-            # nothing starts against a half-written PEM. It is removed only once
-            # the files are known to be consistent (committed or restored).
-            atomic_write(marker, json.dumps({"generation": generation, "lease": lease}).encode())
             try:
                 self.commit(staged)
                 atomic_write(self.state_dir / "restart-request.json", request)

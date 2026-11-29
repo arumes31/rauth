@@ -395,6 +395,25 @@ class AgentTests(unittest.TestCase):
         self.agent().backup(5)
         self.agent().backup(5)  # a leftover backup-5 does not fail the next attempt
 
+    def test_marker_write_failure_aborts_without_blocking(self):
+        before = {p.name: p.read_bytes() for p in (self.root / "pki").iterdir()}
+        real = pki_renew.atomic_write
+
+        def full(path, *args, **kwargs):
+            if Path(path).name == pki_renew.MARKER:
+                raise OSError("disk full")
+            return real(path, *args, **kwargs)
+
+        pki_renew.atomic_write = full
+        try:
+            with self.assertRaises(OSError):
+                self.agent().renew()
+        finally:
+            pki_renew.atomic_write = real
+        self.assertEqual(before, {p.name: p.read_bytes() for p in (self.root / "pki").iterdir()})
+        self.assertIsNone(self.state.load()["lease"])
+        self.assertIsNone(self.state.load()["blocked"])
+
     def test_confirmed_restart_keeps_only_the_newest_backup(self):
         for generation in (9, 10):
             (self.root / "state" / ("backup-%d" % generation)).mkdir()
