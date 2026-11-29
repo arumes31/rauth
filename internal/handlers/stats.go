@@ -211,7 +211,7 @@ func (h *AdminHandler) StatsStream(c *echo.Context) error {
 	if write("stats", first) != nil {
 		return nil
 	}
-	tick := time.NewTicker(time.Second)
+	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
 	lastAuth := time.Now()
 	for {

@@ -615,6 +615,11 @@ function connect() {
     text("statsConnection", "Paused · observations are frozen");
     return;
   }
+  // A hidden tab holds no stream; visibilitychange reconnects it.
+  if (document.hidden) {
+    text("statsConnection", "Suspended while the tab is hidden");
+    return;
+  }
   text("statsConnection", "Connecting…");
   const current = generation;
   source = new EventSource("/rauthmgmt/stats/stream?" + query());
@@ -697,6 +702,7 @@ if (form) {
   $("statsLoadDiagnostics").addEventListener("click", diagnostics);
   loadMap();
   connect();
+  document.addEventListener("visibilitychange", connect);
   const timer = setInterval(operations, 15000);
   window.addEventListener(
     "pagehide",
