@@ -108,8 +108,16 @@ func TestRulePolicyPersistenceAndInvalidReload(t *testing.T) {
 	require.Len(t, rules, 2, "other rules still load")
 	for _, r := range rules {
 		assert.False(t, r.Allows(), "%s: malformed policy fails closed, deny rule kept", r.Rule)
-		assert.Empty(t, r.AllowedCountries)
 	}
+	// The corrupt rule must still restrict its host, also for signed-in users.
+	assert.True(t, HasRestrictedBypassRulesForHost("policy.example.com"))
+	broken, _, err := SelectBypassRule("policy.example.com", "/")
+	require.NoError(t, err)
+	assert.Equal(t, PolicyDecision{Allowed: false, Reason: "policy_invalid"}, broken.Evaluate("8.8.8.8", "AT"))
+	// An unknown action alone keeps the stored policy.
+	unknown := decodeStoredRuleMeta("x.example.com", []byte(`{"action":"block","country_mode":"selected","allowed_countries":["AT"]}`))
+	assert.Equal(t, BypassDeny, unknown.Action)
+	assert.Equal(t, []string{"AT"}, unknown.AllowedCountries)
 }
 
 func TestRulePolicySelectorIgnoresUnrelatedTargets(t *testing.T) {

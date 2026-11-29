@@ -291,6 +291,16 @@ test("Stats closes the stream while the tab is hidden and reopens when visible",
   assert.equal(f.EventSource.all.length, 2);
   assert.notEqual(f.EventSource.all.at(-1).closed, true);
 });
+test("Stats stays signed out after the tab is hidden and shown again", async () => {
+  const f = await fixture();
+  f.stream.emit("session-ended", {});
+  f.document.hidden = true;
+  f.document.listeners.get("visibilitychange")();
+  f.document.hidden = false;
+  f.document.listeners.get("visibilitychange")();
+  assert.equal(f.EventSource.all.length, 1, "no new stream after sign-out");
+  assert.match(f.elements.get("statsConnection").textContent, /Sign in again/);
+});
 test("unavailable map preserves a visible notice after traffic tables render", async () => {
   const f = await fixture({ mapStatus: 404 });
   f.stream.emit("stats", payload);

@@ -17,6 +17,11 @@ const (
 	CountrySelected = "selected"
 )
 
+// invalidRulePolicy marks a stored policy that could not be read. Its mode is
+// neither all nor selected, so it counts as restricted and evaluate denies
+// every client with "policy_invalid".
+var invalidRulePolicy = RulePolicy{CountryMode: "invalid"}
+
 // RulePolicy restricts the winning URL rule before session authorization.
 // Zero values preserve the behavior of rules created before policies existed.
 type RulePolicy struct {

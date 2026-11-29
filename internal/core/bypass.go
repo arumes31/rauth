@@ -437,21 +437,26 @@ func SetEnvBypassRules(raw []string) {
 
 // decodeStoredRuleMeta returns a stored rule's metadata with a normalized
 // action and policy. A corrupt row must not drop the other rules (losing a
-// deny rule would open its path), so it fails closed as login-required with
-// no policy.
+// deny rule would open its path), so it fails closed alone: an unknown action
+// requires login and keeps its policy; an unreadable policy blocks every client.
 func decodeStoredRuleMeta(rule string, meta []byte) BypassRule {
 	var m BypassRule
-	err := json.Unmarshal(meta, &m)
-	if err == nil {
-		m.Action, err = normalizeAction(m.Action)
+	if err := json.Unmarshal(meta, &m); err != nil {
+		slog.Error("Stored bypass rule has unreadable metadata; blocking it", "rule", rule, "error", err)
+		return BypassRule{Action: BypassDeny, RulePolicy: invalidRulePolicy}
 	}
-	if err == nil {
-		m.RulePolicy, err = NormalizeRulePolicy(m.RulePolicy)
+	if action, err := normalizeAction(m.Action); err != nil {
+		slog.Error("Stored bypass rule has an unknown action; requiring login", "rule", rule, "error", err)
+		m.Action = BypassDeny
+	} else {
+		m.Action = action
 	}
+	policy, err := NormalizeRulePolicy(m.RulePolicy)
 	if err != nil {
-		slog.Error("Stored bypass rule has invalid metadata; requiring login", "rule", rule, "error", err)
-		m.Action, m.RulePolicy = BypassDeny, RulePolicy{}
+		slog.Error("Stored bypass rule has an invalid policy; blocking it", "rule", rule, "error", err)
+		m.Action, policy = BypassDeny, invalidRulePolicy
 	}
+	m.RulePolicy = policy
 	return m
 }
 

@@ -141,6 +141,11 @@ func CaptureWorkerPolicy(parent context.Context, pool *pgxpool.Pool, options Wor
 		}
 		stored := decodeStoredRuleMeta(text, meta)
 		action, p := stored.Action, stored.RulePolicy
+		if p.CountryMode == invalidRulePolicy.CountryMode {
+			// Workers refuse it, so keep the last signed bundle in force instead.
+			rows.Close()
+			return nil, errors.New("stored policy rule has an invalid policy")
+		}
 		if action == BypassAllow && !p.DefaultFeedConfigured {
 			rows.Close()
 			return nil, errors.New("managed default rule bootstrap must complete before policy publication")

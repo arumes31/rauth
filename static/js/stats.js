@@ -36,6 +36,7 @@ const time = (value) => {
 const form = $("statsFilters");
 let source = null,
   paused = false,
+  sessionEnded = false,
   generation = 0,
   abort = null,
   nextBefore = 0,
@@ -606,6 +607,8 @@ async function operations() {
   }
 }
 function connect() {
+  // A reconnect after sign-out would only hide the sign-in message.
+  if (sessionEnded) return;
   generation++;
   source?.close();
   source = null;
@@ -641,6 +644,7 @@ function connect() {
   source.addEventListener("session-ended", () => {
     if (current !== generation) return;
     source.close();
+    sessionEnded = true;
     text("statsConnection", "Administrator access ended. Sign in again.");
   });
   source.onerror = () => {
@@ -703,7 +707,7 @@ if (form) {
   loadMap();
   connect();
   document.addEventListener("visibilitychange", connect);
-  const timer = setInterval(operations, 15000);
+  const timer = setInterval(() => document.hidden || operations(), 15000);
   window.addEventListener(
     "pagehide",
     () => {
