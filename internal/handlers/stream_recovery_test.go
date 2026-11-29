@@ -91,7 +91,9 @@ func (h *failingCountryWriteHook) DialHook(next redis.DialHook) redis.DialHook {
 func (h *failingCountryWriteHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
 	return func(ctx context.Context, cmd redis.Cmder) error {
 		args := cmd.Args()
-		if h.enabled.Load() && cmd.Name() == "hset" && len(args) > 2 && args[1] == "X-rauth-authtoken=feed-session" && args[2] == "country" {
+		// The country write is an exists-guarded script: EVALSHA/EVAL sha 1 key "country" value.
+		isEval := cmd.Name() == "evalsha" || cmd.Name() == "eval"
+		if h.enabled.Load() && isEval && len(args) > 4 && args[3] == "X-rauth-authtoken=feed-session" && args[4] == "country" {
 			return errors.New("simulated private country write failure")
 		}
 		return next(ctx, cmd)

@@ -154,7 +154,7 @@ func TestAdminHandler_BypassRules(t *testing.T) {
 	e := echo.New()
 	core.TokenDB.HSet(core.Ctx, "X-rauth-authtoken=session-a", "status", "valid", "username", "adminuser", "ip", "127.0.0.1")
 	core.TokenDB.Expire(core.Ctx, "X-rauth-authtoken=session-a", time.Hour)
-	core.AddSessionIndex("adminuser", "session-a")
+	core.TokenDB.SAdd(core.Ctx, "user_sessions:adminuser", "session-a")
 	current := "session-a"
 	var lastCookies []*http.Cookie
 

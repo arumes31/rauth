@@ -249,6 +249,14 @@ func TestCreateIPExtractor(t *testing.T) {
 			expectedIP: "203.0.113.1",
 		},
 		{
+			// Same peer rule as IsTrustedProxyPeer: link-local is not a proxy.
+			name:       "Link-local peer cannot pick its IP in smart mode",
+			cfg:        &core.Config{},
+			headers:    map[string]string{"X-Real-IP": "198.51.100.7"},
+			remoteAddr: "169.254.10.20:12345",
+			expectedIP: "169.254.10.20",
+		},
+		{
 			name: "TrustXRealIP explicitly trusted proxy",
 			cfg: &core.Config{
 				TrustXRealIP: true,

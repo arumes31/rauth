@@ -67,6 +67,7 @@ func TestSessionGeoAuthorizationPropagatesRedisWriteFailure(t *testing.T) {
 	valid, err = sessionGeoAuthorization(ctx, &Config{GeoChangeMode: "lenient"}, "synthetic", "synthetic-country", map[string]string{"country": "AT", "username": "synthetic"}, "192.0.2.1", "DE")
 	require.False(t, valid)
 	require.ErrorIs(t, err, context.Canceled)
+	server.HSet("synthetic-country", "country", "AT") // only a live session is updated
 	valid, err = sessionGeoAuthorization(context.Background(), &Config{GeoChangeMode: "lenient"}, "synthetic", "synthetic-country", map[string]string{"country": "AT", "username": "synthetic"}, "192.0.2.1", "DE")
 	require.True(t, valid)
 	require.NoError(t, err)

@@ -5,11 +5,14 @@ import (
 	"net/http"
 	"net/url"
 	"rauth/internal/core"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/assert"
+	"golang.org/x/crypto/bcrypt"
 )
 
 func TestProfileHandler_Show(t *testing.T) {
@@ -97,8 +100,10 @@ func TestProfileHandler_TerminateSession(t *testing.T) {
 func TestProfileHandler_ChangePassword(t *testing.T) {
 	setupHandlersTest(t)
 	cfg := &core.Config{
-		MinPasswordLength: 8,
-		CookieDomains:     []string{"example.com"},
+		MinPasswordLength:           8,
+		CookieDomains:               []string{"example.com"},
+		RateLimitLoginFailUserMax:   10,
+		RateLimitLoginFailUserDecay: 60,
 	}
 	h := &ProfileHandler{Cfg: cfg}
 	e := echo.New()
@@ -163,8 +168,8 @@ func TestProfileHandler_ChangePassword(t *testing.T) {
 		seedUserFields(t, "passuser2", map[string]interface{}{"password": hash})
 		core.TokenDB.HSet(core.Ctx, "X-rauth-authtoken=cur", "status", "valid", "username", "passuser2")
 		core.TokenDB.HSet(core.Ctx, "X-rauth-authtoken=other", "status", "valid", "username", "passuser2")
-		core.AddSessionIndex("passuser2", "cur")
-		core.AddSessionIndex("passuser2", "other")
+		core.TokenDB.SAdd(core.Ctx, "user_sessions:passuser2", "cur")
+		core.TokenDB.SAdd(core.Ctx, "user_sessions:passuser2", "other")
 
 		f := make(url.Values)
 		f.Set("current_password", password)
@@ -232,7 +237,7 @@ func TestProfileHandler_RenamePasskey(t *testing.T) {
 
 func TestProfileHandler_RevokePasskey(t *testing.T) {
 	setupHandlersTest(t)
-	h := &ProfileHandler{Cfg: &core.Config{}}
+	h := &ProfileHandler{Cfg: &core.Config{RateLimitLoginFailUserMax: 10, RateLimitLoginFailUserDecay: 60}}
 	e := echo.New()
 
 	t.Run("Revoke passkey requires step-up", func(t *testing.T) {
@@ -326,4 +331,36 @@ func TestProfileHandler_validateTOTP(t *testing.T) {
 		err := h.validateTOTP("user", "", "secret")
 		assert.Error(t, err)
 	})
+}
+
+// The timing dummy must use the configured BCRYPT_COST, not a fixed cost.
+func TestNewDummyHashUsesConfiguredCost(t *testing.T) {
+	core.SetBcryptCost(5)
+	t.Cleanup(func() { core.SetBcryptCost(12) })
+	cost, err := bcrypt.Cost([]byte(newDummyHash()))
+	assert.NoError(t, err)
+	assert.Equal(t, 5, cost)
+}
+
+// Concurrent wrong passwords must not all pass the lockout check before the
+// first failure is counted: at most RateLimitLoginFailUserMax reach bcrypt.
+func TestVerifyStepUp_ConcurrentGuessesRespectLimit(t *testing.T) {
+	setupHandlersTest(t)
+	cfg := &core.Config{RateLimitLoginFailUserMax: 2, RateLimitLoginFailUserDecay: 60}
+	// A slow hash keeps every guess inside the check-then-count window.
+	hash, err := bcrypt.GenerateFromPassword([]byte("right-password"), 10)
+	assert.NoError(t, err)
+	seedUserFields(t, "stepupuser", map[string]interface{}{"password": string(hash)})
+
+	var wg sync.WaitGroup
+	var checked atomic.Int32
+	for range 10 {
+		wg.Go(func() {
+			if herr := verifyStepUp(cfg, "stepupuser", "", "wrong-password"); herr != nil && herr.Code != http.StatusTooManyRequests {
+				checked.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	assert.LessOrEqual(t, int(checked.Load()), cfg.RateLimitLoginFailUserMax)
 }

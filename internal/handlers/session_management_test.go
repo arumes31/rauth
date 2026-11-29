@@ -46,7 +46,7 @@ func TestCommittedCredentialChangesKeepAuditWhenSessionEnds(t *testing.T) {
 	core.SetBcryptCost(4)
 	t.Cleanup(func() { core.SetBcryptCost(12) })
 	require.NoError(t, core.CreateUser("changed-user", "OldPassword123!", "", false, ""))
-	h := &ProfileHandler{Cfg: &core.Config{MinPasswordLength: 8}}
+	h := &ProfileHandler{Cfg: &core.Config{MinPasswordLength: 8, RateLimitLoginFailUserMax: 10, RateLimitLoginFailUserDecay: 60}}
 	e := echo.New()
 	c, _ := createTestContext(e, http.MethodPost, "/rauthprofile/password", url.Values{"current_password": {"OldPassword123!"}, "new_password": {"NewPassword123!"}, "confirm_password": {"NewPassword123!"}})
 	c.Set("username", "changed-user")

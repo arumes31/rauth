@@ -101,19 +101,27 @@ func RevokeAuthSession(ctx context.Context, token string) error {
 		return errors.New("session authority unavailable")
 	}
 	key := "X-rauth-authtoken=" + token
-	fields, err := TokenDB.HMGet(ctx, key, "username", "ip").Result()
+	fields, err := TokenDB.HMGet(ctx, key, "username", "ip", "rotated_to").Result()
 	if err != nil {
 		return err
 	}
 	user, _ := fields[0].(string)
 	ip, _ := fields[1].(string)
-	pipe := TokenDB.TxPipeline()
-	pipe.Del(ctx, key, "bypass_unlock:"+token)
-	if user != "" {
-		pipe.SRem(ctx, "user_sessions:"+user, token)
+	// A token still in its rotation grace period has a live successor (a copy
+	// of this hash); revoke it too, as SQL mode revokes the whole family.
+	tokens := []string{token}
+	if next, _ := fields[2].(string); next != "" {
+		tokens = append(tokens, next)
 	}
-	if ip != "" {
-		pipe.SRem(ctx, "ip_sessions:"+ip, token)
+	pipe := TokenDB.TxPipeline()
+	for _, t := range tokens {
+		pipe.Del(ctx, "X-rauth-authtoken="+t, "bypass_unlock:"+t)
+		if user != "" {
+			pipe.SRem(ctx, "user_sessions:"+user, t)
+		}
+		if ip != "" {
+			pipe.SRem(ctx, "ip_sessions:"+ip, t)
+		}
 	}
 	_, err = pipe.Exec(ctx)
 	return err

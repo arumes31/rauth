@@ -44,8 +44,8 @@ func TestTokenRotation_Coverage(t *testing.T) {
 		"created_at": fmt.Sprintf("%d", oldTime),
 		"user_agent": "Mozilla/5.0",
 	})
-	core.AddSessionIndex("alice", token)
-	core.AddIPSessionIndex("127.0.0.1", token)
+	core.TokenDB.SAdd(core.Ctx, "user_sessions:alice", token)
+	core.TokenDB.SAdd(core.Ctx, "ip_sessions:127.0.0.1", token)
 
 	encrypted, _ := core.EncryptToken(token, cfg.ServerSecret)
 	cookie := &http.Cookie{Name: "X-rauth-authtoken", Value: encrypted}

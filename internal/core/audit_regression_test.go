@@ -243,3 +243,55 @@ func TestRegression_RestampOnlyExistingSession(t *testing.T) {
 	require.NoError(t, RestampSession("live", "5"))
 	assert.Equal(t, "5", TokenDB.HGet(Ctx, "X-rauth-authtoken=live", "auth_gen").Val())
 }
+
+// The enrollment secret must outlive the user typing a code for it: it shares
+// the pending enrollment token's lifetime instead of expiring halfway.
+func TestRegression_EnrollmentSecretLivesAsLongAsEnrollment(t *testing.T) {
+	newRegressionRedis(t)
+	id := "enroll-ttl-token"
+	_, err := EnrollmentSecretValue(id, "enroll-ttl-user", "0", "SECRET")
+	require.NoError(t, err)
+	assert.Greater(t, TokenDB.TTL(Ctx, "pending_setup_secret:"+id).Val(), 9*time.Minute)
+}
+
+// Logging out with a token still in its rotation grace period must also end
+// its successor in Redis mode, as SQL mode revokes the whole family.
+func TestRegression_RedisRevokeEndsRotatedSuccessor(t *testing.T) {
+	newRegressionRedis(t)
+	require.NoError(t, StoreSession("old-tok", "rot-user", "203.0.113.9", map[string]interface{}{"status": "valid", "username": "rot-user", "ip": "203.0.113.9"}, time.Hour))
+	rotated, err := RotateSession("old-tok", "new-tok", "rot-user", "203.0.113.9", time.Now().Unix(), time.Hour, 30*time.Second)
+	require.NoError(t, err)
+	require.True(t, rotated)
+
+	require.NoError(t, RevokeAuthSession(Ctx, "old-tok"))
+	assert.Zero(t, TokenDB.Exists(Ctx, "X-rauth-authtoken=old-tok", "X-rauth-authtoken=new-tok").Val())
+	assert.False(t, TokenDB.SIsMember(Ctx, "user_sessions:rot-user", "new-tok").Val())
+	assert.False(t, TokenDB.SIsMember(Ctx, "ip_sessions:203.0.113.9", "new-tok").Val())
+}
+
+// Lenient geo mode must not re-create a session deleted meanwhile as a
+// TTL-less hash holding only the country.
+func TestRegression_LenientGeoDoesNotResurrectSession(t *testing.T) {
+	newRegressionRedis(t)
+	cfg := &Config{GeoChangeMode: "lenient"}
+	data := map[string]string{"username": "geo-user", "country": "AT"}
+	valid, err := sessionGeoAuthorization(Ctx, cfg, "gone", "X-rauth-authtoken=gone", data, "203.0.113.10", "DE")
+	require.NoError(t, err)
+	assert.False(t, valid)
+	assert.Zero(t, TokenDB.Exists(Ctx, "X-rauth-authtoken=gone").Val())
+}
+
+// A successful validate refreshes the Redis TTL only once it has run down a
+// little (same bound as SQL mode), not on every request.
+func TestRegression_RedisRefreshIsThrottled(t *testing.T) {
+	newRegressionRedis(t)
+	key := "X-rauth-authtoken=fresh"
+	TokenDB.HSet(Ctx, key, "status", "valid")
+	TokenDB.Expire(Ctx, key, time.Hour-10*time.Second)
+	RefreshSession("fresh", time.Hour)
+	assert.LessOrEqual(t, TokenDB.TTL(Ctx, key).Val(), time.Hour-10*time.Second, "fresh session must not be rewritten")
+
+	TokenDB.Expire(Ctx, key, time.Minute)
+	RefreshSession("fresh", time.Hour)
+	assert.Equal(t, time.Hour, TokenDB.TTL(Ctx, key).Val(), "run-down session must be extended")
+}

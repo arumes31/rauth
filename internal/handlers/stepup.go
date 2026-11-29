@@ -25,12 +25,14 @@ func verifyStepUp(cfg *core.Config, username, otpCode, password string) *echo.HT
 	if password == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "Current password required")
 	}
-	if core.IsRateLimitExceeded("login_fail_user:"+username, cfg.RateLimitLoginFailUserMax) {
+	// Reserve before bcrypt so concurrent guesses cannot overshoot the budget;
+	// a correct password refunds it (same pattern as validateTOTP).
+	if exceeded, _, _ := core.ReserveRateLimitAttempt("login_fail_user:"+username, cfg.RateLimitLoginFailUserMax, cfg.RateLimitLoginFailUserDecay); exceeded {
 		return echo.NewHTTPError(http.StatusTooManyRequests, "Too many failed attempts. Please try again later.")
 	}
 	if !core.CheckPasswordHash(password, userRecord.Password) {
-		core.CheckRateLimit("login_fail_user:"+username, cfg.RateLimitLoginFailUserMax, cfg.RateLimitLoginFailUserDecay)
 		return echo.NewHTTPError(http.StatusBadRequest, "Current password incorrect")
 	}
+	core.ResetRateLimit("login_fail_user:" + username)
 	return nil
 }
