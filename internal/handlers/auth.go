@@ -39,11 +39,13 @@ const (
 // getRD returns the post-login redirect target from the URL. Login forms keep
 // rd in their action query so rate-limit responses never need to parse a body.
 // nginx and Caddy cannot percent-encode the original URI, so "?rd=https://app/x?a=1&b=2"
-// would split at "&". An encoded value never holds a literal "?", so one there
-// means the rest of the raw query is the unencoded target.
+// would split at "&". An encoded value never holds a literal "?", so one before
+// the first "&" means the rest of the raw query is the unencoded target.
 func getRD(c *echo.Context) string {
-	if raw, ok := strings.CutPrefix(c.Request().URL.RawQuery, "rd="); ok && strings.Contains(raw, "?") {
-		return raw
+	if raw, ok := strings.CutPrefix(c.Request().URL.RawQuery, "rd="); ok {
+		if first, _, _ := strings.Cut(raw, "&"); strings.Contains(first, "?") {
+			return raw
+		}
 	}
 	return c.QueryParam("rd")
 }

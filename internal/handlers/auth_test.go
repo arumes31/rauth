@@ -64,6 +64,11 @@ func TestGetRD(t *testing.T) {
 			expected: "/dash?a=1",
 		},
 		{
+			name:     "literal ? in a later parameter is not part of rd",
+			target:   "/rauthlogin?rd=%2Fdashboard&next=/help?x=1",
+			expected: "/dashboard",
+		},
+		{
 			name:     "duplicate encoded redirect takes the first",
 			target:   "/rauthlogin?rd=%2Fa&rd=%2Fb",
 			expected: "/a",
