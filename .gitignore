@@ -39,3 +39,8 @@ docs/
 .claudeignore
 .env.*
 !example.env
+
+# Syncthing and local builds
+.stfolder/
+.stignore
+/rauth-test
