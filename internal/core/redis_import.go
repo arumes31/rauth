@@ -90,8 +90,7 @@ func scanKeys(ctx context.Context, client *redis.Client, pattern string) ([]stri
 	var keys []string
 	seen := map[string]struct{}{}
 	iter := client.Scan(ctx, 0, pattern, 500).Iterator()
-	for iter.Next(ctx) {
-		key := iter.Val()
+	for key := range iter.Vals(ctx) {
 		if _, dup := seen[key]; dup {
 			continue
 		}
