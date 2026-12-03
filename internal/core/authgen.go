@@ -112,16 +112,6 @@ func SessionGen(data map[string]string) string {
 	return "0"
 }
 
-// SessionAuthorized reports whether a session hash still belongs to a live
-// account at the current auth generation. It fails closed on database errors.
-func SessionAuthorized(data map[string]string) bool {
-	valid, err := SessionAuthorization(Ctx, data)
-	if err != nil {
-		slog.Error("Failed to check session authorization", "user", data["username"], "error", err)
-	}
-	return valid && err == nil
-}
-
 // SessionAuthorization distinguishes revoked/missing accounts from an
 // unavailable authority so private requests receive 503 instead of a login loop.
 func SessionAuthorization(ctx context.Context, data map[string]string) (bool, error) {
@@ -268,9 +258,13 @@ func ReplaceSession(oldToken, newToken string) (bool, error) {
 
 // refreshScript extends a session's TTL unless it was rotated away: a retired
 // token keeps its short grace period even if a request that read it before
-// the rotation refreshes it afterwards.
+// the rotation refreshes it afterwards. Like SQL mode it skips the write while
+// the TTL is still within ARGV[2] seconds of the full validity ARGV[1].
 var refreshScript = redis.NewScript(`
 if redis.call("HEXISTS", KEYS[1], "rotated_to") == 1 then
+	return 0
+end
+if redis.call("TTL", KEYS[1]) > tonumber(ARGV[1]) - tonumber(ARGV[2]) then
 	return 0
 end
 return redis.call("EXPIRE", KEYS[1], ARGV[1])
@@ -284,7 +278,8 @@ func RefreshSession(token string, validity time.Duration) {
 		}
 		return
 	}
-	if err := refreshScript.Run(Ctx, TokenDB, []string{"X-rauth-authtoken=" + token}, int64(validity.Seconds())).Err(); err != nil {
+	interval := min(30*time.Second, validity/4)
+	if err := refreshScript.Run(Ctx, TokenDB, []string{"X-rauth-authtoken=" + token}, int64(validity.Seconds()), int64(interval.Seconds())).Err(); err != nil {
 		slog.Error("Failed to refresh session", "error", err)
 	}
 }

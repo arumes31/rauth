@@ -160,27 +160,11 @@ func HasActiveSessions(ip string) bool {
 	return hasActive
 }
 
-func AddSessionIndex(username, token string) {
-	if securitySessions != nil {
-		return
-	}
-	TokenDB.SAdd(Ctx, "user_sessions:"+username, token)
-}
-
 func RemoveSessionIndex(username, token string) {
 	if securitySessions != nil {
 		return
 	}
 	TokenDB.SRem(Ctx, "user_sessions:"+username, token)
-}
-
-// AddIPSessionIndex records a session token under its origin IP so brute-force
-// checks can look up active sessions for an IP without a full keyspace scan.
-func AddIPSessionIndex(ip, token string) {
-	if securitySessions != nil {
-		return
-	}
-	TokenDB.SAdd(Ctx, "ip_sessions:"+ip, token)
 }
 
 // RemoveIPSessionIndex removes a token from its per-IP session index.
@@ -204,9 +188,10 @@ func SyncSessionIndexes() int64 {
 		}
 		return count
 	}
-	var count int64
-	count += reconcileIndexSets("user_sessions:*")
-	count += reconcileIndexSets("ip_sessions:*")
+	// Every token sits in both a user and an IP set: count users only, but
+	// still prune the IP sets.
+	count := reconcileIndexSets("user_sessions:*")
+	reconcileIndexSets("ip_sessions:*")
 	return count
 }
 

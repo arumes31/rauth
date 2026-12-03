@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"rauth/internal/core"
@@ -154,7 +155,7 @@ func TestAdminHandler_BypassRules(t *testing.T) {
 	e := echo.New()
 	core.TokenDB.HSet(core.Ctx, "X-rauth-authtoken=session-a", "status", "valid", "username", "adminuser", "ip", "127.0.0.1")
 	core.TokenDB.Expire(core.Ctx, "X-rauth-authtoken=session-a", time.Hour)
-	core.AddSessionIndex("adminuser", "session-a")
+	core.TokenDB.SAdd(core.Ctx, "user_sessions:adminuser", "session-a")
 	current := "session-a"
 	var lastCookies []*http.Cookie
 
@@ -177,7 +178,7 @@ func TestAdminHandler_BypassRules(t *testing.T) {
 	code, _, err := post(h.AddBypassRule, url.Values{"rule": {"web.example.com/webhook"}, "current_password": {"AdminPass1!"}})
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusForbidden, code, "locked")
-	_, ok := core.MatchBypass("web.example.com", "/webhook")
+	_, ok := core.MatchBypassForContext(context.Background(), "web.example.com", "/webhook")
 	assert.False(t, ok)
 
 	code, _, _ = post(h.UnlockBypass, url.Values{})
@@ -222,7 +223,7 @@ func TestAdminHandler_BypassRules(t *testing.T) {
 		assert.Equal(t, "/rauthmgmt?success=bypass_added#bypass", loc)
 	}
 	for uri, want := range map[string]bool{"/": true, "/foo": true, "/example": false, "/example/x": false} {
-		_, ok = core.MatchBypass("app.example.com", uri)
+		_, ok = core.MatchBypassForContext(context.Background(), "app.example.com", uri)
 		assert.Equal(t, want, ok, uri)
 	}
 
@@ -237,7 +238,7 @@ func TestAdminHandler_BypassRules(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusFound, code)
 	assert.Equal(t, "/rauthmgmt?success=bypass_updated#bypass", loc)
-	_, ok = core.MatchBypass("app.example.com", "/example")
+	_, ok = core.MatchBypassForContext(context.Background(), "app.example.com", "/example")
 	assert.True(t, ok)
 
 	code, _, _ = post(h.UpdateBypassRule, url.Values{"original_rule": {"app.example.com/nope"}, "rule": {"app.example.com/x"}})

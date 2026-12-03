@@ -157,6 +157,10 @@ func TestStatsValidationAndCancelledQueries(t *testing.T) {
 		_, _, err := q.Window(time.Now())
 		require.ErrorIs(t, err, ErrInvalid)
 	}
+	for _, country := range []string{"Internal", "Tailscale", "unknown", "other", "AT"} {
+		_, _, err := StatsQuery{Range: "5m", Country: country}.Window(time.Now())
+		require.NoError(t, err, country)
+	}
 	pool := setup(t)
 	s := open(t, pool, options())
 	ctx, cancel := context.WithCancel(background)

@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"golang.org/x/crypto/bcrypt"
 )
 
 type User struct {
@@ -216,6 +217,24 @@ func SetPassword(username, hash string) (string, error) {
 	return RevokeAuth(username, func(tx pgx.Tx) error {
 		return updateExactlyOne(tx, "UPDATE users SET password = $2 WHERE username = $1", username, hash)
 	})
+}
+
+// UpgradePasswordHash re-hashes a just-verified password when its stored hash
+// uses another bcrypt cost than BCRYPT_COST, so hashes converge on the cost of
+// the timing dummy used for unknown users. The password is unchanged, so no
+// session is revoked; the update only applies if the hash is still oldHash,
+// letting a concurrent password change win.
+func UpgradePasswordHash(username, password, oldHash string) {
+	if cost, err := bcrypt.Cost([]byte(oldHash)); err != nil || cost == bcryptCost {
+		return
+	}
+	hash, err := HashPassword(password)
+	if err != nil {
+		return
+	}
+	if _, err := PG.Exec(Ctx, "UPDATE users SET password = $3 WHERE username = $1 AND password = $2", username, oldHash, hash); err != nil {
+		slog.Error("Failed to upgrade password hash cost", "user", username, "error", err)
+	}
 }
 
 // updateExactlyOne runs an UPDATE of one users row, reporting ErrUserNotFound

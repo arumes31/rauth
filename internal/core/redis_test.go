@@ -43,15 +43,8 @@ func TestSessionManagement(t *testing.T) {
 	TokenDB = client
 	Ctx = context.Background()
 
-	t.Run("AddSessionIndex", func(t *testing.T) {
-		AddSessionIndex("testuser", "token123")
-
-		members, err := TokenDB.SMembers(Ctx, "user_sessions:testuser").Result()
-		require.NoError(t, err)
-		require.Contains(t, members, "token123")
-	})
-
 	t.Run("RemoveSessionIndex", func(t *testing.T) {
+		TokenDB.SAdd(Ctx, "user_sessions:testuser", "token123")
 		RemoveSessionIndex("testuser", "token123")
 
 		members, err := TokenDB.SMembers(Ctx, "user_sessions:testuser").Result()
@@ -60,8 +53,8 @@ func TestSessionManagement(t *testing.T) {
 	})
 
 	t.Run("InvalidateUserSessions", func(t *testing.T) {
-		AddSessionIndex("testuser2", "token456")
-		AddSessionIndex("testuser2", "token789")
+		TokenDB.SAdd(Ctx, "user_sessions:testuser2", "token456")
+		TokenDB.SAdd(Ctx, "user_sessions:testuser2", "token789")
 		TokenDB.HSet(Ctx, "X-rauth-authtoken=token456", "data", "val")
 		TokenDB.HSet(Ctx, "X-rauth-authtoken=token789", "data", "val")
 
@@ -79,8 +72,8 @@ func TestSessionManagement(t *testing.T) {
 	})
 
 	t.Run("InvalidateOtherUserSessions", func(t *testing.T) {
-		AddSessionIndex("testuser3", "token_keep")
-		AddSessionIndex("testuser3", "token_drop")
+		TokenDB.SAdd(Ctx, "user_sessions:testuser3", "token_keep")
+		TokenDB.SAdd(Ctx, "user_sessions:testuser3", "token_drop")
 		TokenDB.HSet(Ctx, "X-rauth-authtoken=token_keep", "data", "val")
 		TokenDB.HSet(Ctx, "X-rauth-authtoken=token_drop", "data", "val")
 
@@ -99,9 +92,9 @@ func TestSessionManagement(t *testing.T) {
 	})
 
 	t.Run("InvalidateOtherUserSessions_MultipleDropped", func(t *testing.T) {
-		AddSessionIndex("testuser_multi", "token_keep")
-		AddSessionIndex("testuser_multi", "token_drop1")
-		AddSessionIndex("testuser_multi", "token_drop2")
+		TokenDB.SAdd(Ctx, "user_sessions:testuser_multi", "token_keep")
+		TokenDB.SAdd(Ctx, "user_sessions:testuser_multi", "token_drop1")
+		TokenDB.SAdd(Ctx, "user_sessions:testuser_multi", "token_drop2")
 		TokenDB.HSet(Ctx, "X-rauth-authtoken=token_keep", "data", "val")
 		TokenDB.HSet(Ctx, "X-rauth-authtoken=token_drop1", "data", "val")
 		TokenDB.HSet(Ctx, "X-rauth-authtoken=token_drop2", "data", "val")
@@ -129,8 +122,8 @@ func TestSessionManagement(t *testing.T) {
 	})
 
 	t.Run("InvalidateOtherUserSessions_PipelineError", func(t *testing.T) {
-		AddSessionIndex("testuser_pipe", "token_1")
-		AddSessionIndex("testuser_pipe", "token_2")
+		TokenDB.SAdd(Ctx, "user_sessions:testuser_pipe", "token_1")
+		TokenDB.SAdd(Ctx, "user_sessions:testuser_pipe", "token_2")
 
 		// Save and replace Ctx with a canceled context just to see if Exec fails
 		oldCtx := Ctx
@@ -146,7 +139,7 @@ func TestSessionManagement(t *testing.T) {
 	})
 
 	t.Run("InvalidateOtherUserSessions_NoOtherSessions", func(t *testing.T) {
-		AddSessionIndex("testuser_alone", "token_alone")
+		TokenDB.SAdd(Ctx, "user_sessions:testuser_alone", "token_alone")
 
 		require.NoError(t, InvalidateOtherUserSessions("testuser_alone", "token_alone"))
 
@@ -163,7 +156,7 @@ func TestSessionManagement(t *testing.T) {
 			"status": "valid",
 		})
 		// Sessions are discoverable via the per-IP index maintained at issue time.
-		AddIPSessionIndex("192.168.1.1", "active_token")
+		TokenDB.SAdd(Ctx, "ip_sessions:192.168.1.1", "active_token")
 
 		require.True(t, HasActiveSessions("192.168.1.1"))
 		require.False(t, HasActiveSessions("10.0.0.1"))
@@ -171,7 +164,7 @@ func TestSessionManagement(t *testing.T) {
 
 	t.Run("HasActiveSessions prunes stale index entries", func(t *testing.T) {
 		// Index points at a token that no longer exists -> pruned, returns false.
-		AddIPSessionIndex("172.16.0.1", "ghost_token")
+		TokenDB.SAdd(Ctx, "ip_sessions:172.16.0.1", "ghost_token")
 		require.False(t, HasActiveSessions("172.16.0.1"))
 		members, _ := TokenDB.SMembers(Ctx, "ip_sessions:172.16.0.1").Result()
 		require.NotContains(t, members, "ghost_token")

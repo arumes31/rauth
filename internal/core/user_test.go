@@ -55,7 +55,7 @@ func TestDeleteUserCleanup(t *testing.T) {
 
 	// Simulate an active session, recovery codes, and a stored passkey.
 	TokenDB.HSet(Ctx, "X-rauth-authtoken=tok1", "status", "valid", "username", username)
-	AddSessionIndex(username, "tok1")
+	TokenDB.SAdd(Ctx, "user_sessions:"+username, "tok1")
 	_, err := GenerateRecoveryCodes(username)
 	require.NoError(t, err)
 	require.NoError(t, SaveWebAuthnCredential(username, &webauthn.Credential{ID: []byte("k1")}, currentGen(t, username)))

@@ -223,7 +223,7 @@ func TestAdminHandler_DeleteUserPermissions(t *testing.T) {
 			seedUserFields(t, tc.actor, map[string]interface{}{"is_admin": tc.actorAdmin})
 			seedUserFields(t, target, map[string]interface{}{"is_admin": tc.targetAdmin})
 			require.NoError(t, core.TokenDB.HSet(core.Ctx, "X-rauth-authtoken=target-session", "username", target, "status", "valid").Err())
-			core.AddSessionIndex(target, "target-session")
+			core.TokenDB.SAdd(core.Ctx, "user_sessions:"+target, "target-session")
 			h := &AdminHandler{Cfg: &core.Config{InitialUser: tc.root}}
 			e := echo.New()
 			c, rec := createTestContext(e, http.MethodPost, "/rauthmgmt/user/delete", url.Values{"username": {tc.target}})

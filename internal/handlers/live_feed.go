@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"rauth/internal/authstate"
 	"rauth/internal/core"
@@ -125,7 +126,8 @@ func (h *AdminHandler) LiveFeed(c *echo.Context) error {
 		}
 		return out, nil
 	}
-	batch, readErr := read(0)
+	// Only Latest is needed here; a cursor past every seq returns no rows.
+	batch, readErr := read(math.MaxInt64)
 	if readErr != nil {
 		return echo.NewHTTPError(http.StatusServiceUnavailable, "Request history unavailable")
 	}

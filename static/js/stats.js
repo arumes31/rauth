@@ -36,6 +36,7 @@ const time = (value) => {
 const form = $("statsFilters");
 let source = null,
   paused = false,
+  sessionEnded = false,
   generation = 0,
   abort = null,
   nextBefore = 0,
@@ -606,6 +607,8 @@ async function operations() {
   }
 }
 function connect() {
+  // A reconnect after sign-out would only hide the sign-in message.
+  if (sessionEnded) return;
   generation++;
   source?.close();
   source = null;
@@ -613,6 +616,11 @@ function connect() {
   abort = new AbortController();
   if (paused) {
     text("statsConnection", "Paused · observations are frozen");
+    return;
+  }
+  // A hidden tab holds no stream; visibilitychange reconnects it.
+  if (document.hidden) {
+    text("statsConnection", "Suspended while the tab is hidden");
     return;
   }
   text("statsConnection", "Connecting…");
@@ -636,6 +644,7 @@ function connect() {
   source.addEventListener("session-ended", () => {
     if (current !== generation) return;
     source.close();
+    sessionEnded = true;
     text("statsConnection", "Administrator access ended. Sign in again.");
   });
   source.onerror = () => {
@@ -697,7 +706,8 @@ if (form) {
   $("statsLoadDiagnostics").addEventListener("click", diagnostics);
   loadMap();
   connect();
-  const timer = setInterval(operations, 15000);
+  document.addEventListener("visibilitychange", connect);
+  const timer = setInterval(() => document.hidden || operations(), 15000);
   window.addEventListener(
     "pagehide",
     () => {

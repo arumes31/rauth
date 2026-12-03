@@ -80,30 +80,8 @@ func (s *PolicySnapshot) SelectRule(host, uri string) (BypassRule, bool, error) 
 	r, ok, err := selectBypassRule(&s.rules, host, uri)
 	return copyPolicyRule(r), ok, err
 }
-func (s *PolicySnapshot) HasRules() bool {
-	for _, list := range [][]BypassRule{s.rules.env, s.rules.ui} {
-		for _, r := range list {
-			if r.Allows() {
-				return true
-			}
-		}
-	}
-	return false
-}
-func (s *PolicySnapshot) RestrictedForHost(raw string) bool {
-	host := normalizeRequestHost(raw)
-	if host == "" {
-		return false
-	}
-	for _, list := range [][]BypassRule{s.rules.env, s.rules.ui} {
-		for _, r := range list {
-			if r.matchesHost(host) && r.Restricted() {
-				return true
-			}
-		}
-	}
-	return false
-}
+func (s *PolicySnapshot) HasRules() bool                    { return s.rules.hasAllowRules() }
+func (s *PolicySnapshot) RestrictedForHost(raw string) bool { return s.rules.restrictedForHost(raw) }
 func (s *PolicySnapshot) Evaluate(r RulePolicy, ip string) PolicyDecision {
 	return r.evaluate(ip, s.CountryCode(ip), &s.feeds)
 }
@@ -113,12 +91,9 @@ func (s *PolicySnapshot) CountryCode(raw string) string {
 		return "unknown"
 	}
 	ip = ip.Unmap()
-	if netip.MustParsePrefix("100.64.0.0/10").Contains(ip) || netip.MustParsePrefix("fd7a:115c:a1e0::/48").Contains(ip) {
-		return "Tailscale"
-	}
 	parsed := net.IP(ip.AsSlice())
-	if isPrivateNetIP(parsed) {
-		return "Internal"
+	if label := privateNetworkLabel(parsed); label != "" {
+		return label
 	}
 	canonical := ip.String()
 	if value, ok := s.countries.Get(canonical); ok {

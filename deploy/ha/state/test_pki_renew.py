@@ -370,6 +370,88 @@ class AgentTests(unittest.TestCase):
         self.assertIsNone(self.state.load()["lease"])
         self.assertIsNone(self.state.load()["blocked"])
 
+    def test_small_replica_lag_is_healthy_but_large_or_unknown_lag_is_not(self):
+        def agent(lag):
+            members = [{"role": "leader", "state": "running"}, {"role": "sync_standby", "state": "streaming", "lag": 0}, {"role": "replica", "state": "streaming", "lag": lag}]
+            return pki_renew.Agent(self.cfg, client=self.client, cluster=lambda: members, now=lambda: NOW)
+
+        self.assertTrue(agent(4096).healthy())
+        self.assertFalse(agent(17 * 1024 * 1024).healthy())
+        self.assertFalse(agent(None).healthy())
+
+    def test_backup_failure_aborts_without_blocking_and_leftover_dir_is_reused(self):
+        before = {p.name: p.read_bytes() for p in (self.root / "pki").iterdir()}
+        agent = self.agent()
+
+        def full(_generation):
+            raise OSError("disk full")
+
+        agent.backup = full
+        with self.assertRaises(OSError):
+            agent.renew()
+        self.assertEqual(before, {p.name: p.read_bytes() for p in (self.root / "pki").iterdir()})
+        self.assertIsNone(self.state.load()["lease"])
+        self.assertIsNone(self.state.load()["blocked"])
+        self.agent().backup(5)
+        self.agent().backup(5)  # a leftover backup-5 does not fail the next attempt
+
+    def test_marker_write_failure_aborts_without_blocking(self):
+        before = {p.name: p.read_bytes() for p in (self.root / "pki").iterdir()}
+        real = pki_renew.atomic_write
+
+        def full(path, *args, **kwargs):
+            if Path(path).name == pki_renew.MARKER:
+                raise OSError("disk full")
+            return real(path, *args, **kwargs)
+
+        pki_renew.atomic_write = full
+        try:
+            with self.assertRaises(OSError):
+                self.agent().renew()
+        finally:
+            pki_renew.atomic_write = real
+        self.assertEqual(before, {p.name: p.read_bytes() for p in (self.root / "pki").iterdir()})
+        self.assertIsNone(self.state.load()["lease"])
+        self.assertIsNone(self.state.load()["blocked"])
+
+    def test_lease_report_failure_does_not_mask_the_original_error(self):
+        agent = self.agent()
+        real = agent.client
+
+        def client(path, body):
+            if path == "/v1/done":
+                raise RuntimeError("issuer down")
+            return real(path, body)
+
+        def full(_generation):
+            raise OSError("disk full")
+
+        agent.client, agent.backup = client, full
+        with self.assertRaisesRegex(OSError, "disk full"):
+            agent.renew()
+
+    def test_completed_restart_from_an_earlier_run_is_pruned(self):
+        state = self.root / "state"
+        for generation in (9, 10):
+            (state / ("backup-%d" % generation)).mkdir()
+        pki_renew.atomic_write(state / "restart-request.json", json.dumps({"generation": 10, "lease": "x"}).encode())
+        pki_renew.atomic_write(state / "restart-done.json", json.dumps({"generation": 10, "result": "failed"}).encode())
+        self.assertEqual(self.agent(healthy=False).renew(), "cluster_not_healthy")
+        self.assertEqual(len(list(state.glob("backup-*"))), 2)  # kept after a failed restart
+        pki_renew.atomic_write(state / "restart-done.json", json.dumps({"generation": 10, "result": "ok"}).encode())
+        self.assertEqual(self.agent(healthy=False).renew(), "cluster_not_healthy")
+        self.assertEqual([p.name for p in state.glob("backup-*")], ["backup-10"])
+
+    def test_confirmed_restart_keeps_only_the_newest_backup(self):
+        for generation in (9, 10):
+            (self.root / "state" / ("backup-%d" % generation)).mkdir()
+            (self.root / "state" / ("backup-%d" % generation) / "old.key").write_bytes(b"retired")
+        self.assertEqual(self.agent().renew(), "renewed")
+        backups = list((self.root / "state").glob("backup-*"))
+        self.assertEqual(len(backups), 1)
+        self.assertNotIn(backups[0].name, ("backup-9", "backup-10"))
+        self.assertEqual(len(list(backups[0].iterdir())), 7)
+
     def test_failed_restart_blocks_rollout(self):
         self.assertEqual(self.agent(supervisor_result="failed").renew(), "restart_failed")
         self.assertEqual(self.state.load()["blocked"]["node"], "nl")
