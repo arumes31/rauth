@@ -1,0 +1,3 @@
+# Vendored third-party minified bundles (Bootstrap, bootstrap-icons, SimpleWebAuthn)
+static/js/*.min.js
+static/css/*.min.css
