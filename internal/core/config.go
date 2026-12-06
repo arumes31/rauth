@@ -117,6 +117,10 @@ type Config struct {
 	// AuthBypassRules are read-only bypass rules from AUTH_BYPASS_RULES (more
 	// can be managed in the admin UI). See bypass.go for the syntax.
 	AuthBypassRules []string
+	// AuthBypassTailscaleIPs (AUTH_BYPASS_TAILSCALE_IPS) lists Tailscale host
+	// addresses whose forward-auth requests pass anonymously, e.g. an uptime
+	// monitor. Needs TRUSTED_PROXIES. See tailscale_bypass.go.
+	AuthBypassTailscaleIPs []string
 	// AuthBypassHostHeader / AuthBypassURIHeader name the headers carrying the
 	// originally requested host and URI on the forward-auth subrequest. The
 	// reverse proxy must set (overwrite) them.
@@ -215,10 +219,11 @@ func LoadConfig() *Config {
 		WebAuthnRequireUserVerification: strings.ToLower(strings.TrimSpace(getEnv("WEBAUTHN_USER_VERIFICATION", "preferred"))) == "required",
 		CSRFTrustedOrigins:              getEnvSlice("CSRF_TRUSTED_ORIGINS", []string{}),
 		// Auth bypass (anonymous access)
-		AuthBypassRules:      getEnvSlice("AUTH_BYPASS_RULES", []string{}),
-		AuthBypassHostHeader: getEnv("AUTH_BYPASS_HOST_HEADER", "X-Forwarded-Host"),
-		AuthBypassURIHeader:  getEnv("AUTH_BYPASS_URI_HEADER", "X-Forwarded-Uri"),
-		RequestFeedIPHeader:  strings.TrimSpace(getEnv("REQUEST_FEED_IP_HEADER", "")),
+		AuthBypassRules:        getEnvSlice("AUTH_BYPASS_RULES", []string{}),
+		AuthBypassTailscaleIPs: getEnvSlice("AUTH_BYPASS_TAILSCALE_IPS", []string{}),
+		AuthBypassHostHeader:   getEnv("AUTH_BYPASS_HOST_HEADER", "X-Forwarded-Host"),
+		AuthBypassURIHeader:    getEnv("AUTH_BYPASS_URI_HEADER", "X-Forwarded-Uri"),
+		RequestFeedIPHeader:    strings.TrimSpace(getEnv("REQUEST_FEED_IP_HEADER", "")),
 	}
 }
 

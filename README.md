@@ -243,6 +243,19 @@ The host and URI come from `X-Forwarded-Host` and `X-Forwarded-Uri` on the auth 
 > [!WARNING]
 > These headers decide who skips authentication. Your proxy must overwrite them (Traefik: keep `trustForwardHeader` off), and RAuth must only be reachable through the proxy. Set `TRUSTED_PROXIES`: once it is set, RAuth honours the bypass headers only from those peers. Without it, they are honoured only from private or loopback addresses.
 
+### Tailscale source hosts (uptime monitors)
+
+`AUTH_BYPASS_TAILSCALE_IPS` lists Tailscale node addresses, such as an uptime monitor, whose requests pass forward-auth anonymously on every host and path, as if a Public rule matched (`X-RAuth-Anonymous: 1`). Logged-in users keep their identity, and country and IP feed restrictions still apply first.
+
+```
+AUTH_BYPASS_TAILSCALE_IPS=100.64.160.58,fd7a:115c:a1e0::1234
+```
+
+- Only single addresses inside Tailscale's ranges (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`) are accepted. Networks and other addresses are ignored and logged at startup.
+- The list only works with `TRUSTED_PROXIES` set, and only for auth subrequests from those proxies, because the client IP comes from their forwarding headers (for example `X-Real-IP` with `TRUST_X_REAL_IP=true`). Without `TRUSTED_PROXIES`, any private peer could claim a listed address, so RAuth ignores the list and logs an error.
+- The monitor must reach the proxy over Tailscale, so the proxy sees its Tailscale address. Over the LAN or the internet it sees another address and the bypass does not apply.
+- In an HA cluster the variable is part of the node security fingerprint: set it on every node and update the desired profiles.
+
 ### Country policies and IP feeds
 
 Public Access rules can restrict allowed countries and attach IPv4/IPv6 blocklists.
@@ -450,6 +463,7 @@ RAuth is configured with environment variables. [`example.env`](example.env) lis
 | **Proxy**  | `CLOUDFLARE_IP_RANGES` | Cloudflare edge CIDRs used for that check (comma separated) | Built-in list |
 | **Proxy**  | `CLOUDFLARE_IP_AUTO_UPDATE` | Refresh the edge list from `cloudflare.com/ips-v4` / `ips-v6` at startup and daily (keeps the current list on failure). Only active with `TRUST_CLOUDFLARE_IP=true` | `true` |
 | **Proxy**  | `AUTH_BYPASS_RULES` | Comma-separated hosts, `*.domain` wildcards or `host/path` prefixes that pass forward-auth without a login (see [Public access and bypass rules](#public-access-and-bypass-rules)). Additional rules can be managed in the admin UI | (Empty) |
+| **Proxy**  | `AUTH_BYPASS_TAILSCALE_IPS` | Comma-separated Tailscale node addresses (e.g. uptime monitors) that pass forward-auth anonymously. Requires `TRUSTED_PROXIES` (see [Tailscale source hosts](#tailscale-source-hosts-uptime-monitors)) | (Empty) |
 | **Proxy**  | `REQUEST_FEED_IP_HEADER` | Optional original-client-IP header for the admin live feed only; accepted exclusively from trusted proxy peers. The proxy must overwrite it on every request. Empty uses the normal resolved client IP; authentication/session binding are unaffected | (Empty) |
 | **Proxy**  | `AUTH_BYPASS_HOST_HEADER` | Header carrying the original host on the auth subrequest | `X-Forwarded-Host` |
 | **Proxy**  | `AUTH_BYPASS_URI_HEADER` | Header carrying the original request URI on the auth subrequest | `X-Forwarded-Uri` |

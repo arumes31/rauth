@@ -130,6 +130,38 @@ func TestValidate_BypassTrustedProxies(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, code, "untrusted peer must not be able to claim a bypassed host")
 }
 
+func TestValidate_TailscaleSourceBypass(t *testing.T) {
+	setupHandlersTest(t)
+	resetBypassRules(t)
+	cfg := bypassTestConfig()
+	cfg.TrustedProxies = []string{"10.253.42.3"}
+	cfg.AuthBypassTailscaleIPs = []string{"100.64.160.58"}
+	h := &AuthHandler{Cfg: cfg}
+
+	validate := func(clientIP, peer string) (int, http.Header) {
+		e := echo.New()
+		e.IPExtractor = func(r *http.Request) string { return r.Header.Get("X-Real-IP") }
+		c, rec := createTestContext(e, http.MethodGet, "/rauthvalidate", nil)
+		c.Request().Header.Set("X-Forwarded-Host", "private.example.com")
+		c.Request().Header.Set("X-Forwarded-Uri", "/")
+		c.Request().Header.Set("X-Real-IP", clientIP)
+		c.Request().RemoteAddr = peer
+		require.NoError(t, h.Validate(c))
+		return rec.Code, rec.Header()
+	}
+
+	code, hdr := validate("100.64.160.58", "10.253.42.3:5000")
+	assert.Equal(t, http.StatusOK, code, "listed Tailscale host")
+	assert.Equal(t, "1", hdr.Get("X-RAuth-Anonymous"))
+	assert.Empty(t, hdr.Get("X-RAuth-User"))
+
+	code, _ = validate("100.64.160.59", "10.253.42.3:5000")
+	assert.Equal(t, http.StatusUnauthorized, code, "unlisted host")
+
+	code, _ = validate("100.64.160.58", "192.168.3.50:5000")
+	assert.Equal(t, http.StatusUnauthorized, code, "peer outside TRUSTED_PROXIES")
+}
+
 func TestValidate_BypassSmartModePeers(t *testing.T) {
 	setupHandlersTest(t)
 	resetBypassRules(t)

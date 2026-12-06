@@ -771,6 +771,16 @@ func initializeSystemMode(cfg *core.Config, cluster bool) func() {
 	// ones from Postgres, refreshed so every instance sees admin changes.
 	stopIPFeeds := core.StartIPFeedService(ctx, true)
 	core.SetEnvBypassRules(cfg.AuthBypassRules)
+	if valid, invalid := core.TailscaleBypassAddrs(cfg.AuthBypassTailscaleIPs); len(invalid) > 0 || len(valid) > 0 {
+		if len(invalid) > 0 {
+			slog.Error("Ignoring invalid AUTH_BYPASS_TAILSCALE_IPS entries; only single Tailscale addresses are allowed", "entries", invalid)
+		}
+		if len(cfg.TrustedProxies) == 0 {
+			slog.Error("AUTH_BYPASS_TAILSCALE_IPS is ignored because TRUSTED_PROXIES is not set")
+		} else if len(valid) > 0 {
+			slog.Warn("Tailscale source bypass is active; requests from these hosts skip authentication", "hosts", valid)
+		}
+	}
 	if !cluster {
 		core.StartBypassRefresher(ctx, bypassRefreshInterval)
 	} else {

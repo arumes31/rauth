@@ -88,6 +88,7 @@ func NewControllerPolicyPublisher(writePool, sourcePool, headPool, blobPool *pgx
 	frozen.CloudflareIPRanges = slices.Clone(frozen.CloudflareIPRanges)
 	frozen.CSRFTrustedOrigins = slices.Clone(frozen.CSRFTrustedOrigins)
 	frozen.AuthBypassRules = slices.Clone(frozen.AuthBypassRules)
+	frozen.AuthBypassTailscaleIPs = slices.Clone(frozen.AuthBypassTailscaleIPs)
 	frozen.SSOApplicationOrigins = slices.Clone(frozen.SSOApplicationOrigins)
 	profiles := make(map[string]WorkerPolicyNodeProfile, len(capture.Profiles))
 	for id, profile := range capture.Profiles {
