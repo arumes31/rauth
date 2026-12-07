@@ -27,6 +27,18 @@ func TestIsTailscaleBypassSource(t *testing.T) {
 	assert.False(t, cfg.IsTailscaleBypassSource("100.64.160.58", "192.168.3.50:41000"), "peer is not a trusted proxy")
 	assert.False(t, cfg.IsTailscaleBypassSource("garbage", "10.253.42.3:41000"))
 
+	proxyListed := &Config{AuthBypassTailscaleIPs: []string{"100.100.1.1"}, TrustedProxies: []string{"100.100.1.1"}}
+	assert.False(t, proxyListed.IsTailscaleBypassSource("100.100.1.1", "100.100.1.1:41000"), "peer fallback without forwarded client must not qualify")
+}
+
+func TestBypassTargetResolvable(t *testing.T) {
+	assert.True(t, BypassTargetResolvable("app.example.com", "/"))
+	assert.True(t, BypassTargetResolvable("App.Example.com:443", "/api/health?x=1"))
+	assert.False(t, BypassTargetResolvable("", "/"), "missing host")
+	assert.False(t, BypassTargetResolvable("bad host!", "/"), "unparseable host")
+	assert.False(t, BypassTargetResolvable("app.example.com", ""), "missing URI")
+	assert.False(t, BypassTargetResolvable("app.example.com", "/a/../admin"), "dot segments")
+
 	legacy := &Config{AuthBypassTailscaleIPs: []string{"100.64.160.58"}}
 	assert.False(t, legacy.IsTailscaleBypassSource("100.64.160.58", "127.0.0.1:41000"), "legacy mode lets any private peer forge the client IP")
 

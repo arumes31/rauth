@@ -286,7 +286,9 @@ func (h *AuthHandler) sessionAuthorityUnavailable(c *echo.Context) error {
 // a listed Tailscale source host (AUTH_BYPASS_TAILSCALE_IPS) or a matching
 // bypass rule. URL policies (countries, feeds) were already enforced.
 func (h *AuthHandler) anonymousReason(c *echo.Context) (string, bool) {
-	if h.Cfg.IsTailscaleBypassSource(c.RealIP(), c.Request().RemoteAddr) {
+	req := c.Request()
+	if h.Cfg.IsTailscaleBypassSource(c.RealIP(), req.RemoteAddr) &&
+		core.BypassTargetResolvable(req.Header.Get(h.Cfg.AuthBypassHostHeader), req.Header.Get(h.Cfg.AuthBypassURIHeader)) {
 		return "tailscale-source", true
 	}
 	rule, ok := h.matchBypass(c)

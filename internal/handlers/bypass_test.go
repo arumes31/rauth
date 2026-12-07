@@ -138,17 +138,23 @@ func TestValidate_TailscaleSourceBypass(t *testing.T) {
 	cfg.AuthBypassTailscaleIPs = []string{"100.64.160.58"}
 	h := &AuthHandler{Cfg: cfg}
 
-	validate := func(clientIP, peer string) (int, http.Header) {
+	validateHost := func(host, clientIP, peer string) (int, http.Header) {
 		e := echo.New()
 		e.IPExtractor = func(r *http.Request) string { return r.Header.Get("X-Real-IP") }
 		c, rec := createTestContext(e, http.MethodGet, "/rauthvalidate", nil)
-		c.Request().Header.Set("X-Forwarded-Host", "private.example.com")
+		c.Request().Header.Set("X-Forwarded-Host", host)
 		c.Request().Header.Set("X-Forwarded-Uri", "/")
 		c.Request().Header.Set("X-Real-IP", clientIP)
 		c.Request().RemoteAddr = peer
 		require.NoError(t, h.Validate(c))
 		return rec.Code, rec.Header()
 	}
+	validate := func(clientIP, peer string) (int, http.Header) {
+		return validateHost("private.example.com", clientIP, peer)
+	}
+
+	code, _ := validateHost("", "100.64.160.58", "10.253.42.3:5000")
+	assert.Equal(t, http.StatusUnauthorized, code, "no policy target")
 
 	code, hdr := validate("100.64.160.58", "10.253.42.3:5000")
 	assert.Equal(t, http.StatusOK, code, "listed Tailscale host")

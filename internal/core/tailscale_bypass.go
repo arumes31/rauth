@@ -1,6 +1,7 @@
 package core
 
 import (
+	"net"
 	"net/netip"
 	"slices"
 	"strings"
@@ -42,6 +43,8 @@ func TailscaleBypassAddrs(raw []string) (valid []netip.Addr, invalid []string) {
 // monitor. clientIP must be the address the IP extractor resolved. The list is
 // only honoured with TRUSTED_PROXIES set and the peer inside it: in legacy mode
 // any private peer may set forwarding headers and so claim a listed address.
+// The client must be a forwarded address: when the extractor fell back to the
+// proxy peer itself (no forwarding headers), the request never qualifies.
 func (cfg *Config) IsTailscaleBypassSource(clientIP, remoteAddr string) bool {
 	if cfg == nil || len(cfg.AuthBypassTailscaleIPs) == 0 || len(cfg.TrustedProxies) == 0 || !cfg.IsTrustedProxyPeer(remoteAddr) {
 		return false
@@ -50,6 +53,25 @@ func (cfg *Config) IsTailscaleBypassSource(clientIP, remoteAddr string) bool {
 	if err != nil {
 		return false
 	}
+	ip = ip.Unmap()
+	peer, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		peer = remoteAddr
+	}
+	if p, perr := netip.ParseAddr(peer); perr == nil && p.Unmap() == ip {
+		return false
+	}
 	valid, _ := TailscaleBypassAddrs(cfg.AuthBypassTailscaleIPs)
-	return slices.Contains(valid, ip.Unmap())
+	return slices.Contains(valid, ip)
+}
+
+// BypassTargetResolvable reports whether the host and URI a proxy reported on
+// the auth subrequest are usable policy targets, so URL policies were
+// evaluated before any source-based anonymous grant.
+func BypassTargetResolvable(rawHost, rawURI string) bool {
+	if normalizeRequestHost(rawHost) == "" {
+		return false
+	}
+	_, ok := safeRequestPath(rawURI)
+	return ok
 }
