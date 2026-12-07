@@ -249,12 +249,13 @@ func writeSessionCookie(c *echo.Context, cfg *core.Config, value string, validit
 
 // denyOrBypass is used for every path where /rauthvalidate would reject the
 // request. If an auth bypass rule matches the originally requested host and
-// URI, the request is allowed anonymously instead (200 with empty identity
-// headers); otherwise it is rejected, optionally through the validate rate limit.
+// URI, or the client is a listed Tailscale host, the request is allowed
+// anonymously instead (200 with empty identity headers); otherwise it is
+// rejected, optionally through the validate rate limit.
 func (h *AuthHandler) denyOrBypass(c *echo.Context, rateLimitKey string, rateLimit bool) error {
-	if rule, ok := h.matchBypass(c); ok {
+	if reason, ok := h.anonymousReason(c); ok {
 		core.AuthBypassTotal.Inc()
-		slog.Debug("Forward-auth request allowed by bypass rule", "rule", rule.Rule, "ip", c.RealIP())
+		slog.Debug("Forward-auth request allowed anonymously", "rule", reason, "ip", c.RealIP())
 		hdr := c.Response().Header()
 		hdr.Set("X-RAuth-User", "")
 		hdr.Set("X-RAuth-Groups", "")
@@ -271,7 +272,7 @@ func (h *AuthHandler) denyOrBypass(c *echo.Context, rateLimitKey string, rateLim
 // A valid local public policy remains usable during an auth-state outage.
 // Private URLs fail closed with an operational status, never a login redirect.
 func (h *AuthHandler) sessionAuthorityUnavailable(c *echo.Context) error {
-	if _, ok := h.matchBypass(c); ok {
+	if _, ok := h.anonymousReason(c); ok {
 		return h.denyOrBypass(c, "", false)
 	}
 	for _, header := range []string{"X-RAuth-User", "X-RAuth-Groups", "X-RAuth-Admin", "X-RAuth-Anonymous"} {
@@ -279,6 +280,24 @@ func (h *AuthHandler) sessionAuthorityUnavailable(c *echo.Context) error {
 	}
 	c.Response().Header().Set("Retry-After", "5")
 	return c.NoContent(http.StatusServiceUnavailable)
+}
+
+// anonymousReason reports why a request without a valid session may pass:
+// a listed Tailscale source host (AUTH_BYPASS_TAILSCALE_IPS) or a matching
+// bypass rule. URL policies (countries, feeds) were already enforced. Like a
+// host-wide Public rule, the Tailscale grant loses to a matching Login required
+// rule.
+func (h *AuthHandler) anonymousReason(c *echo.Context) (string, bool) {
+	req := c.Request()
+	host, uri := req.Header.Get(h.Cfg.AuthBypassHostHeader), req.Header.Get(h.Cfg.AuthBypassURIHeader)
+	if h.Cfg.IsTailscaleBypassSource(c.RealIP(), req.RemoteAddr) && core.BypassTargetResolvable(host, uri) {
+		rule, found, err := core.SelectBypassRuleForContext(req.Context(), host, uri)
+		if err == nil && (!found || rule.Allows()) {
+			return "tailscale-source", true
+		}
+	}
+	rule, ok := h.matchBypass(c)
+	return rule.Rule, ok
 }
 
 // matchBypass checks the auth bypass rules against the host and URI the

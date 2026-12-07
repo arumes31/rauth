@@ -74,6 +74,7 @@ func main() {
 
 	// Load the common-password blocklist if enabled (PWD_CHECK_COMMON).
 	core.InitCommonPasswords(cfg.CheckCommonPasswords)
+	reportTailscaleBypass(cfg)
 
 	initializeDatabase := core.InitPostgres
 	if nodeMaterial != nil && nodeMaterial.Config().Role == clusterconfig.Worker {
@@ -807,6 +808,23 @@ func initializeSystemMode(cfg *core.Config, cluster bool) func() {
 		stopIPFeeds()
 		<-done
 	}
+}
+
+// reportTailscaleBypass logs the AUTH_BYPASS_TAILSCALE_IPS state at startup on
+// every node role, so a rejected monitor address is visible in the logs.
+func reportTailscaleBypass(cfg *core.Config) {
+	valid, invalid := core.TailscaleBypassAddrs(cfg.AuthBypassTailscaleIPs)
+	if len(invalid) > 0 {
+		slog.Error("Ignoring invalid AUTH_BYPASS_TAILSCALE_IPS entries; only single Tailscale addresses are allowed", "entries", invalid)
+	}
+	if len(valid) == 0 {
+		return
+	}
+	if !core.SingleAddressProxies(cfg.TrustedProxies) {
+		slog.Error("AUTH_BYPASS_TAILSCALE_IPS is ignored because TRUSTED_PROXIES is not set or contains network ranges; list each proxy as a single address")
+		return
+	}
+	slog.Warn("Tailscale source bypass is active; requests from these hosts skip authentication", "hosts", valid)
 }
 
 // CreateIPExtractor returns a function that extracts the real client IP from request headers.
