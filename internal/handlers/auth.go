@@ -284,12 +284,17 @@ func (h *AuthHandler) sessionAuthorityUnavailable(c *echo.Context) error {
 
 // anonymousReason reports why a request without a valid session may pass:
 // a listed Tailscale source host (AUTH_BYPASS_TAILSCALE_IPS) or a matching
-// bypass rule. URL policies (countries, feeds) were already enforced.
+// bypass rule. URL policies (countries, feeds) were already enforced. Like a
+// host-wide Public rule, the Tailscale grant loses to a matching Login required
+// rule.
 func (h *AuthHandler) anonymousReason(c *echo.Context) (string, bool) {
 	req := c.Request()
-	if h.Cfg.IsTailscaleBypassSource(c.RealIP(), req.RemoteAddr) &&
-		core.BypassTargetResolvable(req.Header.Get(h.Cfg.AuthBypassHostHeader), req.Header.Get(h.Cfg.AuthBypassURIHeader)) {
-		return "tailscale-source", true
+	host, uri := req.Header.Get(h.Cfg.AuthBypassHostHeader), req.Header.Get(h.Cfg.AuthBypassURIHeader)
+	if h.Cfg.IsTailscaleBypassSource(c.RealIP(), req.RemoteAddr) && core.BypassTargetResolvable(host, uri) {
+		rule, found, err := core.SelectBypassRuleForContext(req.Context(), host, uri)
+		if err == nil && (!found || rule.Allows()) {
+			return "tailscale-source", true
+		}
 	}
 	rule, ok := h.matchBypass(c)
 	return rule.Rule, ok

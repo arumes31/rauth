@@ -49,20 +49,46 @@ func (cfg *Config) IsTailscaleBypassSource(clientIP, remoteAddr string) bool {
 	if cfg == nil || len(cfg.AuthBypassTailscaleIPs) == 0 || len(cfg.TrustedProxies) == 0 || !cfg.IsTrustedProxyPeer(remoteAddr) {
 		return false
 	}
+	peer, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		peer = remoteAddr
+	}
+	peerAddr, err := netip.ParseAddr(peer)
+	if err != nil || !singleProxyEntry(cfg.TrustedProxies, peerAddr.Unmap()) {
+		return false
+	}
 	ip, err := netip.ParseAddr(clientIP)
 	if err != nil {
 		return false
 	}
 	ip = ip.Unmap()
-	peer, _, err := net.SplitHostPort(remoteAddr)
-	if err != nil {
-		peer = remoteAddr
-	}
-	if p, perr := netip.ParseAddr(peer); perr == nil && p.Unmap() == ip {
+	if peerAddr.Unmap() == ip {
 		return false
 	}
 	valid, _ := TailscaleBypassAddrs(cfg.AuthBypassTailscaleIPs)
 	return slices.Contains(valid, ip)
+}
+
+// singleProxyEntry reports whether TRUSTED_PROXIES names peer as a single
+// address. A peer that is only trusted through a network range (e.g. a whole
+// Docker subnet) could be any container on it, which could forge the client
+// address, so it never enables the source bypass.
+func singleProxyEntry(proxies []string, peer netip.Addr) bool {
+	for _, raw := range proxies {
+		text := strings.TrimSpace(raw)
+		addr, err := netip.ParseAddr(text)
+		if err != nil {
+			prefix, perr := netip.ParsePrefix(text)
+			if perr != nil || prefix.Bits() != prefix.Addr().BitLen() {
+				continue
+			}
+			addr = prefix.Addr()
+		}
+		if addr.Unmap() == peer {
+			return true
+		}
+	}
+	return false
 }
 
 // BypassTargetResolvable reports whether the host and URI a proxy reported on

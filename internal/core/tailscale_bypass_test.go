@@ -27,6 +27,11 @@ func TestIsTailscaleBypassSource(t *testing.T) {
 	assert.False(t, cfg.IsTailscaleBypassSource("100.64.160.58", "192.168.3.50:41000"), "peer is not a trusted proxy")
 	assert.False(t, cfg.IsTailscaleBypassSource("garbage", "10.253.42.3:41000"))
 
+	rangeOnly := &Config{AuthBypassTailscaleIPs: []string{"100.64.160.58"}, TrustedProxies: []string{"10.0.0.0/8"}}
+	assert.False(t, rangeOnly.IsTailscaleBypassSource("100.64.160.58", "10.253.42.3:41000"), "peer trusted only via a range could be any host on it")
+	singleCIDR := &Config{AuthBypassTailscaleIPs: []string{"100.64.160.58"}, TrustedProxies: []string{"10.0.0.0/8", "10.253.42.3/32"}}
+	assert.True(t, singleCIDR.IsTailscaleBypassSource("100.64.160.58", "10.253.42.3:41000"))
+
 	proxyListed := &Config{AuthBypassTailscaleIPs: []string{"100.100.1.1"}, TrustedProxies: []string{"100.100.1.1"}}
 	assert.False(t, proxyListed.IsTailscaleBypassSource("100.100.1.1", "100.100.1.1:41000"), "peer fallback without forwarded client must not qualify")
 }

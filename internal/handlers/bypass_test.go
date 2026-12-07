@@ -138,23 +138,30 @@ func TestValidate_TailscaleSourceBypass(t *testing.T) {
 	cfg.AuthBypassTailscaleIPs = []string{"100.64.160.58"}
 	h := &AuthHandler{Cfg: cfg}
 
-	validateHost := func(host, clientIP, peer string) (int, http.Header) {
+	validateTarget := func(host, uri, clientIP, peer string) (int, http.Header) {
 		e := echo.New()
 		e.IPExtractor = func(r *http.Request) string { return r.Header.Get("X-Real-IP") }
 		c, rec := createTestContext(e, http.MethodGet, "/rauthvalidate", nil)
 		c.Request().Header.Set("X-Forwarded-Host", host)
-		c.Request().Header.Set("X-Forwarded-Uri", "/")
+		c.Request().Header.Set("X-Forwarded-Uri", uri)
 		c.Request().Header.Set("X-Real-IP", clientIP)
 		c.Request().RemoteAddr = peer
 		require.NoError(t, h.Validate(c))
 		return rec.Code, rec.Header()
 	}
 	validate := func(clientIP, peer string) (int, http.Header) {
-		return validateHost("private.example.com", clientIP, peer)
+		return validateTarget("private.example.com", "/", clientIP, peer)
 	}
 
-	code, _ := validateHost("", "100.64.160.58", "10.253.42.3:5000")
+	code, _ := validateTarget("", "/", "100.64.160.58", "10.253.42.3:5000")
 	assert.Equal(t, http.StatusUnauthorized, code, "no policy target")
+
+	core.SetEnvBypassRules([]string{"!private.example.com/admin"})
+	code, _ = validateTarget("private.example.com", "/admin/users", "100.64.160.58", "10.253.42.3:5000")
+	assert.Equal(t, http.StatusUnauthorized, code, "Login required rule beats the Tailscale grant")
+	code, _ = validateTarget("private.example.com", "/", "100.64.160.58", "10.253.42.3:5000")
+	assert.Equal(t, http.StatusOK, code, "paths outside the deny rule still pass")
+	core.SetEnvBypassRules(nil)
 
 	code, hdr := validate("100.64.160.58", "10.253.42.3:5000")
 	assert.Equal(t, http.StatusOK, code, "listed Tailscale host")
