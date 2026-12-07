@@ -820,8 +820,8 @@ func reportTailscaleBypass(cfg *core.Config) {
 	if len(valid) == 0 {
 		return
 	}
-	if len(cfg.TrustedProxies) == 0 {
-		slog.Error("AUTH_BYPASS_TAILSCALE_IPS is ignored because TRUSTED_PROXIES is not set")
+	if !core.SingleAddressProxies(cfg.TrustedProxies) {
+		slog.Error("AUTH_BYPASS_TAILSCALE_IPS is ignored because TRUSTED_PROXIES is not set or contains network ranges; list each proxy as a single address")
 		return
 	}
 	slog.Warn("Tailscale source bypass is active; requests from these hosts skip authentication", "hosts", valid)

@@ -29,7 +29,9 @@ func TestIsTailscaleBypassSource(t *testing.T) {
 
 	rangeOnly := &Config{AuthBypassTailscaleIPs: []string{"100.64.160.58"}, TrustedProxies: []string{"10.0.0.0/8"}}
 	assert.False(t, rangeOnly.IsTailscaleBypassSource("100.64.160.58", "10.253.42.3:41000"), "peer trusted only via a range could be any host on it")
-	singleCIDR := &Config{AuthBypassTailscaleIPs: []string{"100.64.160.58"}, TrustedProxies: []string{"10.0.0.0/8", "10.253.42.3/32"}}
+	mixed := &Config{AuthBypassTailscaleIPs: []string{"100.64.160.58"}, TrustedProxies: []string{"10.0.0.0/8", "10.253.42.3"}}
+	assert.False(t, mixed.IsTailscaleBypassSource("100.64.160.58", "10.253.42.3:41000"), "a range in the list lets its hosts forge X-Forwarded-For hops")
+	singleCIDR := &Config{AuthBypassTailscaleIPs: []string{"100.64.160.58"}, TrustedProxies: []string{"10.253.42.3/32", "10.253.43.3"}}
 	assert.True(t, singleCIDR.IsTailscaleBypassSource("100.64.160.58", "10.253.42.3:41000"))
 
 	proxyListed := &Config{AuthBypassTailscaleIPs: []string{"100.100.1.1"}, TrustedProxies: []string{"100.100.1.1"}}

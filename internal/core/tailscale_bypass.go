@@ -46,7 +46,7 @@ func TailscaleBypassAddrs(raw []string) (valid []netip.Addr, invalid []string) {
 // The client must be a forwarded address: when the extractor fell back to the
 // proxy peer itself (no forwarding headers), the request never qualifies.
 func (cfg *Config) IsTailscaleBypassSource(clientIP, remoteAddr string) bool {
-	if cfg == nil || len(cfg.AuthBypassTailscaleIPs) == 0 || len(cfg.TrustedProxies) == 0 || !cfg.IsTrustedProxyPeer(remoteAddr) {
+	if cfg == nil || len(cfg.AuthBypassTailscaleIPs) == 0 || !SingleAddressProxies(cfg.TrustedProxies) || !cfg.IsTrustedProxyPeer(remoteAddr) {
 		return false
 	}
 	peer, _, err := net.SplitHostPort(remoteAddr)
@@ -54,7 +54,7 @@ func (cfg *Config) IsTailscaleBypassSource(clientIP, remoteAddr string) bool {
 		peer = remoteAddr
 	}
 	peerAddr, err := netip.ParseAddr(peer)
-	if err != nil || !singleProxyEntry(cfg.TrustedProxies, peerAddr.Unmap()) {
+	if err != nil {
 		return false
 	}
 	ip, err := netip.ParseAddr(clientIP)
@@ -69,26 +69,23 @@ func (cfg *Config) IsTailscaleBypassSource(clientIP, remoteAddr string) bool {
 	return slices.Contains(valid, ip)
 }
 
-// singleProxyEntry reports whether TRUSTED_PROXIES names peer as a single
-// address. A peer that is only trusted through a network range (e.g. a whole
-// Docker subnet) could be any container on it, which could forge the client
-// address, so it never enables the source bypass.
-func singleProxyEntry(proxies []string, peer netip.Addr) bool {
+// SingleAddressProxies reports whether TRUSTED_PROXIES is non-empty and names
+// only single addresses (optionally /32 or /128). With any network range in the
+// list, a host inside it could reach rauth directly, or be skipped as a
+// trusted X-Forwarded-For hop, and so forge the client address; the source
+// bypass is then disabled.
+func SingleAddressProxies(proxies []string) bool {
 	for _, raw := range proxies {
 		text := strings.TrimSpace(raw)
-		addr, err := netip.ParseAddr(text)
-		if err != nil {
-			prefix, perr := netip.ParsePrefix(text)
-			if perr != nil || prefix.Bits() != prefix.Addr().BitLen() {
-				continue
-			}
-			addr = prefix.Addr()
+		if _, err := netip.ParseAddr(text); err == nil {
+			continue
 		}
-		if addr.Unmap() == peer {
-			return true
+		prefix, err := netip.ParsePrefix(text)
+		if err != nil || prefix.Bits() != prefix.Addr().BitLen() {
+			return false
 		}
 	}
-	return false
+	return len(proxies) > 0
 }
 
 // BypassTargetResolvable reports whether the host and URI a proxy reported on

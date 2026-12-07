@@ -252,7 +252,7 @@ AUTH_BYPASS_TAILSCALE_IPS=100.64.160.58,fd7a:115c:a1e0::1234
 ```
 
 - Only single addresses inside Tailscale's ranges (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`) are accepted. Networks and other addresses are ignored and logged at startup.
-- The list only works with `TRUSTED_PROXIES` set, and only for auth subrequests from a proxy listed there as a single address (not just inside a range such as a Docker subnet, where any container could forge the client address). The client IP comes from the proxy's forwarding headers (for example `X-Real-IP` with `TRUST_X_REAL_IP=true`). Without `TRUSTED_PROXIES`, any private peer could claim a listed address, so RAuth ignores the list and logs an error.
+- The list only works when `TRUSTED_PROXIES` is set and names every proxy as a single address. With any range in it (such as a Docker subnet), a host inside the range could forge the client address, so the list is ignored and an error is logged. The client IP comes from the proxy's forwarding headers (for example `X-Real-IP` with `TRUST_X_REAL_IP=true`). Without `TRUSTED_PROXIES`, any private peer could claim a listed address, so RAuth ignores the list and logs an error.
 - The monitor must reach the proxy over Tailscale, so the proxy sees its Tailscale address. Over the LAN or the internet it sees another address and the bypass does not apply.
 - A listed address stands for everything behind it: every user, process and container on that host, and, if the node is a Tailscale subnet router or exit node with source NAT, every device it routes. List only dedicated monitoring hosts.
 - People browsing from a listed host are never sent to the login page: without a session they get the app's anonymous view.
