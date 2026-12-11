@@ -29,7 +29,7 @@ type testRPCClient func(*http.Request) (*http.Response, error)
 
 func (f testRPCClient) Do(r *http.Request) (*http.Response, error) { return f(r) }
 func relayConfig() *core.Config {
-	return &core.Config{CookieDomains: []string{"example.com"}, SSOCanonicalOrigin: "https://auth.example.com", TrustedProxies: []string{"10.253.42.2"}, TrustXRealIP: true, ServerSecret: "relay-test-secret-0123456789abcdef"}
+	return &core.Config{CookieDomains: []string{"example.com"}, SSOCanonicalOrigin: "https://auth.example.com", TrustedProxies: []string{"10.253.42.2"}, TrustXRealIP: true, ServerSecret: strings.Repeat("r", 32)}
 }
 
 // withRelaySession adds a session cookie that decrypts locally; the worker

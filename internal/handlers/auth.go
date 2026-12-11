@@ -365,11 +365,6 @@ func (h *AuthHandler) Login(c *echo.Context) error {
 
 	username := strings.TrimSpace(c.FormValue("username"))
 
-	// 3. Per-User Throttling
-	if throttled, err := h.checkUserThrottling(c, username); throttled {
-		return err
-	}
-
 	// Read the generation before the credentials and carry it through the
 	// pending token into the session: a password reset or 2FA reset that
 	// commits in between leaves everything this login issues stale (see
@@ -378,6 +373,12 @@ func (h *AuthHandler) Login(c *echo.Context) error {
 	if err != nil {
 		slog.Error("Failed to read auth generation at login", "user", username, "error", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "Internal Server Error")
+	}
+
+	// 3. Per-User Throttling. It reserves an attempt, so it runs directly
+	// before the password check: an earlier error must not use up the budget.
+	if throttled, err := h.checkUserThrottling(c, username); throttled {
+		return err
 	}
 
 	password := c.FormValue("password")

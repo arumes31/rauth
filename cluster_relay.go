@@ -97,7 +97,8 @@ func (r *clusterRuntime) AdminRelay(cfg *core.Config) echo.MiddlewareFunc {
 			// with megabyte bodies; it needs no database.
 			cookie, err := c.Cookie(cfg.SessionCookieName())
 			if err != nil {
-				return c.Redirect(http.StatusFound, "/rauthlogin")
+				// Same destination hint as middleware.AuthMiddleware.
+				return c.Redirect(http.StatusFound, "/rauthlogin?rd="+url.QueryEscape(request.RequestURI))
 			}
 			if token, err := core.DecryptToken(cookie.Value, cfg.ServerSecret); err != nil || token == "" {
 				return c.Redirect(http.StatusFound, "/rauthlogin")

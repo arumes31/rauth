@@ -593,7 +593,9 @@ Either way, on first start RAuth downloads the Geo-IP database, connects to Redi
 > **Upgrading from a Redis-only release:** add the `rauth-auth-postgres` service and `POSTGRES_PASSWORD`, keep Redis and its volume, run `rauth-feed-bootstrap` against the new PostgreSQL configuration (see [Country policies and IP feeds](#country-policies-and-ip-feeds)), then start the new image. On its first start RAuth copies accounts, passkeys, recovery codes, auth generations, bypass rules and the audit log from Redis DB 0/3 into PostgreSQL, once, in one transaction. Redis is left untouched, so rolling back to the previous image keeps working (changes made after the upgrade are not copied back). Once you no longer need the rollback, delete the old copy: Redis DB 0 and DB 3 still hold password hashes, TOTP secrets (in plain text if they predate at-rest encryption), emails and the old audit log, and neither `AUDIT_RETENTION_DAYS` nor deleting a user reaches them.
 >
 > ```bash
-> docker exec rauth-auth-redis sh -c 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning -n 0 FLUSHDB && redis-cli -a "$REDIS_PASSWORD" --no-auth-warning -n 3 FLUSHDB'
+> pw="$(grep '^REDIS_PASSWORD=' .env | cut -d= -f2-)"
+> docker exec -e REDISCLI_AUTH="$pw" rauth-auth-redis redis-cli -n 0 FLUSHDB
+> docker exec -e REDISCLI_AUTH="$pw" rauth-auth-redis redis-cli -n 3 FLUSHDB
 > ```
 
 ### Step 5: Sign in and secure the admin account
