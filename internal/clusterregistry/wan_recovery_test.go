@@ -267,7 +267,9 @@ func TestAuthorityConstructorFinishesAfterAcquireCancellation(t *testing.T) {
 	require.Positive(t, pool.Stat().CanceledAcquireCount())
 	// No quiet period: a second acquisition waits for the SAME pending resource.
 	// This tests construction, not a late-acquired authorization transaction.
-	next, cancelNext := context.WithTimeout(t.Context(), 3*time.Second)
+	// The delayed connect alone takes about 3s; the assertion is that one
+	// connection is built (NewConnsCount below), not how fast, so leave margin.
+	next, cancelNext := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancelNext()
 	conn, err = pool.Acquire(next)
 	require.NoError(t, err)
