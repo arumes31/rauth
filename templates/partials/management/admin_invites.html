@@ -14,6 +14,7 @@
                 <div class="col-sm-8">
                     <label class="form-label" for="inviteEmail">Recipient email</label>
                     <input type="email" name="email" id="inviteEmail" class="form-control" placeholder="user@example.com" required>
+                    {{template "admin_stepup_input" .}}
                 </div>
                 <div class="col-sm-4">
                     <button type="submit" class="btn btn-primary w-100" id="inviteSubmit"><i class="bi bi-link-45deg me-1"></i>Create link</button>

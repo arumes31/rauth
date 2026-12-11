@@ -383,12 +383,14 @@ func (h *WebAuthnHandler) identifyWebAuthnUser(c *echo.Context, parsedResponse *
 
 	if username == "" {
 		slog.Warn("Could not identify user from passkey", "userHandle", fmt.Sprintf("%x", parsedResponse.Response.UserHandle), "usernameParam", usernameParam)
-		return "", nil, nil, echo.NewHTTPError(http.StatusBadRequest, "Could not identify user from passkey")
+		// Same answer as a failed assertion, so the response does not reveal
+		// whether an account exists.
+		return "", nil, nil, echo.NewHTTPError(http.StatusUnauthorized, "Passkey validation failed")
 	}
 
 	userRecord, err := core.GetUser(username)
 	if err != nil {
-		return "", nil, nil, echo.NewHTTPError(http.StatusBadRequest, "User not found")
+		return "", nil, nil, echo.NewHTTPError(http.StatusUnauthorized, "Passkey validation failed")
 	}
 
 	// If the authenticator didn't provide a handle, use the record's UID

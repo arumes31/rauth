@@ -106,6 +106,8 @@ func TestMatchBypass(t *testing.T) {
 		{"web.example.com", "/webhook/%252e%252e/admin", false},
 		{"web.example.com", "/admin?x=http://web.example.com/webhook", false},
 		{"web.example.com", "/admin#https://h/webhook", false},
+		{"web.example.com", "/webhook#/../admin", false},
+		{"web.example.com", "/webhook/x#frag", false},
 		{"web.example.com", "/webhook?target=https://example.com/callback", true},
 		{"web.example.com", "HTTPS://web.example.com/webhook/x", true},
 		{"a.public.example.com", "/anything", true},

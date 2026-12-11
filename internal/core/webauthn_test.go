@@ -109,6 +109,20 @@ func TestInitWebAuthn(t *testing.T) {
 	}
 }
 
+// The RP ID is the cookie domain, so an accepted origin on a protected app
+// could obtain a passkey assertion that logs in to RAuth itself.
+func TestInitWebAuthnDefaultOriginsExcludeProtectedApps(t *testing.T) {
+	require.NoError(t, InitWebAuthn(&Config{
+		CookieDomains: []string{"example.com"},
+		AllowedHosts:  []string{"auth.example.com", "app.example.com"},
+		PublicURL:     "https://auth.example.com/",
+	}))
+	origins := WebAuthnInstance.Config.RPOrigins
+	assert.Contains(t, origins, "https://auth.example.com")
+	assert.NotContains(t, origins, "https://app.example.com")
+	assert.NotContains(t, origins, "https://example.com")
+}
+
 func TestWebAuthnCredentialManagement(t *testing.T) {
 	setupPG(t)
 

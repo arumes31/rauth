@@ -9,8 +9,9 @@ import (
 	"rauth/internal/core"
 	"time"
 
-	"github.com/labstack/echo/v5"
 	"strings"
+
+	"github.com/labstack/echo/v5"
 )
 
 type InviteHandler struct {
@@ -21,6 +22,10 @@ func (h *InviteHandler) Create(c *echo.Context) error {
 	email := strings.TrimSpace(c.FormValue("email"))
 	if err := core.ValidateEmail(email); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	}
+	// An invitation becomes an account; see AdminHandler.requireAdminStepUp.
+	if herr := verifyStepUp(h.Cfg, c.Get("username").(string), c.FormValue("otp_code"), c.FormValue("current_password")); herr != nil {
+		return herr
 	}
 
 	// Generate token

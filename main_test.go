@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"html/template"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"rauth/internal/core"
 	"rauth/internal/handlers"
 	"rauth/internal/pgtest"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -159,6 +161,28 @@ func TestSetupSecurityMiddlewareIncludesTrustedFormActions(t *testing.T) {
 
 	policy := recorder.Header().Get("Content-Security-Policy")
 	assert.Contains(t, policy, "form-action 'self' https://service.example.net https://example.com https://*.example.com;")
+	assert.Contains(t, policy, "script-src 'self';", "inline scripts must stay forbidden")
+}
+
+// The CSP forbids inline scripts, so a template that adds one would silently
+// break its page; inline handlers and scripts belong in static/js.
+func TestTemplatesHaveNoInlineScripts(t *testing.T) {
+	inline := regexp.MustCompile(`(?i)<script(\s[^>]*)?>|\son[a-z]+\s*=\s*["']|javascript:`)
+	err := filepath.WalkDir("templates", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		raw, err := os.ReadFile(path)
+		require.NoError(t, err)
+		for _, m := range inline.FindAllString(string(raw), -1) {
+			if strings.HasPrefix(strings.ToLower(m), "<script") && strings.Contains(m, "src=") {
+				continue
+			}
+			t.Errorf("%s: inline script %q", path, m)
+		}
+		return nil
+	})
+	require.NoError(t, err)
 }
 
 func TestSetupRoutes(t *testing.T) {

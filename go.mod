@@ -1,6 +1,6 @@
 module rauth
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/alicebob/miniredis/v2 v2.41.0
@@ -16,8 +16,8 @@ require (
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/stretchr/testify v1.12.1
 	go.etcd.io/bbolt v1.5.0
-	golang.org/x/crypto v0.59.0
-	golang.org/x/net v0.63.0
+	golang.org/x/crypto v0.60.0
+	golang.org/x/net v0.64.0
 	golang.org/x/sys v0.50.0
 	golang.org/x/text v0.44.0
 )

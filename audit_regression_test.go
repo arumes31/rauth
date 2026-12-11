@@ -121,6 +121,37 @@ func TestRegression_CloudflareHeaderRequiresCloudflareEdge(t *testing.T) {
 	assert.Equal(t, "198.51.100.9", extract(req), "direct-to-origin requests cannot forge CF-Connecting-IP")
 }
 
+// Not every proxy overwrites X-Real-IP, so without TRUST_X_REAL_IP it must not
+// be able to name the Cloudflare edge: the hop the proxy appended decides.
+func TestRegression_CloudflareEdgeNotTakenFromUntrustedRealIP(t *testing.T) {
+	extract := CreateIPExtractor(&core.Config{
+		TrustedProxies:     []string{"172.27.0.1"},
+		TrustCloudflareIP:  true,
+		CloudflareIPRanges: core.DefaultCloudflareIPRanges,
+	})
+	req, _ := http.NewRequest(http.MethodGet, "/", nil)
+	req.RemoteAddr = "172.27.0.1:1234"
+	req.Header.Set("CF-Connecting-IP", "8.8.8.8")
+	req.Header.Set("X-Real-IP", "104.16.0.1") // client-supplied
+
+	req.Header.Set("X-Forwarded-For", "198.51.100.9")
+	assert.Equal(t, "198.51.100.9", extract(req), "direct client cannot claim a Cloudflare edge")
+
+	req.Header.Set("X-Forwarded-For", "104.16.0.1")
+	assert.Equal(t, "8.8.8.8", extract(req), "a real Cloudflare hop still resolves the visitor")
+}
+
+// HAProxy appends its hop as a second X-Forwarded-For line; the client's own
+// first line must not win.
+func TestRegression_ForwardedForReadsEveryHeaderLine(t *testing.T) {
+	extract := CreateIPExtractor(&core.Config{TrustedProxies: []string{"172.27.0.1"}})
+	req, _ := http.NewRequest(http.MethodGet, "/", nil)
+	req.RemoteAddr = "172.27.0.1:1234"
+	req.Header.Add("X-Forwarded-For", "127.0.0.1")
+	req.Header.Add("X-Forwarded-For", "198.51.100.9")
+	assert.Equal(t, "198.51.100.9", extract(req))
+}
+
 func TestNormalizeOrigin(t *testing.T) {
 	for in, want := range map[string]string{
 		"https://Portal.Example.com:443/": "https://portal.example.com",

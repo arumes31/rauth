@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./assets/readme/hero.svg" width="100%" alt="RAuth: a self-hosted forward-auth gate. Your reverse proxy asks RAuth about each request; RAuth answers 200 to pass it to your app or 401 to send the visitor to the passkey and TOTP login.">
+  <img src="./assets/readme/hero.svg?v=2" width="100%" alt="RAuth: a self-hosted forward-auth gate. Your reverse proxy asks RAuth about each request; RAuth answers 200 to pass it to your app or 401 to send the visitor to the passkey and TOTP login.">
 </p>
 
 <p align="center">
@@ -22,20 +22,25 @@ Users sign in with a password plus TOTP, or with a passkey alone. Admins manage 
 ## Contents
 
 - [Why RAuth](#why-rauth)
-- [How it works](#how-it-works)
-- [Quick start](#quick-start)
+- [How it works](#project-architecture)
+- [Quick start](#getting-started)
 - [Proxy integration](#proxy-integration): [nginx](#nginx) · [Caddy](#caddy) · [Traefik](#traefik)
 - [Public access and bypass rules](#public-access-and-bypass-rules)
 - [Live request feed](#live-request-feed)
-- [Features](#features)
+- [Features](#key-features)
 - [Security design](#security-design)
-- [Technical stack](#technical-stack)
+- [Technical stack](#technology-stack)
 - [Monitoring](#monitoring)
 - [Screenshots](#screenshots)
 - [Configuration](#configuration)
 - [Deployment guide](#deployment-guide)
-- [Development](#development)
+- [Project structure](#project-structure)
+- [Development workflow](#development-workflow)
+- [Coding standards](#coding-standards)
+- [Testing](#testing)
+- [Contributing](#contributing)
 - [Troubleshooting FAQ](#troubleshooting-faq)
+- [License](#license)
 
 ## Why RAuth
 
@@ -45,7 +50,7 @@ Users sign in with a password plus TOTP, or with a passkey alone. Admins manage 
 - **Rules for what stays public.** Per-host and per-path rules let webhooks or apps with their own auth through without a login, with country restrictions and IP blocklist feeds on top.
 - **Built to be inspected.** Audit log, live feed of every forward-auth decision, Prometheus metrics.
 
-## How it works
+## Project architecture
 
 ```mermaid
 %%{init: {'theme': 'dark', 'themeVariables': { 'primaryColor': '#dc3545', 'primaryTextColor': '#fff', 'lineColor': '#ef4444', 'nodeBorder': '#dc3545', 'mainBkg': '#1f1f1f', 'actorBkg': '#1f1f1f' }}}%%
@@ -61,7 +66,7 @@ graph TD
 
 The RAuth host itself (`/rauthlogin`, `/rauthmgmt`, static assets) is served as a plain reverse proxy, **not** behind the auth subrequest. See the [nginx](#nginx) section.
 
-## Quick start
+## Getting started
 
 You need Docker with Compose, a domain with HTTPS (passkeys require a secure context), and a free [MaxMind GeoLite2](https://www.maxmind.com/en/geolite2/signup) account ID and license key.
 
@@ -73,7 +78,7 @@ mkdir -p geoip-data && sudo chown -R 10001:10001 geoip-data   # Linux only: the 
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-Route `auth.example.com` to RAuth as a plain reverse proxy (no auth subrequest; see [nginx](#nginx)). Then open `https://auth.example.com/rauthmgmt`, sign in with `INITIAL_USER` / `INITIAL_PASSWORD`, enrol a passkey or TOTP, and [protect your apps](#proxy-integration). The full walkthrough is in the [deployment guide](#deployment-guide).
+Route `auth.example.com` to RAuth as a plain reverse proxy (no auth subrequest; see [nginx](#nginx)). The port is published on `127.0.0.1` only: a proxy on another host needs `AUTH_BIND`, and a proxy container joins the `auth-network` Docker network and uses `rauth-auth-service:8080`. Then open `https://auth.example.com/rauthmgmt`, sign in with `INITIAL_USER` / `INITIAL_PASSWORD`, enrol a passkey or TOTP, and [protect your apps](#proxy-integration). The full walkthrough is in the [deployment guide](#deployment-guide).
 
 ## Proxy integration
 
@@ -234,7 +239,7 @@ Manage rules in **`/rauthmgmt` → Public Access**. Before you can add, edit or 
 How matching works:
 - Hosts match exactly and ignore case and port. Path rules match on whole segments and are case-sensitive.
 - The query string is ignored.
-- A URI with dot segments (`.` or `..`), a backslash, encoded `/`, `\`, `.` or NUL, or invalid escapes is never bypassed, so tricks like `/webhook/..%2fadmin` cannot reach other paths.
+- A URI with dot segments (`.` or `..`), a backslash, a raw `#`, encoded `/`, `\`, `.` or NUL, or invalid escapes is never bypassed, so tricks like `/webhook/..%2fadmin` cannot reach other paths.
 - Literal/encoded semicolons and encoded percent signs in filenames (for example WebDAV `/files/ops;C`, `/files/ops%3BC`, or `/files/Understanding%252bThe%252bManifest.psd1`) are accepted when **all rules matching the requested host apply to the whole host**. If any matching host rule is path-specific, semicolon and double-encoded paths still require authentication so differing backend decoding cannot sidestep that policy.
 - Anonymous responses carry `X-RAuth-Anonymous: 1` and an empty `X-RAuth-User`. Backends must not treat an empty user as authenticated.
 
@@ -312,7 +317,7 @@ The stream requires a current administrator session, rechecks session/account/ad
 
 By default, source IP/country use RAuth's configured client-IP extraction. If the proxy can provide a more accurate address without changing authentication behavior, set `REQUEST_FEED_IP_HEADER` to a dedicated header such as `X-RAuth-Observed-IP`. **Every trusted proxy must overwrite that header**; never forward a client-supplied value. For Cloudflare, accept `CF-Connecting-IP` only from verified Cloudflare socket peers. This optional header affects only feed metadata, never auth, geo-fencing or session binding.
 
-## Features
+## Key features
 
 **Sign-in**
 - **Passkeys (WebAuthn)**: YubiKeys, Touch ID, Face ID, Windows Hello, or a password manager such as Bitwarden.
@@ -325,7 +330,7 @@ By default, source IP/country use RAuth's configured client-IP extraction. If th
 - **Token rotation**: optionally replaces session tokens during validation (`TOKEN_ROTATION_MINUTES`), limiting what a stolen token is worth.
 - **Device binding**: optionally binds sessions to a device model using User-Agent Client Hints.
 - **Geo-fencing**: local MaxMind lookups; sessions can be ended when the country changes (`GEO_CHANGE_MODE`) and `ALLOWED_COUNTRIES` is always enforced.
-- **Global sign-out**: password changes and 2FA resets end every session of the account.
+- **Global sign-out**: password changes, 2FA resets and passkey removal end every other session of the account.
 
 **Administration**
 - **Console** at `/rauthmgmt`: overview, users, sessions, invitations, Public Access rules, IP feeds, live feed, stats and audit log, with a command palette (<kbd>Ctrl</kbd>+<kbd>K</kbd>).
@@ -345,7 +350,7 @@ The login page uses a red terminal look; the console and profile use a dark side
 2.  **At-Rest Secret Encryption**: User TOTP secrets are encrypted with the `SERVER_SECRET` before being stored in the database, protecting against database exposure.
 3.  **Enumeration & Timing Attack Mitigation**: Uniform response times for login and session checks using fully valid, pre-computed 60-character dummy bcrypt hashes, completely neutralizing username enumeration timing attacks.
 4.  **Brute-Force Protection & Rate Limiting**: Atomic Redis-backed rate limiting per IP and per username, protecting login pages, registration endpoints, and sensitive profile-level operations (e.g. 2FA verification, password change).
-5.  **Hardened CSRF & CSP**: Strictly configured CSRF cookies (HTTPOnly, Secure, SameSite=Lax) and a robust Content Security Policy (CSP).
+5.  **Hardened CSRF & CSP**: Strictly configured CSRF cookies (HTTPOnly, Secure, SameSite=Lax) and a Content Security Policy that only runs scripts served from RAuth's own `/static` path, so injected markup cannot execute. Pages are sent with `Cache-Control: no-store`.
 6.  **Clone Detection**: WebAuthn signature counter persistence allows the detection of cloned or tampered hardware security keys.
 7.  **Hardened Redirects**: Built-in protection against Open Redirects, including protocol-relative URL bypasses.
 8.  **Injection-Safe Emails**: All automated emails are hardened against Header (CRLF) Injection and HTML/XSS attacks.
@@ -358,7 +363,7 @@ The login page uses a red terminal look; the console and profile use a dark side
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
-## Technical stack
+## Technology stack
 
 - **Runtime**: [Go 1.27](https://go.dev/)
 - **Web framework**: [Echo v5](https://echo.labstack.com/)
@@ -450,18 +455,18 @@ RAuth is configured with environment variables. [`example.env`](example.env) lis
 | **Auth**   | `TOKEN_VALIDITY_MINUTES`| Session duration in minutes | `2880` (2 days) |
 | **Auth**   | `ALLOWED_COUNTRIES` | List of allowed country codes (e.g. `US,DE`) | (Any) |
 | **Auth**   | `GEO_CHANGE_MODE` | `strict` logs the user out when the session's country changes; `lenient` audits the change but keeps the session (roaming, VPN, CGNAT). `ALLOWED_COUNTRIES` is enforced either way | `strict` |
-| **WebAuthn**| `WEBAUTHN_ORIGINS`| Allowed origins for Passkeys (Comma-separated). A bare host means `https://host`; plain `http://` must be spelled out | (Auto-generated) |
+| **WebAuthn**| `WEBAUTHN_ORIGINS`| Allowed origins for Passkeys (Comma-separated). A bare host means `https://host`; plain `http://` must be spelled out. List only RAuth's own login origin: a script on any listed origin can ask a user's passkey for a RAuth login | Origin of `PUBLIC_URL` |
 | **WebAuthn**| `WEBAUTHN_USER_VERIFICATION` | `preferred` accepts any registered passkey (works with Bitwarden and PIN-less keys). `required` makes passkey logins prove a PIN/biometric, since a passkey replaces both password and TOTP | `preferred` |
 | **Security**| `CSRF_TRUSTED_ORIGINS` | Extra origins (`https://host[:port]`) allowed to send state-changing requests to RAuth. Requests from any other origin — including sibling subdomains — are rejected | (Empty) |
-| **URL**    | `PUBLIC_URL` | Base URL for email links (e.g., `https://auth.example.com`) | `http://localhost:5980` |
+| **URL**    | `PUBLIC_URL` | URL users reach RAuth on (e.g., `https://auth.example.com`): base of email links and, unless `SSO_CANONICAL_ORIGIN` is set, the default passkey origin | `http://localhost:5980` |
 | **Session**| `TOKEN_ROTATION_MINUTES` | Frequency of automatic session token rotation (0 = disabled) | `0` |
 | **Network**| `AUTH_PORT` | Port to expose the auth service | `5980` |
-| **Network**| `AUTH_BIND` | Host address the compose files publish `AUTH_PORT` on. Set it to a private address when only the proxy should reach RAuth; the IPv4 default avoids Docker's IPv6 userland proxy, which would show every IPv6 client as the bridge gateway | `0.0.0.0` |
+| **Network**| `AUTH_BIND` | Host address the compose files publish `AUTH_PORT` on. The loopback default only lets a proxy on the same host reach RAuth. For a proxy on another host, set the private address it connects to; a proxy container joins RAuth's Docker network instead. Keep it IPv4: Docker's IPv6 userland proxy would show every IPv6 client as the bridge gateway | `127.0.0.1` |
 | **Network**| `LISTEN_ADDR` | Address used by the application binary; the image sets this to `:8080` | `:80` |
 | **Proxy**  | `TRUSTED_PROXIES` | IPs/CIDRs of your reverse proxies. Forwarding headers are only honoured from these peers (`X-Real-IP`/`CF-Connecting-IP` additionally need their `TRUST_*` flag). Empty = legacy smart mode (any private peer is trusted; `TRUST_*` flags apply to every peer) | (Empty) |
 | **Proxy**  | `TRUST_X_FORWARDED_FOR` | Trust `X-Forwarded-For` (walked right-to-left; the first hop that is not a trusted proxy is the client) | `false` |
 | **Proxy**  | `TRUST_X_REAL_IP` | Trust IP in `X-Real-IP` | `false` |
-| **Proxy**  | `TRUST_CLOUDFLARE_IP` | Trust IP in `CF-Connecting-IP` — only when the request arrived from a Cloudflare edge (the direct peer, or the `X-Real-IP` reported by a trusted proxy), so direct-to-origin clients cannot forge it | `false` |
+| **Proxy**  | `TRUST_CLOUDFLARE_IP` | Trust IP in `CF-Connecting-IP` — only when the request arrived from a Cloudflare edge, so direct-to-origin clients cannot forge it. The edge is the direct peer or, behind a trusted proxy, the hop that proxy appended to `X-Forwarded-For` (its `X-Real-IP` with `TRUST_X_REAL_IP=true`) | `false` |
 | **Proxy**  | `CLOUDFLARE_IP_RANGES` | Cloudflare edge CIDRs used for that check (comma separated) | Built-in list |
 | **Proxy**  | `CLOUDFLARE_IP_AUTO_UPDATE` | Refresh the edge list from `cloudflare.com/ips-v4` / `ips-v6` at startup and daily (keeps the current list on failure). Only active with `TRUST_CLOUDFLARE_IP=true` | `true` |
 | **Proxy**  | `AUTH_BYPASS_RULES` | Comma-separated hosts, `*.domain` wildcards or `host/path` prefixes that pass forward-auth without a login (see [Public access and bypass rules](#public-access-and-bypass-rules)). Additional rules can be managed in the admin UI | (Empty) |
@@ -585,7 +590,13 @@ docker compose up -d --build
 
 Either way, on first start RAuth downloads the Geo-IP database, connects to Redis and PostgreSQL, and seeds your initial admin user.
 
-> **Upgrading from a Redis-only release:** add the `rauth-auth-postgres` service and `POSTGRES_PASSWORD`, keep Redis and its volume, run `rauth-feed-bootstrap` against the new PostgreSQL configuration (see [Country policies and IP feeds](#country-policies-and-ip-feeds)), then start the new image. On its first start RAuth copies accounts, passkeys, recovery codes, auth generations, bypass rules and the audit log from Redis DB 0/3 into PostgreSQL, once, in one transaction. Redis is left untouched, so rolling back to the previous image keeps working (changes made after the upgrade are not copied back).
+> **Upgrading from a Redis-only release:** add the `rauth-auth-postgres` service and `POSTGRES_PASSWORD`, keep Redis and its volume, run `rauth-feed-bootstrap` against the new PostgreSQL configuration (see [Country policies and IP feeds](#country-policies-and-ip-feeds)), then start the new image. On its first start RAuth copies accounts, passkeys, recovery codes, auth generations, bypass rules and the audit log from Redis DB 0/3 into PostgreSQL, once, in one transaction. Redis is left untouched, so rolling back to the previous image keeps working (changes made after the upgrade are not copied back). The import is skipped when PostgreSQL already holds a user, so first check in the admin console that your accounts and audit log are there. Once they are and you no longer need the rollback, delete the old copy: Redis DB 0 and DB 3 still hold password hashes, TOTP secrets (in plain text if they predate at-rest encryption), emails and the old audit log, and neither `AUDIT_RETENTION_DAYS` nor deleting a user reaches them.
+>
+> ```bash
+> pw="$(docker exec rauth-auth-service printenv REDIS_PASSWORD)"
+> docker exec -e REDISCLI_AUTH="$pw" rauth-auth-redis redis-cli -n 0 FLUSHDB
+> docker exec -e REDISCLI_AUTH="$pw" rauth-auth-redis redis-cli -n 3 FLUSHDB
+> ```
 
 ### Step 5: Sign in and secure the admin account
 1. Open your browser and navigate to RAuth's administration portal at `https://auth.example.com/rauthmgmt` (or `http://localhost:5980/rauthmgmt` for local development).
@@ -601,29 +612,82 @@ To start protecting your applications, configure your reverse proxy to forward u
 ### Clustered mode (in progress)
 An opt-in multi-node mode is being built. It is not ready for production; the design notes and current status of each piece are in [`deploy/ha/`](deploy/ha/). Without `CLUSTER_CONFIG_FILE`, RAuth runs as the single instance described above.
 
-## Development
+## Project structure
 
-### Prerequisites
-*   Go 1.27+
-*   Redis (or [miniredis](https://github.com/alicebob/miniredis) for testing)
-*   PostgreSQL for the tests that touch the durable store:
-    ```bash
-    docker run -d --name rauth-test-pg -e POSTGRES_PASSWORD=test -p 55432:5432 postgres:18-alpine
-    export RAUTH_TEST_DATABASE_URL='postgres://postgres:test@localhost:55432/postgres?sslmode=disable'
-    go test ./...
-    ```
-    Without `RAUTH_TEST_DATABASE_URL` those tests are skipped locally (and fail in CI).
-
-### Testing
-We use a combination of unit tests, integration tests, and fuzzing to ensure core security logic remains robust.
-```bash
-go test -v ./...
+```text
+main.go, render.go        HTTP server, routes, middleware chain, template rendering
+cluster_*.go              wiring for the opt-in clustered mode
+cmd/                      helper binaries (rauth-feed-bootstrap, rauth-event-store, ...)
+internal/core/            config, users, sessions, 2FA, WebAuthn, bypass rules, IP feeds, audit, rate limits
+internal/handlers/        login, profile, admin console, invites, live feed, health
+internal/middleware/      session and admin checks, request feed capture
+internal/authstate/       PostgreSQL-backed auth state for clustered mode
+internal/cluster*/        cluster config, transport (mTLS), policy, registry, status
+internal/event*/          request-event spool, relay and store
+templates/, static/       server-rendered pages and locally hosted JS, CSS and fonts
+deploy/ha/                design notes and tooling for clustered mode
+tests/                    frontend regression tests (node --test)
+.github/workflows/        CI: tests, linters, security scans, image build and release
 ```
+
+## Development workflow
+
+1. Branch from `main`. Nothing is committed to `main` directly; every change goes through a pull request ([`CODEOWNERS`](.github/CODEOWNERS) review).
+2. Enable the pre-push hook once. It runs `go mod tidy -diff`, `go vet` and, if installed, `golangci-lint`:
+   ```bash
+   git config core.hooksPath .githooks
+   ```
+3. Open the pull request. CI must be green before merge:
+
+   | Workflow | Checks |
+   |:---|:---|
+   | [Go Tests](.github/workflows/tests.yml) | `go test -race ./...` against PostgreSQL 18, frontend tests, `go mod verify` |
+   | [Go security](.github/workflows/go-security.yml) | `golangci-lint`, `govulncheck`, `gosec` |
+   | [CodeQL](.github/workflows/codeql.yml), [Gitleaks](.github/workflows/gitleaks.yml) | static analysis, secret scanning |
+   | [Dependency review](.github/workflows/dependency-review.yml), [Licenses](.github/workflows/licenses.yml) | new dependencies and their licenses |
+   | [Build](.github/workflows/build.yml), [Container scan](.github/workflows/security.yml) | image build and vulnerability scan |
+
+4. A merge to `main` publishes `ghcr.io/arumes31/rauth-auth:latest`. `:stable` moves only when the [promote workflow](.github/workflows/promote-stable.yml) is run by hand from `main`. Version tags publish a [release](.github/workflows/release.yml).
+
+Local prerequisites: Go 1.27+, Docker, and for the tests Redis (the suite uses [miniredis](https://github.com/alicebob/miniredis)) and PostgreSQL (see [Testing](#testing)).
+
+## Coding standards
+
+- **Go**: `gofmt`, `go vet` and `golangci-lint` clean; `go.mod` tidy. Third-party GitHub Actions and base images are pinned by digest.
+- **SQL**: `pgx` placeholders only; never build a query from input. Schema changes go in [`internal/core/migrations`](internal/core/migrations).
+- **Templates and JS**: `html/template` escaping, no inline scripts or handlers (the CSP forbids them), DOM text set with `textContent`. Assets are served from `static/`, never from a CDN.
+- **Fail closed**: a missing header, an unreadable policy or a store error denies the request. It never falls back to "allow".
+- **Secrets**: passwords, tokens, TOTP secrets and recovery codes are never logged or put in audit entries.
+- **Admin changes** write an audit entry, and sensitive ones require the step-up unlock.
+- **Security fixes** come with a regression test (see [`audit_regression_test.go`](audit_regression_test.go)).
+
+## Testing
+
+Unit, integration and fuzz tests run with the Go toolchain; the admin console's JavaScript has `node --test` regressions.
+
+```bash
+docker run -d --name rauth-test-pg -e POSTGRES_PASSWORD=test -p 55432:5432 postgres:18-alpine
+export RAUTH_TEST_DATABASE_URL='postgres://postgres:test@localhost:55432/postgres?sslmode=disable'
+go test -race ./...
+node --test tests/*.test.mjs
+```
+
+Without `RAUTH_TEST_DATABASE_URL` the tests that touch the durable store are skipped locally (and fail in CI). A few clustered-mode tests also need PostgreSQL with verified TLS (`sslmode=verify-full`) and fail against the plain container above; CI sets that up with [`prepare-postgres-tls.sh`](.github/scripts/prepare-postgres-tls.sh).
 
 Run the opt-in real-source IP feed test with `RAUTH_TEST_DEFAULT_FEED_LIVE=1` and
 `RAUTH_TEST_DATABASE_URL` set to an isolated test PostgreSQL instance:
 `go test ./internal/core -run TestDefaultIPFeedLive -v -count=1`.
 Ordinary CI tests use deterministic fixtures.
+
+## Contributing
+
+Pull requests are welcome. Keep each one to a single change, add a test for new behaviour, and update this README when configuration or behaviour changes. Good files to model new code on:
+
+- a handler with validation, rate limiting and audit logging: [`internal/handlers/invite.go`](internal/handlers/invite.go)
+- a PostgreSQL-backed store: [`internal/core/user.go`](internal/core/user.go)
+- a table-driven security test: [`audit_regression_test.go`](audit_regression_test.go)
+
+Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md), not in a public issue.
 
 ## Troubleshooting FAQ
 
@@ -673,7 +737,7 @@ A: Ensure RAuth's container can reach the SMTP host (check DNS and outbound fire
 
 ### Recovery, metrics & local testing
 **Q: How do I recover if the administrator loses their 2FA / TOTP key or gets locked out?**  
-A: Another administrator can use **Reset 2FA** on any non-root account. Resetting another administrator's password or 2FA, and creating an administrator, asks for the acting admin's own 2FA code (or password without TOTP). The root administrator (`INITIAL_USER`) can only be changed by itself, so other admins cannot take it over. `INITIAL_USER`/`INITIAL_PASSWORD` only create the account when it does not exist yet; they never overwrite an existing one. With database access you can reset the root admin's second factors manually, then log in with the password and enroll a new TOTP. Replace `admin` with your configured `INITIAL_USER`:
+A: Another administrator can use **Reset 2FA** on any non-root account. Creating a user or an invitation, and resetting a user's password or 2FA, asks for the acting admin's own 2FA code (or password without TOTP), so a stolen admin session cannot mint an account. The root administrator (`INITIAL_USER`) can only be changed by itself, so other admins cannot take it over. `INITIAL_USER`/`INITIAL_PASSWORD` only create the account when it does not exist yet; they never overwrite an existing one. With database access you can reset the root admin's second factors manually, then log in with the password and enroll a new TOTP. Replace `admin` with your configured `INITIAL_USER`:
 ```bash
 docker exec -i rauth-auth-postgres sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB"' <<'SQL'
 UPDATE users SET totp_secret = '' WHERE username = 'admin';

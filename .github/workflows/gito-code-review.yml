@@ -71,10 +71,17 @@ jobs:
         id: install
         if: steps.configuration.outputs.ready == 'true'
         timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
+          # Hash-locked, transitive dependencies included: this job holds the
+          # LLM key and a PR-write token. The repository is never checked out
+          # here, so the lock is read as one file at the workflow's own commit.
+          # Regenerate: pip-compile --generate-hashes --allow-unsafe --strip-extras --output-file .github/requirements/gito.lock .github/requirements/gito.in
+          gh api -H 'Accept: application/vnd.github.raw' "repos/$GITHUB_REPOSITORY/contents/.github/requirements/gito.lock?ref=$GITHUB_SHA" > "$RUNNER_TEMP/gito.lock"
           python -m venv "$RUNNER_TEMP/gito-venv"
-          "$RUNNER_TEMP/gito-venv/bin/python" -m pip install --disable-pip-version-check 'gito.bot==4.5.0'
+          "$RUNNER_TEMP/gito-venv/bin/python" -m pip install --disable-pip-version-check --require-hashes --no-deps -r "$RUNNER_TEMP/gito.lock"
           "$RUNNER_TEMP/gito-venv/bin/gito" --help > /dev/null
           echo 'Gito 4.5.0 is installed; Strix model and key are configured. Reviews are advisory.' >> "$GITHUB_STEP_SUMMARY"
 

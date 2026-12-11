@@ -6,7 +6,10 @@ import (
 	"log/slog"
 	"net/http"
 	"rauth/internal/core"
+	"strings"
+	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v5"
 	"github.com/pquerna/otp/totp"
 )
@@ -95,10 +98,15 @@ func (h *ProfileHandler) GenerateRecoveryCodes(c *echo.Context) error {
 func (h *ProfileHandler) RenamePasskey(c *echo.Context) error {
 	username := c.Get("username").(string)
 	credID := c.FormValue("id")
-	nickname := c.FormValue("nickname")
+	nickname := strings.TrimSpace(c.FormValue("nickname"))
 
 	if credID == "" || nickname == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "ID and Nickname are required")
+	}
+	// The name is stored and copied into the audit log; the browser prompt
+	// has the same limit.
+	if utf8.RuneCountInString(nickname) > 64 {
+		return echo.NewHTTPError(http.StatusBadRequest, "Nickname must be at most 64 characters")
 	}
 
 	if err := core.UpdateWebAuthnNickname(username, credID, nickname); err != nil {
@@ -121,9 +129,17 @@ func (h *ProfileHandler) RevokePasskey(c *echo.Context) error {
 		return herr
 	}
 
-	if err := core.DeleteWebAuthnCredential(username, credID); err != nil {
+	// A revoked passkey may be in someone else's hands, so the sessions it
+	// opened end with it; only the session making the change is kept.
+	gen, err := core.RevokeWebAuthnCredential(username, credID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return echo.NewHTTPError(http.StatusNotFound, "Passkey not found")
+	}
+	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to revoke passkey")
 	}
+	currentToken, _ := c.Get("token").(string)
+	keepErr := keepOnlySession(username, currentToken, gen)
 
 	// Send notification email
 	if rec, err := core.GetUser(username); err == nil && rec.Email != "" {
@@ -136,6 +152,9 @@ func (h *ProfileHandler) RevokePasskey(c *echo.Context) error {
 	}
 
 	core.LogAudit("PASSKEY_REVOKE", username, c.RealIP(), nil)
+	if keepErr != nil {
+		return retainedSessionError(keepErr)
+	}
 	return c.Redirect(http.StatusFound, "/rauthprofile?success=passkey_revoked")
 }
 

@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"crypto/tls"
 	"encoding/json"
-	"github.com/labstack/echo/v5"
-	"golang.org/x/net/http/httpguts"
 	"io"
 	"net"
 	"net/http"
@@ -19,6 +17,9 @@ import (
 	"rauth/internal/eventstore"
 	"strings"
 	"time"
+
+	"github.com/labstack/echo/v5"
+	"golang.org/x/net/http/httpguts"
 )
 
 const relayBodyLimit = 1 << 20
@@ -90,6 +91,17 @@ func (r *clusterRuntime) AdminRelay(cfg *core.Config) echo.MiddlewareFunc {
 			request := c.Request()
 			if !adminPath(request.URL.Path) {
 				return echo.NewHTTPError(http.StatusBadRequest, "Invalid administration request")
+			}
+			// The controller runs the full session check. This local one only
+			// keeps anonymous clients from filling the few relay connections
+			// with megabyte bodies; it needs no database.
+			cookie, err := c.Cookie(cfg.SessionCookieName())
+			if err != nil {
+				// Same destination hint as middleware.AuthMiddleware.
+				return c.Redirect(http.StatusFound, "/rauthlogin?rd="+url.QueryEscape(request.RequestURI))
+			}
+			if token, err := core.DecryptToken(cookie.Value, cfg.ServerSecret); err != nil || token == "" {
+				return c.Redirect(http.StatusFound, "/rauthlogin")
 			}
 			if request.Body == nil {
 				request.Body = http.NoBody

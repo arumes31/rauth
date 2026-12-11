@@ -32,7 +32,7 @@
                         <label class="form-check-label" for="isAdminCheck">Administrator <span class="text-muted small">(full access to this console)</span></label>
                     </div>
                     {{template "admin_stepup_input" .}}
-                    <div class="form-text">Required to create an administrator.</div>
+                    <div class="form-text">Required to create a user.</div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-ghost" data-bs-dismiss="modal">Cancel</button>
@@ -87,7 +87,7 @@
                                 <button class="btn btn-primary" type="submit">Update</button>
                             </div>
                             {{template "admin_stepup_input" .}}
-                            <div class="form-text">Required when the user is an administrator.</div>
+                            <div class="form-text">Required to change a user's password.</div>
                         </form>
                     </div>
                     <div class="tab-pane fade" id="editTabSecurity" role="tabpanel">
@@ -100,7 +100,7 @@
                                 <input type="hidden" name="csrf" value="{{.csrf}}">
                                 <input type="hidden" name="username" id="reset2faUsernameInput">
                                 {{template "admin_stepup_input" .}}
-                                <div class="form-text mb-2">Required when the user is an administrator.</div>
+                                <div class="form-text mb-2">Required to reset a user's 2FA.</div>
                                 <button type="submit" class="btn btn-outline-danger btn-sm" id="reset2faBtn">Reset 2FA</button>
                             </form>
                         </div>
@@ -112,9 +112,8 @@
 </div>
 {{end}}
 
-{{/* Step-up of the acting admin for actions that hand out administrator
-     credentials. Not marked required: the server only asks for it when the
-     action creates or resets an administrator. */}}
+{{/* Step-up of the acting admin for actions that hand out credentials
+     (create user, invitation, password or 2FA reset). The server checks it. */}}
 {{define "admin_stepup_input"}}
 <label class="form-label small mt-3 mb-0 w-100">
     {{if .admin_has_2fa}}Your 2FA code{{else}}Your password{{end}}

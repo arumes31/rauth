@@ -1,6 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
   <title id="title">RAuth</title>
   <desc id="desc">RAuth is a self-hosted forward-auth gate. Your reverse proxy asks RAuth about every request; RAuth answers 200 to let it through or 401 to send the visitor to its passkey and TOTP login.</desc>
+  <style><![CDATA[
+    /* The diagram is complete without motion; the dots only trace one allowed and one refused request. */
+    .hero-dot{animation:8s linear infinite}
+    .hero-rq{animation-name:hero-rq}.hero-ok{animation-name:hero-ok}.hero-no{animation-name:hero-no}
+    .hero-okbox{animation:hero-okbox 8s linear infinite}.hero-nobox{animation:hero-nobox 8s linear infinite}
+    @keyframes hero-rq{0%{opacity:0;transform:translate(800px,124px)}1%{opacity:1}11%{opacity:1;transform:translate(800px,170px)}12%,49%{opacity:0;transform:translate(800px,170px)}50%{opacity:0;transform:translate(800px,124px)}51%{opacity:1}61%{opacity:1;transform:translate(800px,170px)}62%,100%{opacity:0;transform:translate(800px,170px)}}
+    @keyframes hero-ok{0%,12%{opacity:0;transform:translate(900px,208px)}13%{opacity:1}19%{transform:translate(960px,208px)}29%{transform:translate(960px,92px)}33%{opacity:1;transform:translate(994px,92px)}34%,100%{opacity:0;transform:translate(994px,92px)}}
+    @keyframes hero-no{0%,62%{opacity:0;transform:translate(900px,208px)}63%{opacity:1}69%{transform:translate(960px,208px)}79%{transform:translate(960px,292px)}83%{opacity:1;transform:translate(994px,292px)}84%,100%{opacity:0;transform:translate(994px,292px)}}
+    @keyframes hero-okbox{0%,32%{opacity:0}36%{opacity:1}48%,100%{opacity:0}}
+    @keyframes hero-nobox{0%,82%{opacity:0}86%{opacity:1}98%,100%{opacity:0}}
+    @media (prefers-reduced-motion:reduce){.hero-dot,.hero-okbox,.hero-nobox{animation:none}}
+  ]]></style>
   <rect width="1200" height="360" rx="16" fill="#0d0606"/>
   <rect x="1" y="1" width="1198" height="358" rx="15" fill="none" stroke="#3a1414" stroke-width="2"/>
 
@@ -38,6 +50,11 @@
     <rect x="1000" y="260" width="140" height="64" rx="8" fill="#1a0a0a" stroke="#ef4444" stroke-width="2"/>
     <text x="1070" y="290" fill="#ef4444" text-anchor="middle" font-weight="700">401</text>
     <text x="1070" y="312" font-size="18" fill="#e7b4b4" text-anchor="middle">to login</text>
-
+    <!-- motion layer: hidden unless CSS animation runs -->
+    <rect class="hero-okbox" x="1000" y="60" width="140" height="64" rx="8" fill="#22c55e" fill-opacity=".22" opacity="0"/>
+    <rect class="hero-nobox" x="1000" y="260" width="140" height="64" rx="8" fill="#ef4444" fill-opacity=".22" opacity="0"/>
+    <circle class="hero-dot hero-rq" r="7" fill="#f3e6e6" opacity="0"/>
+    <circle class="hero-dot hero-ok" r="7" fill="#22c55e" opacity="0"/>
+    <circle class="hero-dot hero-no" r="7" fill="#ef4444" opacity="0"/>
   </g>
 </svg>

@@ -54,6 +54,19 @@ func setupHandlersTest(t *testing.T) {
 	pgtest.Reset(t, core.PG)
 }
 
+// withStepUp creates the acting administrator if needed and adds the password
+// proof that credential-granting admin actions require. The handler's Config
+// needs a non-zero RateLimitLoginFailUserMax.
+func withStepUp(t *testing.T, f url.Values, admin string) {
+	t.Helper()
+	if exists, _ := core.UserExists(admin); !exists {
+		if err := core.CreateUser(admin, "StepUpPass1!", "", true, ""); err != nil {
+			t.Fatalf("create acting admin: %v", err)
+		}
+	}
+	f.Set("current_password", "StepUpPass1!")
+}
+
 func createTestContext(e *echo.Echo, method, path string, f url.Values) (*echo.Context, *httptest.ResponseRecorder) {
 	var body io.Reader
 	if f != nil {
