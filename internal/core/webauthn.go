@@ -133,6 +133,9 @@ func InitWebAuthn(cfg *Config) error {
 		if own != "" {
 			originMap[own] = true
 		}
+		if u, err := url.Parse(own); cfg.CookieDomains[0] != "localhost" && (err != nil || (u.Hostname() != cfg.CookieDomains[0] && !strings.HasSuffix(u.Hostname(), "."+cfg.CookieDomains[0]))) {
+			slog.Error("Passkeys will be refused: PUBLIC_URL is not an origin under the cookie domain. Set PUBLIC_URL to the login URL or list the origins in WEBAUTHN_ORIGINS.", "public_url", cfg.PublicURL, "rp_id", cfg.CookieDomains[0])
+		}
 		// Always include standard local dev
 		originMap["http://localhost:5980"] = true
 		originMap["http://127.0.0.1:5980"] = true
@@ -301,7 +304,11 @@ func DeleteWebAuthnCredential(username string, credID string) error {
 // generation (see RevokeAuth).
 func RevokeWebAuthnCredential(username string, credID string) (string, error) {
 	return RevokeAuth(username, func(tx pgx.Tx) error {
-		_, err := tx.Exec(Ctx, "DELETE FROM webauthn_credentials WHERE username = $1 AND cred_id = $2", username, credID)
+		tag, err := tx.Exec(Ctx, "DELETE FROM webauthn_credentials WHERE username = $1 AND cred_id = $2", username, credID)
+		if err == nil && tag.RowsAffected() == 0 {
+			// Nothing was removed: roll back so no session is ended for it.
+			return pgx.ErrNoRows
+		}
 		return err
 	})
 }

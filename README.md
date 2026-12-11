@@ -458,7 +458,7 @@ RAuth is configured with environment variables. [`example.env`](example.env) lis
 | **WebAuthn**| `WEBAUTHN_ORIGINS`| Allowed origins for Passkeys (Comma-separated). A bare host means `https://host`; plain `http://` must be spelled out. List only RAuth's own login origin: a script on any listed origin can ask a user's passkey for a RAuth login | Origin of `PUBLIC_URL` |
 | **WebAuthn**| `WEBAUTHN_USER_VERIFICATION` | `preferred` accepts any registered passkey (works with Bitwarden and PIN-less keys). `required` makes passkey logins prove a PIN/biometric, since a passkey replaces both password and TOTP | `preferred` |
 | **Security**| `CSRF_TRUSTED_ORIGINS` | Extra origins (`https://host[:port]`) allowed to send state-changing requests to RAuth. Requests from any other origin — including sibling subdomains — are rejected | (Empty) |
-| **URL**    | `PUBLIC_URL` | Base URL for email links (e.g., `https://auth.example.com`) | `http://localhost:5980` |
+| **URL**    | `PUBLIC_URL` | URL users reach RAuth on (e.g., `https://auth.example.com`): base of email links and the default passkey origin | `http://localhost:5980` |
 | **Session**| `TOKEN_ROTATION_MINUTES` | Frequency of automatic session token rotation (0 = disabled) | `0` |
 | **Network**| `AUTH_PORT` | Port to expose the auth service | `5980` |
 | **Network**| `AUTH_BIND` | Host address the compose files publish `AUTH_PORT` on. The loopback default only lets a proxy on the same host reach RAuth. For a proxy on another host, set the private address it connects to; a proxy container joins RAuth's Docker network instead. Keep it IPv4: Docker's IPv6 userland proxy would show every IPv6 client as the bridge gateway | `127.0.0.1` |

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v5"
 	"github.com/pquerna/otp/totp"
 )
@@ -131,6 +132,9 @@ func (h *ProfileHandler) RevokePasskey(c *echo.Context) error {
 	// A revoked passkey may be in someone else's hands, so the sessions it
 	// opened end with it; only the session making the change is kept.
 	gen, err := core.RevokeWebAuthnCredential(username, credID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return echo.NewHTTPError(http.StatusNotFound, "Passkey not found")
+	}
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to revoke passkey")
 	}
