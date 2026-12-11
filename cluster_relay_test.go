@@ -29,7 +29,19 @@ type testRPCClient func(*http.Request) (*http.Response, error)
 
 func (f testRPCClient) Do(r *http.Request) (*http.Response, error) { return f(r) }
 func relayConfig() *core.Config {
-	return &core.Config{CookieDomains: []string{"example.com"}, SSOCanonicalOrigin: "https://auth.example.com", TrustedProxies: []string{"10.253.42.2"}, TrustXRealIP: true}
+	return &core.Config{CookieDomains: []string{"example.com"}, SSOCanonicalOrigin: "https://auth.example.com", TrustedProxies: []string{"10.253.42.2"}, TrustXRealIP: true, ServerSecret: "relay-test-secret-0123456789abcdef"}
+}
+
+// withRelaySession adds a session cookie that decrypts locally; the worker
+// relays only such requests and leaves the real session check to the controller.
+func withRelaySession(request *http.Request) *http.Request {
+	cfg := relayConfig()
+	value, err := core.EncryptToken("relay-test-token", cfg.ServerSecret)
+	if err != nil {
+		panic(err)
+	}
+	request.AddCookie(&http.Cookie{Name: cfg.SessionCookieName(), Value: value})
+	return request
 }
 func relayWorker(client privateRPCClient) *clusterRuntime {
 	return &clusterRuntime{spec: clusterconfig.Config{Role: clusterconfig.Worker, Controller: clusterconfig.Controller{Endpoint: "https://100.72.1.1:9443"}}, relayClient: client, adminRelayClient: client}
@@ -49,7 +61,7 @@ func TestClusterAdminRelayPreservesBrowserContextAndResponse(t *testing.T) {
 		assert.Equal(t, "/rauthmgmt/user/create", e.Path)
 		assert.Equal(t, "view=users", e.Query)
 		assert.Equal(t, "csrf=one&username=example", string(e.Body))
-		assert.Equal(t, "__Host-csrf=one", e.Headers.Get("Cookie"))
+		assert.Contains(t, e.Headers.Get("Cookie"), "__Host-csrf=one")
 		assert.Equal(t, "https://auth.example.com", e.Headers.Get("Origin"))
 		assert.Equal(t, "one", e.Headers.Get("X-CSRF-Token"))
 		assert.Empty(t, e.Headers.Get("X-RAuth-User"))
@@ -60,12 +72,13 @@ func TestClusterAdminRelayPreservesBrowserContextAndResponse(t *testing.T) {
 	e.IPExtractor = CreateIPExtractor(cfg)
 	e.Use(runtime.AdminRelay(cfg))
 	e.POST("/rauthmgmt/user/create", func(*echo.Context) error { t.Fatal("worker must not run local mutation"); return nil })
-	req := httptest.NewRequest(http.MethodPost, "https://auth.example.com/rauthmgmt/user/create?view=users", strings.NewReader("csrf=one&username=example"))
+	req := withRelaySession(httptest.NewRequest(http.MethodPost, "https://auth.example.com/rauthmgmt/user/create?view=users", strings.NewReader("csrf=one&username=example")))
 	req.RemoteAddr = "10.253.42.2:45000"
 	req.Header.Set("X-Real-IP", "203.0.113.7")
 	req.Header.Set("X-Forwarded-For", "spoofed")
 	req.Header.Set("X-RAuth-User", "spoofed-admin")
 	req.Header.Set("Cookie", "__Host-csrf=one")
+	withRelaySession(req)
 	req.Header.Set("Origin", "https://auth.example.com")
 	req.Header.Set("X-CSRF-Token", "one")
 	out := httptest.NewRecorder()
@@ -105,18 +118,23 @@ func TestClusterAdminRelayRejectsInvalidTargetsBoundsAndUnavailableControl(t *te
 	e.Any("/rauthmgmt/*", func(*echo.Context) error { t.Fatal("local administration must never run"); return nil })
 	for _, target := range []string{"https://evil.example/rauthmgmt/user/create", "https://auth.example.com/rauthmgmt/user/../create", "https://auth.example.com/rauthmgmt//user/create"} {
 		out := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPost, target, nil)
+		req := withRelaySession(httptest.NewRequest(http.MethodPost, target, nil))
 		e.ServeHTTP(out, req)
 		assert.Equal(t, http.StatusBadRequest, out.Code)
 		assert.NotContains(t, out.Body.String(), "private-database-secret")
 	}
 	assert.Zero(t, called)
 	out := httptest.NewRecorder()
-	e.ServeHTTP(out, httptest.NewRequest(http.MethodPost, "https://auth.example.com/rauthmgmt/user/create", strings.NewReader(strings.Repeat("x", relayBodyLimit+1))))
+	e.ServeHTTP(out, withRelaySession(httptest.NewRequest(http.MethodPost, "https://auth.example.com/rauthmgmt/user/create", strings.NewReader(strings.Repeat("x", relayBodyLimit+1)))))
 	assert.Equal(t, http.StatusRequestEntityTooLarge, out.Code)
 	assert.Zero(t, called)
+	// Without a session cookie nothing is read or relayed.
 	out = httptest.NewRecorder()
-	e.ServeHTTP(out, httptest.NewRequest(http.MethodGet, "https://auth.example.com/rauthmgmt/live-feed", nil))
+	e.ServeHTTP(out, httptest.NewRequest(http.MethodPost, "https://auth.example.com/rauthmgmt/user/create", strings.NewReader("x")))
+	assert.Equal(t, http.StatusFound, out.Code)
+	assert.Zero(t, called)
+	out = httptest.NewRecorder()
+	e.ServeHTTP(out, withRelaySession(httptest.NewRequest(http.MethodGet, "https://auth.example.com/rauthmgmt/live-feed", nil)))
 	assert.Equal(t, http.StatusServiceUnavailable, out.Code)
 	assert.Equal(t, 1, called)
 	assert.NotContains(t, out.Body.String(), "private-database-secret")
@@ -226,6 +244,7 @@ func TestClusterAdminRelayFlushesAnEventBeforeStreamCloses(t *testing.T) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/rauthmgmt/live-feed", nil)
 	require.NoError(t, err)
 	request.Host = "auth.example.com"
+	withRelaySession(request)
 	response, err := http.DefaultClient.Do(request)
 	require.NoError(t, err)
 	defer func() { _ = response.Body.Close() }()
@@ -306,7 +325,7 @@ func TestClusterAdminRelayUsesDedicatedClient(t *testing.T) {
 	e := echo.New()
 	e.Use(runtime.AdminRelay(relayConfig()))
 	out := httptest.NewRecorder()
-	e.ServeHTTP(out, httptest.NewRequest(http.MethodGet, "https://auth.example.com/rauthmgmt/live-feed", nil))
+	e.ServeHTTP(out, withRelaySession(httptest.NewRequest(http.MethodGet, "https://auth.example.com/rauthmgmt/live-feed", nil)))
 	require.Equal(t, http.StatusOK, out.Code)
 	require.Equal(t, "dedicated-admin", out.Body.String())
 }

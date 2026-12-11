@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -119,14 +120,18 @@ func InitWebAuthn(cfg *Config) error {
 			}
 		}
 	} else {
-		// Generate defaults from CookieDomains and AllowedHosts
-		for _, domain := range cfg.CookieDomains {
-			originMap[fmt.Sprintf("https://%s", domain)] = true
-			originMap[fmt.Sprintf("https://%s:5980", domain)] = true
+		// Default to RAuth's own origin only. The RP ID is the cookie domain,
+		// so any accepted origin under it can ask a user's passkey for an
+		// assertion; the hosts in ALLOWED_HOSTS are the protected apps, and a
+		// script on one of them must not be able to produce a RAuth login.
+		own := cfg.SSOCanonicalOrigin
+		if own == "" {
+			if u, err := url.Parse(cfg.PublicURL); err == nil && u.Host != "" {
+				own = u.Scheme + "://" + u.Host
+			}
 		}
-		for _, host := range cfg.AllowedHosts {
-			originMap[fmt.Sprintf("https://%s", host)] = true
-			originMap[fmt.Sprintf("https://%s:5980", host)] = true
+		if own != "" {
+			originMap[own] = true
 		}
 		// Always include standard local dev
 		originMap["http://localhost:5980"] = true
@@ -289,6 +294,16 @@ func DeleteAllWebAuthnCredentials(username string) error {
 func DeleteWebAuthnCredential(username string, credID string) error {
 	_, err := PG.Exec(Ctx, "DELETE FROM webauthn_credentials WHERE username = $1 AND cred_id = $2", username, credID)
 	return err
+}
+
+// RevokeWebAuthnCredential deletes a passkey and revokes every session and
+// pending login of the user in the same transaction, returning the new
+// generation (see RevokeAuth).
+func RevokeWebAuthnCredential(username string, credID string) (string, error) {
+	return RevokeAuth(username, func(tx pgx.Tx) error {
+		_, err := tx.Exec(Ctx, "DELETE FROM webauthn_credentials WHERE username = $1 AND cred_id = $2", username, credID)
+		return err
+	})
 }
 
 func UpdateWebAuthnNickname(username string, credID string, nickname string) error {

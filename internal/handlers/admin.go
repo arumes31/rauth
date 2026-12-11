@@ -111,15 +111,13 @@ func (h *AdminHandler) CreateUser(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
 
-	if isAdmin {
-		if herr := h.requireAdminStepUp(c); herr != nil {
-			return herr
-		}
+	if herr := h.requireAdminStepUp(c); herr != nil {
+		return herr
 	}
 
 	if err := core.CreateUser(user, pass, email, isAdmin, ""); err != nil {
 		slog.Warn("Failed to create user", "user", user, "error", err)
-		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+		return adminFormError(err)
 	}
 
 	// Send Welcome Email (Asynchronous)
@@ -177,8 +175,7 @@ func (h *AdminHandler) ResetUser2FA(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
 
-	targetRecord, err := core.GetUser(target)
-	if err != nil {
+	if _, err := core.GetUser(target); err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "User not found")
 	}
 
@@ -190,10 +187,8 @@ func (h *AdminHandler) ResetUser2FA(c *echo.Context) error {
 	if herr := h.guardRootAdmin(target, admin); herr != nil {
 		return herr
 	}
-	if targetRecord.IsAdmin == "1" {
-		if herr := h.requireAdminStepUp(c); herr != nil {
-			return herr
-		}
+	if herr := h.requireAdminStepUp(c); herr != nil {
+		return herr
 	}
 
 	// Reset every second factor (TOTP, recovery codes, passkeys) and revoke
@@ -219,8 +214,7 @@ func (h *AdminHandler) ChangeUserPassword(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
 
-	targetRecord, err := core.GetUser(target)
-	if err != nil {
+	if _, err := core.GetUser(target); err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "User not found")
 	}
 	newPass := c.FormValue("new_password")
@@ -239,10 +233,8 @@ func (h *AdminHandler) ChangeUserPassword(c *echo.Context) error {
 	if err := core.ValidatePassword(newPass, h.Cfg); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
-	if targetRecord.IsAdmin == "1" {
-		if herr := h.requireAdminStepUp(c); herr != nil {
-			return herr
-		}
+	if herr := h.requireAdminStepUp(c); herr != nil {
+		return herr
 	}
 
 	hash, err := core.HashPassword(newPass)
@@ -318,11 +310,11 @@ func (h *AdminHandler) InvalidateSession(c *echo.Context) error {
 }
 
 // requireAdminStepUp re-authenticates the acting administrator (TOTP code, or
-// password without TOTP) before an action that hands out administrator
-// credentials: creating an administrator, or resetting another
-// administrator's password or 2FA. Otherwise a hijacked admin session could
-// mint an administrator whose credentials it controls and use them for
-// actions that demand fresh proof, such as unlocking Public Access.
+// password without TOTP) before an action that hands out credentials:
+// creating a user or an invitation, or resetting a user's password or 2FA.
+// Otherwise a hijacked admin session could mint an account it controls, which
+// passes forward-auth for every protected app and outlives the stolen
+// session, or an administrator to unlock Public Access with.
 func (h *AdminHandler) requireAdminStepUp(c *echo.Context) *echo.HTTPError {
 	admin := c.Get("username").(string)
 	return verifyStepUp(h.Cfg, admin, c.FormValue("otp_code"), c.FormValue("current_password"))

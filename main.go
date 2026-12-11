@@ -300,9 +300,9 @@ func setupMiddlewareEventSink(e *echo.Echo, cfg *core.Config, pinner middleware.
 
 func setupSecurityMiddleware(e *echo.Echo, cfg *core.Config) {
 	// Security headers and hardening. Secure()'s defaults leave HSTS disabled
-	// and set no CSP, so configure both explicitly. The CSP allows inline
-	// scripts/styles because the templates rely on inline <script> blocks and
-	// style="" attributes (matrix/glassmorphism UI).
+	// and set no CSP, so configure both explicitly. Scripts load only from
+	// /static (no inline scripts, so injected markup cannot run code); inline
+	// styles stay allowed because the templates use style="" attributes.
 	formActionSources := strings.Join(cfg.CSPFormActionSources(), " ")
 	e.Use(echoMiddleware.SecureWithConfig(echoMiddleware.SecureConfig{
 		XSSProtection:      "1; mode=block",
@@ -315,8 +315,18 @@ func setupSecurityMiddleware(e *echo.Echo, cfg *core.Config) {
 		// needs plain HTTP, set HSTSPreloadEnabled:false and/or lower HSTSMaxAge.
 		HSTSMaxAge:            31536000,
 		HSTSPreloadEnabled:    true,
-		ContentSecurityPolicy: "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'self'; form-action " + formActionSources + "; frame-ancestors 'self'",
+		ContentSecurityPolicy: "default-src 'self'; script-src 'self'; object-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'self'; form-action " + formActionSources + "; frame-ancestors 'self'",
 	}))
+	// Pages carry TOTP seeds, invite links, user lists and audit entries; none
+	// of it may stay in a browser or proxy cache after sign-out.
+	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c *echo.Context) error {
+			if !strings.HasPrefix(c.Request().URL.Path, "/static/") {
+				c.Response().Header().Set("Cache-Control", "no-store")
+			}
+			return next(c)
+		}
+	})
 	e.Use(echoMiddleware.BodyLimit(1 << 20)) // 1 MiB
 }
 
@@ -851,16 +861,28 @@ func CreateIPExtractor(cfg *core.Config) echo.IPExtractor {
 			return remoteHost
 		}
 
+		// Proxies such as HAProxy add their hop as a separate header line after
+		// any line the client sent, so all lines are read as one chain.
+		xff := strings.Join(req.Header.Values("X-Forwarded-For"), ",")
+
 		// 1. Check Cloudflare (if explicitly trusted). CF-Connecting-IP is only
 		// meaningful when the request really came through Cloudflare: the edge
 		// must be either the direct peer or, behind a local proxy, the address
-		// that proxy reports in X-Real-IP. Anyone reaching the origin directly
-		// could otherwise forge the header.
+		// that proxy reports. Anyone reaching the origin directly could
+		// otherwise forge the header. With TRUSTED_PROXIES set, X-Real-IP names
+		// the edge only under TRUST_X_REAL_IP (not every proxy overwrites it);
+		// otherwise the edge is the hop the proxy appended to X-Forwarded-For.
+		// Cluster nodes sit behind the ingress relay, which always overwrites
+		// X-Real-IP, and their profiles are built on that.
 		if cfg.TrustCloudflareIP {
 			edge := remoteHost
 			if peerTrusted {
-				if ip := net.ParseIP(strings.TrimSpace(req.Header.Get("X-Real-IP"))); ip != nil {
-					edge = ip.String()
+				if cfg.TrustXRealIP || !explicit || cfg.ClusterConfigFile != "" {
+					if ip := net.ParseIP(strings.TrimSpace(req.Header.Get("X-Real-IP"))); ip != nil {
+						edge = ip.String()
+					}
+				} else if hop := clientIPFromXFF(strings.Split(xff, ","), cfg.IsTrustedProxyPeer); hop != "" {
+					edge = hop
 				}
 			}
 			cloudflareEdge := core.IsCloudflareIP(edge)
@@ -894,7 +916,7 @@ func CreateIPExtractor(cfg *core.Config) echo.IPExtractor {
 		}
 
 		// 3. Check X-Forwarded-For
-		if xff := req.Header.Get("X-Forwarded-For"); xff != "" && (cfg.TrustXForwardedFor || peerTrusted) {
+		if xff != "" && (cfg.TrustXForwardedFor || peerTrusted) {
 			// In smart mode only the immediate peer is known to be a proxy, so
 			// only the hop it appended (the rightmost) is trustworthy. Walking
 			// further left past "private" hops would skip the real client's own

@@ -75,7 +75,7 @@ func TestRegression_PendingSetupRevokedByAdminPasswordChange(t *testing.T) {
 	require.NotNil(t, setupCookie)
 
 	// Admin rotates the password to evict the attacker.
-	af := url.Values{"username": {"victim"}, "new_password": {"NewPassword1"}}
+	af := url.Values{"username": {"victim"}, "new_password": {"NewPassword1"}, "current_password": {"BossPassword1"}}
 	ac, _ := createTestContext(e, http.MethodPost, "/rauthmgmt/user/change-password", af)
 	ac.Set("username", "boss")
 	require.NoError(t, admin.ChangeUserPassword(ac))
@@ -229,7 +229,7 @@ func TestRegression_ResetUser2FAClearsPasskeys(t *testing.T) {
 	require.NoError(t, core.SaveWebAuthnCredential("dave", &webauthn.Credential{ID: []byte("planted")}, mustGen(t, "dave")))
 	require.NotEmpty(t, core.GetWebAuthnCredentials("dave"))
 
-	c, _ := createTestContext(e, http.MethodPost, "/rauthmgmt/user/reset-2fa", url.Values{"username": {"dave"}})
+	c, _ := createTestContext(e, http.MethodPost, "/rauthmgmt/user/reset-2fa", url.Values{"username": {"dave"}, "current_password": {"BossPassword1"}})
 	c.Set("username", "boss")
 	require.NoError(t, admin.ResetUser2FA(c))
 	assert.Empty(t, core.GetWebAuthnCredentials("dave"))
@@ -253,9 +253,9 @@ func TestRegression_RootAdminGuard(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, he.Code)
 }
 
-// Handing out administrator credentials needs the acting admin's step-up, so
-// a hijacked admin session cannot mint an admin it controls and then pass the
-// Public Access unlock with that admin's credentials.
+// Handing out credentials needs the acting admin's step-up, so a hijacked
+// admin session cannot mint an account it controls: an admin to pass the
+// Public Access unlock with, or a user that outlives the stolen session.
 func TestRegression_AdminCredentialsNeedStepUp(t *testing.T) {
 	setupHandlersTest(t)
 	cfg := regressionConfig()
@@ -285,9 +285,17 @@ func TestRegression_AdminCredentialsNeedStepUp(t *testing.T) {
 		url.Values{"username": {"peer"}, "new_password": {"Hijacked123"}}))
 	assert.Equal(t, http.StatusBadRequest, run(admin.ResetUser2FA, "/rauthmgmt/user/reset-2fa", url.Values{"username": {"peer"}}))
 
-	// Non-admin targets need no step-up; admin targets pass with it.
-	assert.Equal(t, http.StatusFound, run(admin.ChangeUserPassword, "/rauthmgmt/user/change-password",
+	// Non-admin accounts are credentials too.
+	assert.Equal(t, http.StatusBadRequest, run(admin.ChangeUserPassword, "/rauthmgmt/user/change-password",
 		url.Values{"username": {"member"}, "new_password": {"NewMember123"}}))
+	assert.Equal(t, http.StatusBadRequest, run(admin.CreateUser, "/rauthmgmt/user/create",
+		url.Values{"new_username": {"sleeper"}, "new_password": {"SleeperPass1"}}))
+	assert.Equal(t, http.StatusBadRequest, run((&InviteHandler{Cfg: cfg}).Create, "/rauthmgmt/invite/create",
+		url.Values{"email": {"sleeper@example.com"}}))
+
+	// With the step-up they pass.
+	assert.Equal(t, http.StatusFound, run(admin.ChangeUserPassword, "/rauthmgmt/user/change-password",
+		url.Values{"username": {"member"}, "new_password": {"NewMember123"}, "current_password": {"BossPassword1"}}))
 	newAdmin.Set("current_password", "BossPassword1")
 	assert.Equal(t, http.StatusFound, run(admin.CreateUser, "/rauthmgmt/user/create", newAdmin))
 	assert.Equal(t, http.StatusFound, run(admin.ResetUser2FA, "/rauthmgmt/user/reset-2fa",

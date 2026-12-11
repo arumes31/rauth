@@ -23,6 +23,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # A release moves :latest, which deployments pull, so the tag must point
+      # at reviewed history; build.yml applies the same rule to branch pushes.
+      - name: Require the tag to be on main
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD || {
+            echo "::error::$GITHUB_REF_NAME is not on main; refusing to release."
+            exit 1
+          }
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:

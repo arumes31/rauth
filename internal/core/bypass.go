@@ -209,10 +209,16 @@ func requestPath(uri string, allowOpaqueFilenames bool) (string, bool) {
 	if uri == "" {
 		return "", false
 	}
-	// Strip query and fragment first so a URL inside the query string can
-	// never be mistaken for the request target.
-	if k := strings.IndexAny(uri, "?#"); k >= 0 {
+	// Strip the query first so a URL inside it can never be mistaken for the
+	// request target.
+	if k := strings.IndexByte(uri, '?'); k >= 0 {
 		uri = uri[:k]
+	}
+	// A raw '#' never reaches a server from a browser. Proxies forward it as
+	// sent, and some backends keep it in the path and then resolve dot
+	// segments behind it (/webhook#/../admin), so it is never bypassed.
+	if strings.Contains(uri, "#") {
+		return "", false
 	}
 	// Absolute-form request targets (http://host/path) carry the path after
 	// the authority. Only a target that starts with the scheme counts.

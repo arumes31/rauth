@@ -89,6 +89,7 @@ func TestAdminHandler_CreateUser(t *testing.T) {
 		f.Set("new_username", "brandnew")
 		f.Set("new_password", "SecurePass123!")
 		f.Set("new_email", "new@example.com")
+		withStepUp(t, f, "admin")
 
 		c, rec := createTestContext(e, http.MethodPost, "/rauthmgmt/user/create", f)
 		c.Set("username", "admin")
@@ -129,6 +130,7 @@ func TestAdminHandler_CreateUser(t *testing.T) {
 		f := make(url.Values)
 		f.Set("new_username", "duplicate")
 		f.Set("new_password", "SecurePass123!")
+		withStepUp(t, f, "admin")
 
 		c, rec := createTestContext(e, http.MethodPost, "/rauthmgmt/user/create", f)
 		c.Set("username", "admin")
@@ -292,11 +294,13 @@ func TestAdminHandler_CreateUser_InvalidUsername(t *testing.T) {
 func TestAdminHandler_ChangeUserPassword_Full(t *testing.T) {
 	setupHandlersTest(t)
 	cfg := &core.Config{
-		MinPasswordLength:      8,
-		RequirePasswordUpper:   true,
-		RequirePasswordLower:   true,
-		RequirePasswordNumber:  true,
-		RequirePasswordSpecial: true,
+		MinPasswordLength:           8,
+		RequirePasswordUpper:        true,
+		RequirePasswordLower:        true,
+		RequirePasswordNumber:       true,
+		RequirePasswordSpecial:      true,
+		RateLimitLoginFailUserMax:   1000,
+		RateLimitLoginFailUserDecay: 60,
 	}
 	h := &AdminHandler{Cfg: cfg}
 	e := echo.New()
@@ -313,6 +317,7 @@ func TestAdminHandler_ChangeUserPassword_Full(t *testing.T) {
 		f := make(url.Values)
 		f.Set("username", "targetuser")
 		f.Set("new_password", "NewStrongPass1!")
+		withStepUp(t, f, "adminuser")
 
 		c, rec := createTestContext(e, http.MethodPost, "/rauthmgmt/user/op", f)
 		c.Set("username", "adminuser")

@@ -412,7 +412,12 @@ func loginFailUserKey(username, clientIP string) string {
 
 func (h *AuthHandler) checkUserThrottling(c *echo.Context, username string) (bool, error) {
 	clientIP := c.RealIP()
-	if username != "" && core.IsRateLimitExceeded(loginFailUserKey(username, clientIP), h.Cfg.RateLimitLoginFailUserMax) {
+	if username == "" {
+		return false, nil
+	}
+	// Reserve the attempt before bcrypt so parallel guesses cannot all pass a
+	// read-only check; a correct password resets the counter.
+	if exceeded, _, _ := core.ReserveRateLimitAttempt(loginFailUserKey(username, clientIP), h.Cfg.RateLimitLoginFailUserMax, h.Cfg.RateLimitLoginFailUserDecay); exceeded {
 		slog.Warn("Login user rate limit exceeded", "username", username, "ip", clientIP)
 		// We still do the password check work to prevent timing attacks, but we will return 429
 		core.CheckPasswordHash("dummy", dummyBcryptHash())
@@ -461,9 +466,7 @@ func (h *AuthHandler) handleAuthFailure(c *echo.Context, username string) error 
 	h.logLoginFailed(username, clientIP)
 	core.LoginFailedTotal.Inc()
 
-	if username != "" {
-		core.CheckRateLimit(loginFailUserKey(username, clientIP), h.Cfg.RateLimitLoginFailUserMax, h.Cfg.RateLimitLoginFailUserDecay)
-	}
+	// The per-account failure was already counted by checkUserThrottling.
 
 	// 4. Track FAILED attempts from IP across different users
 	if !h.checkIPFailureLimit(clientIP) {
@@ -477,14 +480,15 @@ func (h *AuthHandler) handleAuthFailure(c *echo.Context, username string) error 
 // logLoginFailed audits a failed password login. The submitted username is
 // attacker-controlled, so it is only used as the audit owner (which creates a
 // per-user audit list) when it names an existing account; otherwise the entry
-// goes to the global log only, with the name included solely if well-formed.
+// goes to the global log only, without the typed value: people type passwords
+// into the username field, and the audit log is kept for a long time.
 func (h *AuthHandler) logLoginFailed(username, clientIP string) {
 	if core.ValidateUsername(username) != nil {
 		core.LogAudit("LOGIN_FAILED", "", clientIP, map[string]interface{}{"attempted_username": "(invalid)"})
 		return
 	}
 	if exists, err := core.UserExists(username); err != nil || !exists {
-		core.LogAudit("LOGIN_FAILED", "", clientIP, map[string]interface{}{"attempted_username": username})
+		core.LogAudit("LOGIN_FAILED", "", clientIP, map[string]interface{}{"attempted_username": "(unknown)"})
 		return
 	}
 	core.LogAudit("LOGIN_FAILED", username, clientIP, nil)

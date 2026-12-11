@@ -129,7 +129,7 @@ func (h *AdminHandler) AddBypassRule(c *echo.Context) error {
 	}
 	rule, err := core.AddBypassRule(c.FormValue("rule"), c.FormValue("action"), c.FormValue("note"), admin, policies...)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+		return adminFormError(err)
 	}
 
 	slog.Warn("Auth bypass rule added", "admin", admin, "rule", rule.Rule, "action", rule.Action)
@@ -153,7 +153,7 @@ func (h *AdminHandler) UpdateBypassRule(c *echo.Context) error {
 	if errors.Is(err, core.ErrBypassNotFound) {
 		return echo.NewHTTPError(http.StatusNotFound, err.Error())
 	} else if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+		return adminFormError(err)
 	}
 
 	slog.Warn("Auth bypass rule updated", "admin", admin, "old_rule", old.Rule, "old_action", old.Action, "rule", rule.Rule, "action", rule.Action)
@@ -175,7 +175,7 @@ func (h *AdminHandler) DeleteBypassRule(c *echo.Context) error {
 	raw := strings.TrimSpace(c.FormValue("rule"))
 	existed, err := core.DeleteBypassRule(raw)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+		return adminFormError(err)
 	}
 	if !existed {
 		return echo.NewHTTPError(http.StatusNotFound, core.ErrBypassNotFound.Error())

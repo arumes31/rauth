@@ -13,15 +13,17 @@ import (
 
 func TestInviteHandler_Create(t *testing.T) {
 	setupHandlersTest(t)
-	cfg := &core.Config{PublicURL: "http://localhost:8080"}
+	cfg := &core.Config{PublicURL: "http://localhost:8080", RateLimitLoginFailUserMax: 1000, RateLimitLoginFailUserDecay: 60}
 	h := &InviteHandler{Cfg: cfg}
 	e := echo.New()
 
 	t.Run("Successful invite creation", func(t *testing.T) {
 		f := make(url.Values)
 		f.Set("email", "test@example.com")
+		withStepUp(t, f, "inviteadmin")
 
 		c, rec := createTestContext(e, http.MethodPost, "/rauthmgmt/invite", f)
+		c.Set("username", "inviteadmin")
 		err := h.Create(c)
 
 		assert.NoError(t, err)
