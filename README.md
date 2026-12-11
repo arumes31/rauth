@@ -458,7 +458,7 @@ RAuth is configured with environment variables. [`example.env`](example.env) lis
 | **WebAuthn**| `WEBAUTHN_ORIGINS`| Allowed origins for Passkeys (Comma-separated). A bare host means `https://host`; plain `http://` must be spelled out. List only RAuth's own login origin: a script on any listed origin can ask a user's passkey for a RAuth login | Origin of `PUBLIC_URL` |
 | **WebAuthn**| `WEBAUTHN_USER_VERIFICATION` | `preferred` accepts any registered passkey (works with Bitwarden and PIN-less keys). `required` makes passkey logins prove a PIN/biometric, since a passkey replaces both password and TOTP | `preferred` |
 | **Security**| `CSRF_TRUSTED_ORIGINS` | Extra origins (`https://host[:port]`) allowed to send state-changing requests to RAuth. Requests from any other origin — including sibling subdomains — are rejected | (Empty) |
-| **URL**    | `PUBLIC_URL` | URL users reach RAuth on (e.g., `https://auth.example.com`): base of email links and the default passkey origin | `http://localhost:5980` |
+| **URL**    | `PUBLIC_URL` | URL users reach RAuth on (e.g., `https://auth.example.com`): base of email links and, unless `SSO_CANONICAL_ORIGIN` is set, the default passkey origin | `http://localhost:5980` |
 | **Session**| `TOKEN_ROTATION_MINUTES` | Frequency of automatic session token rotation (0 = disabled) | `0` |
 | **Network**| `AUTH_PORT` | Port to expose the auth service | `5980` |
 | **Network**| `AUTH_BIND` | Host address the compose files publish `AUTH_PORT` on. The loopback default only lets a proxy on the same host reach RAuth. For a proxy on another host, set the private address it connects to; a proxy container joins RAuth's Docker network instead. Keep it IPv4: Docker's IPv6 userland proxy would show every IPv6 client as the bridge gateway | `127.0.0.1` |
@@ -590,10 +590,10 @@ docker compose up -d --build
 
 Either way, on first start RAuth downloads the Geo-IP database, connects to Redis and PostgreSQL, and seeds your initial admin user.
 
-> **Upgrading from a Redis-only release:** add the `rauth-auth-postgres` service and `POSTGRES_PASSWORD`, keep Redis and its volume, run `rauth-feed-bootstrap` against the new PostgreSQL configuration (see [Country policies and IP feeds](#country-policies-and-ip-feeds)), then start the new image. On its first start RAuth copies accounts, passkeys, recovery codes, auth generations, bypass rules and the audit log from Redis DB 0/3 into PostgreSQL, once, in one transaction. Redis is left untouched, so rolling back to the previous image keeps working (changes made after the upgrade are not copied back). Once you no longer need the rollback, delete the old copy: Redis DB 0 and DB 3 still hold password hashes, TOTP secrets (in plain text if they predate at-rest encryption), emails and the old audit log, and neither `AUDIT_RETENTION_DAYS` nor deleting a user reaches them.
+> **Upgrading from a Redis-only release:** add the `rauth-auth-postgres` service and `POSTGRES_PASSWORD`, keep Redis and its volume, run `rauth-feed-bootstrap` against the new PostgreSQL configuration (see [Country policies and IP feeds](#country-policies-and-ip-feeds)), then start the new image. On its first start RAuth copies accounts, passkeys, recovery codes, auth generations, bypass rules and the audit log from Redis DB 0/3 into PostgreSQL, once, in one transaction. Redis is left untouched, so rolling back to the previous image keeps working (changes made after the upgrade are not copied back). The import is skipped when PostgreSQL already holds a user, so first check in the admin console that your accounts and audit log are there. Once they are and you no longer need the rollback, delete the old copy: Redis DB 0 and DB 3 still hold password hashes, TOTP secrets (in plain text if they predate at-rest encryption), emails and the old audit log, and neither `AUDIT_RETENTION_DAYS` nor deleting a user reaches them.
 >
 > ```bash
-> pw="$(grep '^REDIS_PASSWORD=' .env | cut -d= -f2-)"
+> pw="$(docker exec rauth-auth-service printenv REDIS_PASSWORD)"
 > docker exec -e REDISCLI_AUTH="$pw" rauth-auth-redis redis-cli -n 0 FLUSHDB
 > docker exec -e REDISCLI_AUTH="$pw" rauth-auth-redis redis-cli -n 3 FLUSHDB
 > ```
