@@ -11,6 +11,7 @@ const messages = {
  'feed_deleted':'IP feed deleted.',
  'feed_refreshed':'IP feed refreshed.',
     '2fa_reset': 'Two-factor authentication was reset for the user.',
+    '2fa_reminder_sent': 'Reminder email sent.',
     'password_changed': 'The user\'s password was updated.',
     'email_updated': 'The user\'s email address was updated.',
     'user_created': 'User created.',
@@ -25,7 +26,7 @@ const messages = {
 
 const successSection = {
  'feed_added':'ip-feeds','feed_updated':'ip-feeds','feed_deleted':'ip-feeds','feed_refreshed':'ip-feeds',
-    '2fa_reset': 'users', 'password_changed': 'users', 'email_updated': 'users',
+    '2fa_reset': 'users', '2fa_reminder_sent': 'overview', 'password_changed': 'users', 'email_updated': 'users',
     'user_created': 'users', 'user_deleted': 'users', 'session_terminated': 'sessions',
     'bypass_added': 'bypass', 'bypass_deleted': 'bypass', 'bypass_updated': 'bypass',
     'bypass_unlocked': 'bypass', 'bypass_locked': 'bypass'
@@ -55,6 +56,24 @@ const commands = [
     { name: 'My profile', cmd: 'profile', icon: 'bi-person-circle', run: () => { location.href = '/rauthprofile'; } },
     { name: 'Sign out', cmd: 'logout', icon: 'bi-box-arrow-right', run: () => $('form[action="/logout"]').submit() }
 ];
+
+// Palette entries for the users, public access rules and sessions on this page.
+function rowCommands() {
+    const out = [];
+    $('[data-panel="users"] [data-edit-user]').forEach(btn => out.push({
+        name: `User: ${btn.dataset.username}`, cmd: btn.dataset.username.toLowerCase(), icon: 'bi-person', run: () => btn.click()
+    }));
+    $('[data-panel="bypass"] tr[data-row]').forEach(row => {
+        const rule = row.querySelector('code')?.textContent.trim();
+        if (rule) out.push({ name: `Rule: ${rule}`, cmd: rule.toLowerCase(), icon: 'bi-globe2', run: () => { showSection('bypass'); row.scrollIntoView({ block: 'center' }); } });
+    });
+    const seen = new Set();
+    $('[data-panel="sessions"] tr[data-row] .name').forEach(el => {
+        const u = el.textContent.trim();
+        if (u && !seen.has(u)) { seen.add(u); out.push({ name: `Sessions of ${u}`, cmd: u.toLowerCase(), icon: 'bi-broadcast', run: () => showSessionsFor(u) }); }
+    });
+    return out;
+}
 
 // Hide the "all clear" row when something needs attention.
 function initAttentionList() {
@@ -144,7 +163,7 @@ if (document.querySelector('[data-policy-sync]')) {
  for (const key of ['feed_added','feed_updated','feed_deleted','feed_refreshed','bypass_added','bypass_updated','bypass_deleted']) messages[key] += ' Check Policy Sync for node confirmations.';
  commands.push({ name: 'Go to Policy Sync', cmd: 'sync', icon: 'bi-hdd-network', run: () => showSection('policy-sync') });
 }
-initConsole({ messages, successSection, commands });
+initConsole({ messages, successSection, commands: [...commands, ...rowCommands()] });
 initAttentionList();
 initUserEditor();
 initPolicyForms();
