@@ -1,5 +1,8 @@
 // Login page behaviour. Kept out of the template so the CSP can forbid inline scripts.
+// Set once the button ceremony starts, so a late autofill ceremony stands down.
+let passkeyButtonStarted = false;
 document.getElementById('webauthn-login')?.addEventListener('click', async () => {
+    passkeyButtonStarted = true;
     const { startAuthentication } = SimpleWebAuthnBrowser;
     const username = document.querySelector('input[name="username"]').value;
     const msg = document.getElementById('webauthn-msg');
@@ -165,7 +168,9 @@ document.querySelectorAll('[data-lang]').forEach((btn) => {
         const response = await fetch('/webauthn/login/begin');
         if (!response.ok) return;
         const optionsJSON = await response.json();
+        if (passkeyButtonStarted) return;
         const assertion = await lib.startAuthentication({ optionsJSON, useBrowserAutofill: true });
+        if (passkeyButtonStarted) return;
         const rd = document.querySelector('input[name="rd"]')?.value || '';
         const finishUrl = '/webauthn/login/finish' + (rd ? '?' + new URLSearchParams({ rd }).toString() : '');
         const finish = await fetch(finishUrl, {
@@ -188,5 +193,11 @@ document.querySelectorAll('[data-lang]').forEach((btn) => {
         }
     } catch (e) {
         // Aborted by the button flow or dismissed by the user: nothing to show.
+        if (passkeyButtonStarted || e?.name === 'AbortError' || e?.name === 'NotAllowedError') return;
+        const msg = document.getElementById('webauthn-msg');
+        if (msg) {
+            msg.className = 'text-center extra-small mt-2 text-danger';
+            msg.textContent = 'Passkey sign-in did not complete. Try again.';
+        }
     }
 })();

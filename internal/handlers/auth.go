@@ -559,21 +559,21 @@ func (h *AuthHandler) checkLoginIPRateLimits(c *echo.Context, clientIP, template
 	}
 	ipBucket := core.RateLimitIP(clientIP)
 	if core.IsRateLimitExceeded("login_access:"+ipBucket, h.Cfg.RateLimitLoginAccessMax) {
-		ctx := map[string]interface{}{"error": "Too many requests. Please wait a minute.", "csrf": c.Get("csrf"), "rd": getRD(c)}
+		ctx := map[string]interface{}{"error": "Too many requests. Please wait a minute.", "retryAfter": h.Cfg.RateLimitLoginAccessDecay, "csrf": c.Get("csrf"), "rd": getRD(c)}
 		for k, v := range extraContext {
 			ctx[k] = v
 		}
 		return render(ctx)
 	}
 	if !core.CheckRateLimit("login_access:"+ipBucket, h.Cfg.RateLimitLoginAccessMax, h.Cfg.RateLimitLoginAccessDecay) {
-		ctx := map[string]interface{}{"error": "Too many requests. Please wait a minute.", "csrf": c.Get("csrf"), "rd": getRD(c)}
+		ctx := map[string]interface{}{"error": "Too many requests. Please wait a minute.", "retryAfter": h.Cfg.RateLimitLoginAccessDecay, "csrf": c.Get("csrf"), "rd": getRD(c)}
 		for k, v := range extraContext {
 			ctx[k] = v
 		}
 		return render(ctx)
 	}
 	if !core.CheckRateLimit("login_post_ip:"+ipBucket, h.Cfg.RateLimitLoginMax, h.Cfg.RateLimitLoginDecay) {
-		ctx := map[string]interface{}{"error": fmt.Sprintf("Too many attempts from this IP (%s). Please try again later.", clientIP), "csrf": c.Get("csrf"), "rd": getRD(c)}
+		ctx := map[string]interface{}{"error": fmt.Sprintf("Too many attempts from this IP (%s). Please try again later.", clientIP), "retryAfter": h.Cfg.RateLimitLoginDecay, "csrf": c.Get("csrf"), "rd": getRD(c)}
 		for k, v := range extraContext {
 			ctx[k] = v
 		}
@@ -659,7 +659,7 @@ func (h *AuthHandler) handle2FAFailure(c *echo.Context, username, clientIP strin
 	core.LogAudit("2FA_FAILED", username, clientIP, nil)
 
 	if !h.checkIPFailureLimit(clientIP) {
-		return h.loginPage(c, http.StatusTooManyRequests, map[string]interface{}{"error": "Too many failed attempts. Please try again later.", "csrf": c.Get("csrf"), "display2fa": true, "rd": getRD(c)})
+		return h.loginPage(c, http.StatusTooManyRequests, map[string]interface{}{"error": "Too many failed attempts. Please try again later.", "retryAfter": h.Cfg.RateLimitLoginFailIPDecay, "csrf": c.Get("csrf"), "display2fa": true, "rd": getRD(c)})
 	}
 
 	return h.loginPage(c, http.StatusOK, map[string]interface{}{
@@ -689,7 +689,7 @@ func (h *AuthHandler) Verify2FA(c *echo.Context) error {
 	}
 
 	if !h.reserve2FAAttempt(username) {
-		return h.loginPage(c, http.StatusTooManyRequests, map[string]interface{}{"error": "Too many failed attempts. Please try again later.", "csrf": c.Get("csrf"), "display2fa": true, "rd": getRD(c)})
+		return h.loginPage(c, http.StatusTooManyRequests, map[string]interface{}{"error": "Too many failed attempts. Please try again later.", "retryAfter": h.Cfg.RateLimitLoginFailUserDecay, "csrf": c.Get("csrf"), "display2fa": true, "rd": getRD(c)})
 	}
 
 	// An unreadable stored secret disables TOTP validation (fail closed) but
