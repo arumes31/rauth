@@ -10,6 +10,9 @@ import {
   metricValues,
   nodeLabel,
   chartPosition,
+  stackBuckets,
+  unusualBuckets,
+  headline,
 } from "./management/stats-core.js";
 const $ = (id) => document.getElementById(id),
   ns = "http://www.w3.org/2000/svg";
@@ -59,12 +62,35 @@ function option(select, value, label) {
     select.append(opt);
   } else opt.textContent = label;
 }
+// The page URL mirrors the query so a view can be reloaded or shared.
+const urlKeys = ["range", "node", "action", "country", "domain", "source", "url", "reason"];
+function saveURL() {
+  if (globalThis.history?.replaceState && globalThis.location)
+    history.replaceState(null, "", location.pathname + "?" + query() + location.hash);
+}
+function loadURL() {
+  if (!globalThis.location) return;
+  const params = new URLSearchParams(location.search);
+  for (const key of urlKeys) {
+    const value = params.get(key);
+    if (!value) continue;
+    const field = form.elements[key];
+    if (!field) extra[key] = value;
+    else if (key === "node" || key === "country") {
+      option(field, value, value);
+      field.value = value;
+    } else if ([...field.options].some((o) => o.value === value)) field.value = value;
+  }
+}
 function filter(key, value) {
   if (form.elements[key]) form.elements[key].value = value;
   else extra[key] = value;
   connect();
 }
-function ranking(id, rows, key) {
+// ranking lists rows as filter buttons. bars draws each row's share of the
+// largest row; denyRate shows the blocked share; liveFeed links each row to the
+// management live feed searched for it.
+function ranking(id, rows, key, { bars = false, denyRate = false, liveFeed = false } = {}) {
   const box = $(id);
   box.replaceChildren();
   if (!rows?.length) {
@@ -72,17 +98,35 @@ function ranking(id, rows, key) {
     return;
   }
   const list = element("div", undefined, "stats-ranking");
+  const max = Math.max(1, ...rows.map((r) => finite(r.count) || 0));
   for (const row of rows.slice(0, 250)) {
     const button = element("button", undefined, "stats-rank");
     button.type = "button";
-    button.append(
-      element("span", row.key || "Not recorded"),
-      element("strong", formatNumber(row.count)),
-    );
+    const count = finite(row.count) || 0;
+    const value = element("strong", formatNumber(row.count));
+    if (denyRate && count) {
+      const rate = Math.round(((finite(row.denied) || 0) / count) * 100);
+      value.append(element("small", ` · ${rate}% denied`, rate ? "stats-deny" : "text-muted"));
+    }
+    button.append(element("span", row.key || "Not recorded"), value);
+    if (bars) {
+      const bar = element("i", undefined, "stats-rank-bar");
+      bar.style.width = `${(count / max) * 100}%`;
+      button.append(bar);
+    }
     if (key && row.key)
       button.addEventListener("click", () => filter(key, row.key));
     else button.disabled = true;
-    list.append(button);
+    if (liveFeed && row.key) {
+      const item = element("div", undefined, "stats-rank-row");
+      const link = element("a", undefined, "btn btn-sm btn-outline-secondary");
+      link.href = "/rauthmgmt?" + new URLSearchParams({ feed_q: row.key }) + "#live-feed";
+      link.title = "Show in the live feed";
+      link.setAttribute("aria-label", `Show ${row.key} in the live feed`);
+      link.append(element("i", undefined, "bi bi-activity"));
+      item.append(button, link);
+      list.append(item);
+    } else list.append(button);
   }
   box.append(list);
 }
@@ -117,31 +161,58 @@ function axes(chart, width, height, start, end) {
 function traffic(data) {
   const chart = $("statsTraffic");
   axes(chart, 960, 230, data.start, data.end);
-  const points = (data.timeline || []).slice(0, 3606),
-    max = Math.max(1, ...points.map((p) => finite(p.count) || 0));
+  const points = (data.timeline || []).slice(0, 3606);
+  // One stacked bar per bucket: allowed actions at the bottom, denials on top.
+  const buckets = stackBuckets(points),
+    max = Math.max(1, ...buckets.map((b) => b.total)),
+    unusual = unusualBuckets(buckets);
   const duration = (Date.parse(data.end) - Date.parse(data.start)) / 1000;
   const barWidth = Math.max(
     0.5,
-    (880 * data.bucket_seconds) / Math.max(1, duration) / 6,
+    ((880 * data.bucket_seconds) / Math.max(1, duration)) * 0.85,
   );
   const actions = Object.keys(actionColors);
-  for (const point of points) {
-    const x = chartPosition(point.time, data.start, data.end, 880);
+  for (const bucket of buckets) {
+    const x = chartPosition(bucket.time, data.start, data.end, 880);
     if (x === null) continue;
-    const height = ((finite(point.count) || 0) / max) * 165;
-    const bar = svg("rect", {
-      x: 40 + x + actions.indexOf(point.action) * barWidth,
-      y: 190 - height,
-      width: barWidth,
-      height,
-      fill: actionColors[point.action] || "#888",
-    });
-    const title = svg("title");
-    title.textContent = `${time(point.time)} · ${actionLabels[point.action] || point.action}: ${formatNumber(point.count)}`;
-    bar.append(title);
-    chart.append(bar);
+    let y = 190;
+    for (const action of [...actions, ...Object.keys(bucket.counts).filter((a) => !actions.includes(a))]) {
+      const count = bucket.counts[action];
+      if (!count) continue;
+      const height = (count / max) * 165;
+      y -= height;
+      const bar = svg("rect", {
+        x: 40 + x,
+        y,
+        width: barWidth,
+        height,
+        fill: actionColors[action] || "#888",
+      });
+      const title = svg("title");
+      title.textContent = `${time(bucket.time)} · ${actionLabels[action] || action}: ${formatNumber(count)}`;
+      bar.append(title);
+      chart.append(bar);
+    }
+    if (unusual.has(bucket.time)) {
+      const mark = svg("rect", {
+        x: 40 + x - 1.5,
+        y: y - 1.5,
+        width: barWidth + 3,
+        height: 190 - y + 1.5,
+        class: "stats-unusual",
+        fill: "none",
+      });
+      const title = svg("title");
+      title.textContent = `${time(bucket.time)} · unusual: ${formatNumber(bucket.total)} decisions, over 3× the median bucket of this window`;
+      mark.append(title);
+      chart.append(mark);
+    }
   }
   legend($("statsLegend"), Object.entries(actionLabels));
+  if (unusual.size) {
+    const note = element("span", "Outlined: over 3× the window's median bucket", "stats-unusual-key");
+    $("statsLegend").append(note);
+  }
   const body = $("statsTrafficRows");
   body.replaceChildren();
   for (const point of points) {
@@ -372,7 +443,7 @@ function render(data) {
   nodes(data);
   for (const row of data.countries || [])
     option($("statsCountry"), row.key, row.key);
-  ranking("statsCountries", data.countries, "country");
+  ranking("statsCountries", data.countries, "country", { bars: true });
   for (const [key, filterKey] of Object.entries({
     urls: "url",
     domains: "domain",
@@ -380,7 +451,10 @@ function render(data) {
     reasons: "reason",
     feeds: null,
   })) {
-    ranking("statsTop" + key, data.top?.[key], filterKey);
+    ranking("statsTop" + key, data.top?.[key], filterKey, {
+      denyRate: key === "domains",
+      liveFeed: key === "reasons",
+    });
     const note = element(
       "p",
       data.top_unavailable
@@ -391,6 +465,7 @@ function render(data) {
     $("statsTop" + key).prepend(note);
   }
   drawMap(data);
+  text("statsHeadline", headline(data));
   text("statsUpdated", `Updated ${time(data.generated_at)}`);
   text("statsConnection", paused ? "Paused" : "Live");
   text(
@@ -609,6 +684,7 @@ async function operations() {
 function connect() {
   // A reconnect after sign-out would only hide the sign-in message.
   if (sessionEnded) return;
+  saveURL();
   generation++;
   source?.close();
   source = null;
@@ -704,6 +780,7 @@ if (form) {
   $("statsOlder").addEventListener("click", () => history(nextBefore));
   $("statsHistoryRefresh").addEventListener("click", () => history());
   $("statsLoadDiagnostics").addEventListener("click", diagnostics);
+  loadURL();
   loadMap();
   connect();
   document.addEventListener("visibilitychange", connect);
