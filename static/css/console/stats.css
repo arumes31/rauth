@@ -236,3 +236,40 @@
     grid-template-columns: 1fr;
   }
 }
+.stats-headline {
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 0.25rem 0;
+}
+.stats-headline:empty {
+  display: none;
+}
+.stats-unusual {
+  stroke: var(--rc-text);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 2;
+}
+.stats-unusual-key {
+  color: var(--rc-muted);
+}
+.stats-rank {
+  position: relative;
+  overflow: hidden;
+}
+.stats-rank-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--rc-info);
+}
+.stats-rank-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.4rem;
+  align-items: stretch;
+}
+.stats-deny {
+  color: #f87171;
+  font-weight: 500;
+}

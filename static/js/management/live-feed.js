@@ -163,6 +163,9 @@ export function initLiveFeed() {
         paused = !paused; pause.textContent = paused ? 'Resume' : 'Pause';
         pause.setAttribute('aria-pressed', String(paused)); syncConnection();
     });
+    // ?feed_q= pre-fills the search (links from the stats denial reasons).
+    const preset = globalThis.location && new URLSearchParams(location.search).get('feed_q');
+    if (preset) search.value = preset.slice(0, 200);
     search.addEventListener('input', applyFilter); filter.addEventListener('change', applyFilter);
     nodeFilter?.addEventListener('change', () => { close(); cursor = ''; pending = []; rows.replaceChildren(); applyFilter(); connect(); });
     new MutationObserver(syncConnection).observe(panel, { attributes: true, attributeFilter: ['hidden'] });

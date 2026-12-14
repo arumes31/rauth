@@ -421,3 +421,45 @@ test("a reachable foreign quorum member is identified as a mismatch", async () =
     /All state members/,
   );
 });
+
+test("Stats headline compares the two halves of the window", () => {
+  const t = (min) => new Date(Date.UTC(2026, 0, 1, 0, min)).toISOString();
+  const data = {
+    start: t(0),
+    end: t(60),
+    timeline: [
+      { time: t(5), action: "blocked", count: 10 },
+      { time: t(40), action: "blocked", count: 40 },
+      { time: t(5), action: "authenticated", count: 100 },
+      { time: t(40), action: "authenticated", count: 110 },
+    ],
+  };
+  assert.match(core.headline(data), /^Blocked rose 300% in the last 30 minutes \(40 vs 10/);
+  assert.match(core.headline({ ...data, timeline: [] }), /No notable change/);
+});
+test("Stats stacks buckets and marks only clear outliers", () => {
+  const b = core.stackBuckets([
+    { time: "a", action: "blocked", count: 2 },
+    { time: "a", action: "bypass", count: 3 },
+    { time: "b", action: "blocked", count: 1 },
+  ]);
+  assert.deepEqual(b.map((x) => x.total), [5, 1]);
+  const buckets = [5, 6, 5, 7, 100, 10].map((total, time) => ({ time, total }));
+  assert.deepEqual([...core.unusualBuckets(buckets)], [4]);
+  assert.equal(core.unusualBuckets(buckets.slice(0, 3)).size, 0, "too few buckets");
+  assert.equal(core.unusualBuckets([1, 1, 1, 1, 15].map((total, time) => ({ time, total }))).size, 0, "below the minimum count");
+});
+test("Stats shows the domain deny rate and links denial reasons to the live feed", async () => {
+  const f = await fixture();
+  f.stream.emit("stats", {
+    ...payload,
+    top: {
+      domains: [{ key: "a.example", count: 4, denied: 1 }],
+      reasons: [{ key: "blocked_country", count: 3 }],
+    },
+  });
+  assert.match(f.elements.get("statsTopdomains").textContent, /25% denied/);
+  const link = f.elements.get("statsTopreasons").children[1].children[0].children[1];
+  assert.equal(link.href, "/rauthmgmt?feed_q=blocked_country#live-feed");
+  assert.ok(link["aria-label"]);
+});
