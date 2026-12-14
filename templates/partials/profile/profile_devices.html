@@ -62,5 +62,38 @@
         </div>
         {{if .session_paged}}<div class="panel-footer">Session counts and user session indicators refer to the current page. <a href="?session_cursor=#sessions">First page</a>{{if .session_next}} · <a href="?session_cursor={{.session_next}}#sessions">Next page</a>{{end}}</div>{{end}}
     </div>
+
+    <div class="panel">
+        <div class="panel-header">
+            <div>
+                <h2>Remembered devices</h2>
+                <div class="sub">These browsers skip the authenticator code for 30 days after a password sign-in. A password or two-factor change forgets all of them.</div>
+            </div>
+        </div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead><tr><th>Device</th><th>Added</th><th>Last used</th><th>Expires</th><th class="text-end">Actions</th></tr></thead>
+                <tbody>
+                    {{range .trustedDevices}}
+                    <tr>
+                        <td>{{if .Label}}{{.Label}}{{else}}Unknown browser{{end}}<div class="mono small text-muted">{{.CreatedIP}}</div></td>
+                        <td class="text-muted small text-nowrap">{{.CreatedAt.Format "2006-01-02"}}</td>
+                        <td class="text-muted small text-nowrap">{{if .LastUsedAt}}{{.LastUsedAt.Format "2006-01-02"}}{{else}}Not yet{{end}}</td>
+                        <td class="text-muted small text-nowrap">{{.ExpiresAt.Format "2006-01-02"}}</td>
+                        <td class="actions-cell">
+                            <form method="POST" action="/rauthprofile/trusted-device/revoke" data-confirm="This browser will ask for the authenticator code again at its next sign-in." data-confirm-title="Forget device" data-confirm-icon="bi-laptop" data-confirm-btn="Forget">
+                                <input type="hidden" name="csrf" value="{{$.csrf}}">
+                                <input type="hidden" name="id" value="{{.ID}}">
+                                <button type="submit" class="btn-icon danger" title="Forget this device" aria-label="Forget this device"><i class="bi bi-x-circle"></i></button>
+                            </form>
+                        </td>
+                    </tr>
+                    {{else}}
+                    <tr><td colspan="5" class="empty"><i class="bi bi-laptop"></i>No remembered devices</td></tr>
+                    {{end}}
+                </tbody>
+            </table>
+        </div>
+    </div>
 </section>
 {{end}}

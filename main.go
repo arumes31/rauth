@@ -682,6 +682,7 @@ func setupRoutesWithStats(e *echo.Echo, cfg *core.Config, worker bool, readStatu
 	protected.POST("/rauthprofile/disable-totp", profileHandler.DisableTOTP)
 	protected.POST("/rauthprofile/login-notify", profileHandler.ToggleLoginNotify)
 	protected.POST("/rauthprofile/recovery/generate", profileHandler.GenerateRecoveryCodes)
+	protected.POST("/rauthprofile/trusted-device/revoke", profileHandler.RevokeTrustedDevice)
 
 	if !worker {
 		// Admin Routes
@@ -815,6 +816,7 @@ func initializeSystemMode(cfg *core.Config, cluster bool) func() {
 			core.ActiveSessionsGauge.Set(float64(count))
 			if time.Since(lastPrune) >= auditPruneInterval {
 				core.PruneAuditLogs(cfg.AuditRetentionDays)
+				core.PruneTrustedDevices()
 				lastPrune = time.Now()
 			}
 			select {

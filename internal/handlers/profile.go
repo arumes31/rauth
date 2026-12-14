@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"rauth/internal/core"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -42,27 +43,32 @@ func (h *ProfileHandler) Show(c *echo.Context) error {
 	}
 
 	passkeys := core.GetStoredCredentials(username)
+	trusted, err := core.ListTrustedDevices(username)
+	if err != nil {
+		slog.Error("Failed to list trusted devices", "user", username, "error", err)
+	}
 	recoveryCount := core.CountRecoveryCodes(username)
 
 	return c.Render(http.StatusOK, "profile.html", map[string]interface{}{
-		"username":      username,
-		"email":         userData.Email,
-		"groups":        userData.Groups,
-		"isAdmin":       userData.IsAdmin == "1",
-		"isRoot":        username == h.Cfg.InitialUser,
-		"createdAt":     userData.CreatedAt,
-		"has2FA":        userData.TwoFactor != "",
-		"recoveryCount": recoveryCount,
-		"recoveryPct":   min(recoveryCount*10, 100),
-		"securityScore": securityScore(userData.TwoFactor != "", len(passkeys), recoveryCount),
-		"loginNotify":   userData.LoginNotify,
-		"sessions":      sessions,
-		"session_next":  sessionPage.Next,
-		"session_paged": sessionPage.Next != "" || c.QueryParam("session_cursor") != "",
-		"logs":          logs,
-		"unusual":       unusualSignIns(logs),
-		"passkeys":      passkeys,
-		"csrf":          c.Get("csrf"),
+		"username":       username,
+		"email":          userData.Email,
+		"groups":         userData.Groups,
+		"isAdmin":        userData.IsAdmin == "1",
+		"isRoot":         username == h.Cfg.InitialUser,
+		"createdAt":      userData.CreatedAt,
+		"has2FA":         userData.TwoFactor != "",
+		"recoveryCount":  recoveryCount,
+		"recoveryPct":    min(recoveryCount*10, 100),
+		"securityScore":  securityScore(userData.TwoFactor != "", len(passkeys), recoveryCount),
+		"loginNotify":    userData.LoginNotify,
+		"sessions":       sessions,
+		"session_next":   sessionPage.Next,
+		"session_paged":  sessionPage.Next != "" || c.QueryParam("session_cursor") != "",
+		"logs":           logs,
+		"unusual":        unusualSignIns(logs),
+		"passkeys":       passkeys,
+		"trustedDevices": trusted,
+		"csrf":           c.Get("csrf"),
 	})
 }
 
@@ -414,4 +420,19 @@ func keepOnlySession(username, currentToken, gen string) error {
 		return err
 	}
 	return core.InvalidateOtherUserSessions(username, currentToken)
+}
+
+// RevokeTrustedDevice stops one remembered browser from skipping the second
+// factor. The browser keeps its current session.
+func (h *ProfileHandler) RevokeTrustedDevice(c *echo.Context) error {
+	username := c.Get("username").(string)
+	ok, err := core.RevokeTrustedDevice(username, c.FormValue("id"))
+	if err != nil {
+		slog.Error("Failed to revoke trusted device", "user", username, "error", err)
+		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to revoke device")
+	}
+	if ok {
+		core.LogAudit("TRUSTED_DEVICE_REVOKED", username, c.RealIP(), nil)
+	}
+	return c.Redirect(http.StatusFound, "/rauthprofile?success=trusted_device_revoked#sessions")
 }

@@ -426,6 +426,12 @@ func (h *AuthHandler) Login(c *echo.Context) error {
 
 	// Check if 2FA is enabled
 	if userRecord.TwoFactor != "" {
+		// A browser the user chose to remember after a full sign-in skips the
+		// second factor until it expires or the user's auth generation moves.
+		if ck, err := c.Cookie(core.TrustedDeviceCookie); err == nil && core.TrustedDeviceValid(ck.Value, username) {
+			core.LogAudit("LOGIN_TRUSTED_DEVICE", username, clientIP, nil)
+			return h.issueToken(c, username, authGen)
+		}
 		return h.initiate2FASession(c, username, authGen)
 	}
 
@@ -660,6 +666,10 @@ func (h *AuthHandler) handle2FASuccess(c *echo.Context, username, clientIP, pend
 	core.ResetRateLimit(loginFailUserKey(username, clientIP))
 	core.ResetRateLimit("2fa_fail_user:" + username)
 	core.SecondFactorTotal.WithLabelValues("success").Inc()
+
+	if c.FormValue("remember_device") == "1" {
+		h.rememberDevice(c, username, authGen, clientIP)
+	}
 
 	if usedRecovery {
 		core.RecoveryCodeUsedTotal.Inc()
