@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-labelledby="t d"><title id="t">RAuth</title><desc id="d">RAuth, a self-hosted forward-auth gate: one login in front of every self-hosted app.</desc><style><![CDATA[.bgs{animation:bg 8s ease-in-out infinite alternate}@keyframes bg{to{transform:translate(120px,40px)}}
+.a1{animation:dr 10s ease-in-out infinite alternate}.a2{animation:dr 12s ease-in-out -4s infinite alternate-reverse}.a3{animation:dr 9s ease-in-out -2s infinite alternate}@keyframes dr{to{transform:translate(90px,30px)}}
+.ls{animation:draw 1.5s ease-out both}@keyframes draw{from{stroke-dashoffset:100}to{stroke-dashoffset:0}}
+.lf{animation:fade .6s ease-out 1.3s both}@keyframes fade{from{opacity:0}to{opacity:1}}
+.tt{animation:up .6s ease-out .8s both}@keyframes up{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+.ty{transform-box:fill-box;transform-origin:left;animation:type 2.2s steps(43) 1.4s both}@keyframes type{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.ca{animation:blink 1s steps(2,jump-none) 1.4s 6}@keyframes blink{50%{opacity:0}}
+.c1,.c2{animation:bob 6s ease-in-out infinite alternate}.c2{animation-delay:-3s}@keyframes bob{from{transform:translateY(-4px)}to{transform:translateY(4px)}}@media (prefers-reduced-motion: reduce){*{animation:none!important}}]]></style><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1a0a0a"/><stop offset=".55" stop-color="#5a1010"/><stop offset="1" stop-color="#991b1b"/></linearGradient>
+<filter id="bl" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="50"/></filter><pattern id="dp" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.6" fill="#f3e6e6"/></pattern>
+<linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ef4444"/><stop offset="1" stop-color="#991b1b"/></linearGradient>
+<clipPath id="tc"><rect class="ty" x="246" y="188" width="640" height="44"/></clipPath></defs>
+<g class="bgs"><rect x="-160" y="-80" width="1600" height="480" fill="url(#g)"/></g>
+<g filter="url(#bl)"><circle class="a1" cx="300" cy="60" r="130" fill="#ef4444" opacity="0.45"/><circle class="a2" cx="900" cy="280" r="150" fill="#f59e0b" opacity="0.22"/><circle class="a3" cx="1150" cy="40" r="120" fill="#991b1b" opacity="0.6"/></g>
+<rect width="1280" height="320" fill="url(#dp)" opacity=".05"/>
+<g transform="translate(150 160) scale(1.5)"><path class="lf" d="M0 -50 L40 -36 V0 C40 26 22 42 0 52 C-22 42 -40 26 -40 0 V-36 Z" fill="url(#sg)"/><path class="lf" d="M0 -17 a10 10 0 1 1 -0.01 0 Z M-5 -2 L5 -2 L8 22 L-8 22 Z" fill="#1a0a0a" fill-rule="evenodd"/><path class="ls" d="M0 -50 L40 -36 V0 C40 26 22 42 0 52 C-22 42 -40 26 -40 0 V-36 Z" fill="none" stroke="#ef4444" stroke-width="3" stroke-linejoin="round" pathLength="100" stroke-dasharray="100"/></g>
+<g font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, Roboto, sans-serif"><text class="tt" x="244" y="160" font-size="88" font-weight="800" fill="#f3e6e6" letter-spacing="-1">RAuth</text>
+<text clip-path="url(#tc)" x="248" y="220" font-size="30" fill="#c9a0a0">One login in front of every self-hosted app</text><rect class="ca" x="884" y="194" width="3" height="34" fill="#ef4444"/>
+<g class="c1"><rect x="1000" y="92" width="150" height="44" rx="22" fill="#1a0a0a" fill-opacity=".85" stroke="#5c2020"/><circle cx="1026" cy="114" r="7" fill="#22c55e"/><text x="1042" y="121" font-size="20" font-weight="700" fill="#f3e6e6">200 OK</text></g>
+<g class="c2"><rect x="1060" y="180" width="150" height="44" rx="22" fill="#1a0a0a" fill-opacity=".85" stroke="#5c2020"/><circle cx="1086" cy="202" r="8" fill="none" stroke="#ef4444" stroke-width="3"/><path d="M1093 202h12" stroke="#ef4444" stroke-width="3"/><text x="1112" y="209" font-size="20" font-weight="700" fill="#f3e6e6">passkey</text></g></g></svg>
