@@ -258,14 +258,16 @@ func (h *AuthHandler) SSOSignOut(c *echo.Context) error {
 		}
 		username = data["username"]
 	}
-	if err = core.RevokeAuthSession(c.Request().Context(), token); err != nil {
-		return ssoFailure(err)
-	}
+	// Other devices first: if that fails, this browser is still signed in and
+	// the user can retry.
 	if username != "" {
 		if err = core.InvalidateUserSessions(username); err != nil {
 			return ssoFailure(err)
 		}
 		core.LogAudit("LOGOUT_EVERYWHERE", username, c.RealIP(), map[string]interface{}{"origin": origin})
+	}
+	if err = core.RevokeAuthSession(c.Request().Context(), token); err != nil && !errors.Is(err, authstate.ErrNotFound) {
+		return ssoFailure(err)
 	}
 	c.SetCookie(&http.Cookie{Name: core.SSOAppCookie, Value: "", Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	return c.Redirect(http.StatusFound, h.Cfg.SSOCanonicalOrigin+"/rauthlogin")
