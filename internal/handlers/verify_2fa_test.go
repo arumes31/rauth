@@ -339,7 +339,7 @@ func TestAuthHandler_Verify2FA(t *testing.T) {
 
 		assert.Equal(t, http.StatusUnauthorized, rec.Code)
 		if renderer.LastData != nil {
-			assert.Equal(t, "Invalid 2FA code", renderer.LastData.(map[string]interface{})["error"])
+			assert.Equal(t, "That code was already used. Wait for the next one.", renderer.LastData.(map[string]interface{})["error"])
 		} else {
 			t.Errorf("renderer.LastData is nil")
 		}
