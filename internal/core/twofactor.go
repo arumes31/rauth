@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -79,9 +80,31 @@ func DisableTOTP(username string) (string, error) {
 		if err := updateExactlyOne(tx, "UPDATE users SET totp_secret = '' WHERE username = $1", username); err != nil {
 			return err
 		}
-		_, err := tx.Exec(Ctx, "DELETE FROM recovery_codes WHERE username = $1", username)
-		return err
+		if _, err := tx.Exec(Ctx, "DELETE FROM recovery_codes WHERE username = $1", username); err != nil {
+			return err
+		}
+		return requireSecondFactorLeft(tx, username)
 	})
+}
+
+// ErrLastSecondFactor reports that a removal would leave the account without
+// any second factor (TOTP or passkey).
+var ErrLastSecondFactor = errors.New("cannot remove your last second factor")
+
+// requireSecondFactorLeft fails with ErrLastSecondFactor when the user has
+// neither TOTP nor a passkey left. RevokeAuth has already locked the user's
+// generation row, so two concurrent removals are serialized and the second
+// one sees the first one's result.
+func requireSecondFactorLeft(tx pgx.Tx, username string) error {
+	var left bool
+	if err := tx.QueryRow(Ctx, `SELECT EXISTS (SELECT 1 FROM webauthn_credentials WHERE username = $1)
+		OR EXISTS (SELECT 1 FROM users WHERE username = $1 AND totp_secret <> '')`, username).Scan(&left); err != nil {
+		return err
+	}
+	if !left {
+		return ErrLastSecondFactor
+	}
+	return nil
 }
 
 // ResetSecondFactors removes every second factor of a user (TOTP, recovery

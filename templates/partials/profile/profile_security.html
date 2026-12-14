@@ -72,13 +72,27 @@
                     </form>
                     {{end}}
                 </div>
+                <div class="setting">
+                    <div class="info">
+                        <div class="title">Sign-in email
+                            {{if .loginNotify}}<span class="chip ok">On</span>{{else}}<span class="chip warn">Off</span>{{end}}
+                        </div>
+                        <div class="desc">{{if .email}}An email to {{.email}} after every sign-in, so you notice one that was not you.{{else}}Needs an email address on your account.{{end}}</div>
+                    </div>
+                    <form method="POST" action="/rauthprofile/login-notify" class="control">
+                        <input type="hidden" name="csrf" value="{{.csrf}}">
+                        <input type="hidden" name="login_notify" value="{{if .loginNotify}}0{{else}}1{{end}}">
+                        <button type="submit" class="btn btn-secondary btn-sm">{{if .loginNotify}}Turn off{{else}}Turn on{{end}}</button>
+                    </form>
+                </div>
                 {{if .has2FA}}
                 <div class="setting">
                     <div class="info">
                         <div class="title">Recovery codes
                             {{if ge .recoveryCount 3}}<span class="chip ok">{{.recoveryCount}} left</span>{{else}}<span class="chip warn">{{.recoveryCount}} left</span>{{end}}
                         </div>
-                        <div class="desc">Single-use codes for when you lose your authenticator. Generating new ones invalidates the old set.</div>
+                        <div class="meter {{if ge .recoveryCount 3}}ok{{else}}warn{{end}} mt-1" style="max-width: 12rem;"><span style="width: {{.recoveryPct}}%"></span></div>
+                        <div class="desc">Single-use codes for when you lose your authenticator. Generating new ones invalidates the old set.{{if le .recoveryCount 2}} <strong class="text-warning">You are running low: generate a new set now.</strong>{{end}}</div>
                     </div>
                     <form method="POST" action="/rauthprofile/recovery/generate" class="control" data-async data-confirm="Any unused recovery codes stop working immediately. Store the new ones somewhere safe." data-confirm-title="Generate new recovery codes?" data-confirm-icon="bi-arrow-repeat" data-confirm-variant="warning" data-confirm-btn="Generate">
                         <input type="hidden" name="csrf" value="{{.csrf}}">
@@ -119,7 +133,9 @@
                                     <div class="cell-user">
                                         <span class="device-icon"><i class="bi bi-key"></i></span>
                                         <div>
-                                            <div class="name">{{.Nickname}}</div>
+                                            <div class="name">{{.Nickname}}
+                                                {{if .Flags.BackupState}}<span class="chip info ms-1" title="Backed up to a cloud account and usable on your other devices"><i class="bi bi-cloud-check"></i>Synced</span>
+                                                {{else}}<span class="chip ms-1" title="Stays on this one authenticator; losing it loses the passkey"><i class="bi bi-cpu"></i>Device-bound</span>{{end}}</div>
                                             <div class="cell-sub">Added <time data-ts="{{.CreatedAt}}">{{.CreatedAt | formatTime}}</time>{{if .LastUsed}} · last used <time data-ts="{{.LastUsed}}">{{.LastUsed | formatTime}}</time>{{end}}</div>
                                         </div>
                                     </div>

@@ -269,9 +269,24 @@ func TestProfileHandler_RevokePasskey(t *testing.T) {
 		c.Set("username", "profileuser")
 
 		seedPasskey(t, "profileuser", "dGVzdGlk", `{"id":"dGVzdGlk","publicKey":"","attestationType":"","authenticator":{"aaguid":"","signCount":0,"cloneWarning":false}}`)
+		seedPasskey(t, "profileuser", "c3BhcmU", `{"id":"c3BhcmU","publicKey":"","attestationType":"","authenticator":{"aaguid":"","signCount":0,"cloneWarning":false}}`)
 
 		err := h.RevokePasskey(c)
 		assert.NoError(t, err)
+	})
+
+	t.Run("Last second factor cannot be removed", func(t *testing.T) {
+		f := make(url.Values)
+		f.Set("id", "c3BhcmU")
+		f.Set("current_password", "password123")
+		c, _ := createTestContext(e, http.MethodPost, "/rauthprofile/passkeys/revoke", f)
+		c.Set("username", "profileuser")
+
+		err := h.RevokePasskey(c)
+		if assert.Error(t, err) {
+			assert.Equal(t, http.StatusConflict, err.(*echo.HTTPError).Code)
+		}
+		assert.True(t, passkeyExists(t, "profileuser", "c3BhcmU"), "the last factor must survive")
 	})
 }
 
@@ -282,6 +297,7 @@ func TestProfileHandler_DisableTOTP(t *testing.T) {
 
 	t.Run("Disable TOTP missing secret", func(t *testing.T) {
 		seedAccount(t, "profileuser")
+		seedPasskey(t, "profileuser", "dGVzdGlk", `{"id":"dGVzdGlk","publicKey":"","attestationType":"","authenticator":{"aaguid":"","signCount":0,"cloneWarning":false}}`)
 
 		f := make(url.Values)
 		f.Set("otp_code", "123456")
@@ -291,6 +307,17 @@ func TestProfileHandler_DisableTOTP(t *testing.T) {
 
 		err := h.DisableTOTP(c)
 		assert.NoError(t, err)
+	})
+
+	t.Run("Disable refused without another factor", func(t *testing.T) {
+		seedAccount(t, "nofactor")
+		c, _ := createTestContext(e, http.MethodPost, "/rauthprofile/2fa/disable", url.Values{})
+		c.Set("username", "nofactor")
+
+		err := h.DisableTOTP(c)
+		if assert.Error(t, err) {
+			assert.Equal(t, http.StatusConflict, err.(*echo.HTTPError).Code)
+		}
 	})
 }
 

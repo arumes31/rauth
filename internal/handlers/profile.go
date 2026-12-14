@@ -41,6 +41,7 @@ func (h *ProfileHandler) Show(c *echo.Context) error {
 	}
 
 	passkeys := core.GetStoredCredentials(username)
+	recoveryCount := core.CountRecoveryCodes(username)
 
 	return c.Render(http.StatusOK, "profile.html", map[string]interface{}{
 		"username":      username,
@@ -50,14 +51,66 @@ func (h *ProfileHandler) Show(c *echo.Context) error {
 		"isRoot":        username == h.Cfg.InitialUser,
 		"createdAt":     userData.CreatedAt,
 		"has2FA":        userData.TwoFactor != "",
-		"recoveryCount": core.CountRecoveryCodes(username),
+		"recoveryCount": recoveryCount,
+		"recoveryPct":   min(recoveryCount*10, 100),
+		"securityScore": securityScore(userData.TwoFactor != "", len(passkeys), recoveryCount),
+		"loginNotify":   userData.LoginNotify,
 		"sessions":      sessions,
 		"session_next":  sessionPage.Next,
 		"session_paged": sessionPage.Next != "" || c.QueryParam("session_cursor") != "",
 		"logs":          logs,
+		"unusual":       unusualSignIns(logs),
 		"passkeys":      passkeys,
 		"csrf":          c.Get("csrf"),
 	})
+}
+
+// securityScore rates the account 0-4: one point each for TOTP, a passkey, a
+// spare passkey, and a healthy supply (3+) of recovery codes when TOTP is on.
+func securityScore(hasTOTP bool, passkeys int, recoveryCodes int64) int {
+	score := 0
+	for _, ok := range []bool{hasTOTP, passkeys > 0, passkeys > 1, hasTOTP && recoveryCodes >= 3} {
+		if ok {
+			score++
+		}
+	}
+	return score
+}
+
+// unusualSignIns marks successful sign-ins (logs newest first) whose country
+// or device does not appear in any older event of the list. Network labels
+// such as Tailscale or Private, and the oldest event, are never flagged.
+func unusualSignIns(logs []core.AuditLog) []bool {
+	flags := make([]bool, len(logs))
+	countries, devices := map[string]bool{}, map[string]bool{}
+	sawDevice := false // older events carry no device; judge devices only once one has
+	for i := len(logs) - 1; i >= 0; i-- {
+		country, _ := logs[i].Details["country"].(string)
+		device, _ := logs[i].Details["device"].(string)
+		if i < len(logs)-1 && strings.HasPrefix(logs[i].Action, "LOGIN_SUCCESS") {
+			// Only two-letter ISO codes are places; labels are known networks.
+			flags[i] = (len(country) == 2 && !countries[country]) || (sawDevice && device != "" && !devices[device])
+		}
+		countries[country], devices[device] = true, true
+		sawDevice = sawDevice || device != ""
+	}
+	return flags
+}
+
+// ToggleLoginNotify turns the sign-in notification email on or off.
+func (h *ProfileHandler) ToggleLoginNotify(c *echo.Context) error {
+	username := c.Get("username").(string)
+	on := c.FormValue("login_notify") == "1"
+	if err := core.SetLoginNotify(username, on); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to save the setting")
+	}
+	core.LogAudit("USER_LOGIN_NOTIFY_CHANGED", username, c.RealIP(), map[string]interface{}{"enabled": on})
+	return c.Redirect(http.StatusFound, "/rauthprofile?success=login_notify_saved")
+}
+
+// errLastFactor tells the user why the last second factor stays.
+func errLastFactor() error {
+	return echo.NewHTTPError(http.StatusConflict, "This is your last second factor. Add another passkey or an authenticator app first, then remove this one.")
 }
 
 // GenerateRecoveryCodes issues a fresh batch of single-use 2FA recovery codes
@@ -135,6 +188,9 @@ func (h *ProfileHandler) RevokePasskey(c *echo.Context) error {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return echo.NewHTTPError(http.StatusNotFound, "Passkey not found")
 	}
+	if errors.Is(err, core.ErrLastSecondFactor) {
+		return errLastFactor()
+	}
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to revoke passkey")
 	}
@@ -178,6 +234,9 @@ func (h *ProfileHandler) DisableTOTP(c *echo.Context) error {
 	// security-relevant change: every other session and pending login ends in
 	// the same transaction, keeping only the one that made the change.
 	gen, err := core.DisableTOTP(username)
+	if errors.Is(err, core.ErrLastSecondFactor) {
+		return errLastFactor()
+	}
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to disable TOTP")
 	}

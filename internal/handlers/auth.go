@@ -929,17 +929,17 @@ func (h *AuthHandler) issueToken(c *echo.Context, username, authGen string) erro
 	}
 
 	// Send Login Notification Email (Asynchronous)
-	if userRecord.Email != "" {
-		device := core.FormatDevice(c.Request().UserAgent(),
-			c.Request().Header.Get("Sec-CH-UA-Platform"),
-			c.Request().Header.Get("Sec-CH-UA-Mobile"),
-			c.Request().Header.Get("Sec-CH-UA-Model"))
+	device := core.FormatDevice(c.Request().UserAgent(),
+		c.Request().Header.Get("Sec-CH-UA-Platform"),
+		c.Request().Header.Get("Sec-CH-UA-Mobile"),
+		c.Request().Header.Get("Sec-CH-UA-Model"))
+	if userRecord.Email != "" && userRecord.LoginNotify {
 		go core.SendLoginNotification(userRecord.Email, username, clientIP, country, device)
 	}
 
 	h.setSessionCookie(c, encrypted, validity)
 
-	core.LogAudit("LOGIN_SUCCESS", username, clientIP, map[string]interface{}{"country": country})
+	core.LogAudit("LOGIN_SUCCESS", username, clientIP, map[string]interface{}{"country": country, "device": device})
 	core.LoginSuccessTotal.Inc()
 
 	// Reset the per-user penalty on success. IP-scoped counters are not reset

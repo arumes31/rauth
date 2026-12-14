@@ -280,9 +280,12 @@ func updateStoredCredential(username, credID string, mutate func(*StoredCredenti
 	})
 }
 
-func UpdateWebAuthnSignCount(username string, credID []byte, newCount uint32) error {
+// UpdateWebAuthnSignCount records a login: the new sign count and the
+// current backup state (a passkey can become synced after registration).
+func UpdateWebAuthnSignCount(username string, credID []byte, newCount uint32, backupState bool) error {
 	return updateStoredCredential(username, fmt.Sprintf("%x", credID), func(c *StoredCredential) {
 		c.Authenticator.SignCount = newCount
+		c.Flags.BackupState = backupState
 		c.LastUsed = time.Now().Unix()
 	})
 }
@@ -309,7 +312,10 @@ func RevokeWebAuthnCredential(username string, credID string) (string, error) {
 			// Nothing was removed: roll back so no session is ended for it.
 			return pgx.ErrNoRows
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		return requireSecondFactorLeft(tx, username)
 	})
 }
 

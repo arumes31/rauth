@@ -55,7 +55,7 @@ func TestRegression_CredentialNotRematerializedAfterDelete(t *testing.T) {
 	require.NoError(t, SaveWebAuthnCredential("erin", &webauthn.Credential{ID: []byte("k1")}, currentGen(t, "erin")))
 	require.NoError(t, DeleteUser("erin"))
 
-	err := UpdateWebAuthnSignCount("erin", []byte("k1"), 7)
+	err := UpdateWebAuthnSignCount("erin", []byte("k1"), 7, false)
 	assert.Error(t, err)
 	var n int
 	require.NoError(t, PG.QueryRow(Ctx, "SELECT count(*) FROM webauthn_credentials WHERE username = 'erin'").Scan(&n))

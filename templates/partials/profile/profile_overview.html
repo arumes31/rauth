@@ -16,16 +16,17 @@
         </div>
         <div class="score">
             <div class="small-caps mb-1">Account security</div>
-            {{if and .has2FA .passkeys}}
+            {{if ge .securityScore 4}}
             <div class="value text-success">Strong</div>
             <div class="meter ok mt-2"><span style="width: 100%"></span></div>
-            {{else if or .has2FA .passkeys}}
+            {{else if ge .securityScore 2}}
             <div class="value text-warning">Good</div>
-            <div class="meter warn mt-2"><span style="width: 66%"></span></div>
+            <div class="meter warn mt-2"><span style="width: {{if eq .securityScore 3}}75{{else}}50{{end}}%"></span></div>
             {{else}}
             <div class="value text-danger">Basic</div>
-            <div class="meter mt-2"><span style="width: 33%"></span></div>
+            <div class="meter mt-2"><span style="width: 25%"></span></div>
             {{end}}
+            <div class="cell-sub mt-1">{{.securityScore}} of 4: authenticator app, passkey, a second passkey, recovery codes</div>
         </div>
     </div>
 
@@ -90,7 +91,7 @@
                         {{range $i, $l := .logs}}{{if lt $i 6}}
                         <tr data-row class="clickable" tabindex="0" data-details="{{$l.Details | marshal}}" data-details-title="{{humanAction $l.Action}}">
                             <td>
-                                <div class="event-name event-{{eventClass $l.Action}}">{{humanAction $l.Action}}</div>
+                                <div class="event-name event-{{eventClass $l.Action}}">{{humanAction $l.Action}}{{if index $.unusual $i}} <span class="chip warn ms-1"><i class="bi bi-exclamation-triangle"></i>New location or device</span>{{end}}</div>
                                 <div class="cell-sub mono">{{$l.IP}}{{if $l.Details.country}} · {{$l.Details.country}}{{end}}</div>
                             </td>
                             <td class="text-end text-muted small text-nowrap"><time data-ts="{{$l.Timestamp}}">{{$l.Timestamp | formatTime}}</time></td>
