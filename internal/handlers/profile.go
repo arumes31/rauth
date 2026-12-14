@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"time"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -143,8 +144,9 @@ func (h *ProfileHandler) GenerateRecoveryCodes(c *echo.Context) error {
 	c.Response().Header().Set("Cache-Control", "no-store")
 	c.Response().Header().Set("Pragma", "no-cache")
 	return c.Render(http.StatusOK, "recovery_codes.html", map[string]interface{}{
-		"codes":    codes,
-		"username": username,
+		"codes":     codes,
+		"username":  username,
+		"generated": time.Now().Format("2006-01-02"),
 	})
 }
 

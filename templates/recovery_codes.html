@@ -15,6 +15,7 @@
         <div class="card-header text-center pt-4 pb-3 border-0">
             <h3 class="fw-bold text-primary mb-0">Your Recovery Codes</h3>
             <p class="text-muted small mt-2">Store these somewhere safe</p>
+            <p class="small mb-0" id="codes-meta">{{.username}} · generated {{.generated}} · each code works once</p>
         </div>
         <div class="card-body px-5 pb-5">
             <div class="alert alert-warning bg-warning bg-opacity-10 text-warning border-0 small mb-4">
@@ -22,15 +23,26 @@
                 These codes are shown <b>only once</b>. Each code can be used a single time to sign in if you lose access to your authenticator.
             </div>
 
-            <div class="alert alert-secondary bg-black bg-opacity-50 text-center text-primary font-monospace py-3 border border-secondary mb-4" style="letter-spacing: 2px;">
+            <div id="recovery-codes" class="alert alert-secondary bg-black bg-opacity-50 text-center text-primary font-monospace py-3 border border-secondary mb-3" style="letter-spacing: 2px;">
                 {{range .codes}}<div>{{.}}</div>{{end}}
             </div>
 
-            <a href="/rauthprofile?success=recovery_generated" class="btn btn-primary w-100 py-2">
+            <div class="d-flex gap-2 mb-3 no-print">
+                <button type="button" id="copy-codes" class="btn btn-outline-danger btn-sm flex-fill"><i class="bi bi-clipboard me-1"></i>Copy all</button>
+                <button type="button" id="print-codes" class="btn btn-outline-danger btn-sm flex-fill"><i class="bi bi-printer me-1"></i>Print</button>
+            </div>
+
+            <div class="form-check small mb-3 no-print">
+                <input class="form-check-input" type="checkbox" id="codes-saved">
+                <label class="form-check-label" for="codes-saved">I have stored these codes somewhere safe</label>
+            </div>
+
+            <a href="/rauthprofile?success=recovery_generated" id="codes-continue" class="btn btn-primary w-100 py-2 no-print disabled" aria-disabled="true" tabindex="-1">
                 <i class="bi bi-check-lg me-2"></i>I have saved my codes
             </a>
         </div>
     </div>
+    <script src="/static/js/recovery_codes.js"></script>
 </body>
 </html>
 {{end}}

@@ -797,3 +797,9 @@ body {
 
 /* Fine print under form controls (used by the sign-in pages). */
 .extra-small { font-size: 0.75rem; }
+/* Recovery codes: print only the codes and the account line, black on white. */
+@media print {
+    .no-print, #matrix-bg { display: none !important; }
+    body, .card, .card-body, .card-header { background: #fff !important; color: #000 !important; box-shadow: none !important; animation: none !important; }
+    #recovery-codes { background: #fff !important; color: #000 !important; border: 1px solid #000 !important; }
+}
