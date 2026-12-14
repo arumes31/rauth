@@ -176,7 +176,7 @@ func LoadConfig() *Config {
 		// MaxMind
 		MaxMindAccountID:  getEnv("MAXMIND_ACCOUNT_ID", ""),
 		MaxMindLicenseKey: getEnv("MAXMIND_LICENSE_KEY", ""),
-		MaxMindEditionIDs: getEnv("MAXMIND_EDITION_IDS", "GeoLite2-Country GeoLite2-City"),
+		MaxMindEditionIDs: getEnv("MAXMIND_EDITION_IDS", getEnv("GEOIP_EDITION_IDS", "GeoLite2-Country GeoLite2-City")), // compose and docs use GEOIP_EDITION_IDS
 		// Password Policy Defaults
 		MinPasswordLength:      getEnvInt("PWD_MIN_LENGTH", 8),
 		RequirePasswordUpper:   getEnvBool("PWD_REQUIRE_UPPER", true),
