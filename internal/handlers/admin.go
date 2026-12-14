@@ -8,6 +8,7 @@ import (
 	"rauth/internal/eventstore"
 	"rauth/internal/hahealth"
 	"strings"
+	"time"
 
 	"github.com/labstack/echo/v5"
 )
@@ -61,6 +62,11 @@ func (h *AdminHandler) Dashboard(c *echo.Context) error {
 	}
 	rules := bypassRuleViews()
 	userViews, stats := buildAdminView(users, sessions, logs, rules)
+	if activity, err := core.ListUserActivity(); err != nil {
+		slog.Error("Failed to read user activity", "error", err)
+	} else {
+		applyUserActivity(userViews, activity, time.Now().Unix())
+	}
 
 	data := map[string]interface{}{
 		"username":         c.Get("username"),
