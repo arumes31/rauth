@@ -1,4 +1,5 @@
 import { initPolicySync } from './management/policy-sync.js';
+import { initCluster } from './management/cluster.js';
 import { initPolicyPreview } from './management/policy-preview.js';
 import { initPolicyForms } from './management/policies.js';
 import { initLiveFeed } from './management/live-feed.js';
@@ -155,3 +156,4 @@ initInvites();
 initLiveFeed();
 
 initPolicySync();
+initCluster();

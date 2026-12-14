@@ -58,6 +58,7 @@ type clusterRuntime struct {
 	events              *clusterEvents
 	haObserver          *hahealth.Observer
 	haMetricsRegistered bool
+	haEvents            *haEventStore
 	eventRegistry       *clusterregistry.Reader
 }
 
@@ -202,6 +203,7 @@ func newClusterRuntime(parent context.Context, cfg *core.Config, material *clust
 			assigned = append(assigned, id)
 		}
 		r.policyState = &clusterPolicyState{store: receipts, assigned: assigned}
+		r.haEvents = &haEventStore{pool: statusPool, cluster: spec.ClusterID}
 		keyID, key := material.Signer()
 		var geo func(context.Context) (io.ReadCloser, error)
 		if spec.GeoIPFile != "" {
@@ -222,6 +224,14 @@ func newClusterRuntime(parent context.Context, cfg *core.Config, material *clust
 	}
 	if spec.Role == clusterconfig.Control && spec.HAObservationFile != "" {
 		r.haObserver = hahealth.New(material.ReadHAObservation, spec.ClusterID)
+		if r.haEvents != nil {
+			if events, e := r.haEvents.recent(ctx); e == nil {
+				r.haObserver.Seed(events)
+			} else {
+				slog.Warn("HA event history unavailable", "error", e)
+			}
+			r.haObserver.OnEvent = r.haEvents.record
+		}
 		if err := prometheus.DefaultRegisterer.Register(r.haObserver); err == nil {
 			r.haMetricsRegistered = true
 		} else {

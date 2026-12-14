@@ -1,0 +1,17 @@
+{{define "admin_cluster"}}
+<section data-panel="cluster" data-title="Cluster" data-cluster hidden>
+ <p class="section-intro">Observed state of the database members and the policy nodes. Reasons for changes are not observed, only what changed.</p>
+ <div class="panel mb-4">
+  <div class="panel-header flex-wrap gap-2"><div><h2>Database members</h2><div class="sub" data-cluster-summary role="status" aria-live="polite">Loading…</div></div><button type="button" class="btn btn-sm btn-outline-secondary" data-cluster-refresh>Refresh</button></div>
+  <div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th scope="col">Member</th><th scope="col">Role</th><th scope="col">Replication lag</th><th scope="col">Certificate expires</th><th scope="col">State</th></tr></thead><tbody data-cluster-members><tr><td colspan="5">Loading…</td></tr></tbody></table></div>
+ </div>
+ <div class="panel mb-4">
+  <div class="panel-header"><div><h2>Policy nodes</h2></div></div>
+  <div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th scope="col">Node</th><th scope="col">Last report</th><th scope="col">State</th></tr></thead><tbody data-cluster-nodes><tr><td colspan="3">Loading…</td></tr></tbody></table></div>
+ </div>
+ <div class="panel mb-4">
+  <div class="panel-header"><div><h2>Failover and quorum history</h2></div></div>
+  <div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th scope="col">Observed</th><th scope="col">Change</th><th scope="col">From</th><th scope="col">To</th></tr></thead><tbody data-cluster-events><tr><td colspan="4">Loading…</td></tr></tbody></table></div>
+ </div>
+</section>
+{{end}}
