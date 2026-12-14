@@ -60,15 +60,15 @@ const commands = [
 // Palette entries for the users, public access rules and sessions on this page.
 function rowCommands() {
     const out = [];
-    $('[data-panel="users"] [data-edit-user]').forEach(btn => out.push({
+    $$('[data-panel="users"] [data-edit-user]').forEach(btn => out.push({
         name: `User: ${btn.dataset.username}`, cmd: btn.dataset.username.toLowerCase(), icon: 'bi-person', run: () => btn.click()
     }));
-    $('[data-panel="bypass"] tr[data-row]').forEach(row => {
+    $$('[data-panel="bypass"] tr[data-row]').forEach(row => {
         const rule = row.querySelector('code')?.textContent.trim();
         if (rule) out.push({ name: `Rule: ${rule}`, cmd: rule.toLowerCase(), icon: 'bi-globe2', run: () => { showSection('bypass'); row.scrollIntoView({ block: 'center' }); } });
     });
     const seen = new Set();
-    $('[data-panel="sessions"] tr[data-row] .name').forEach(el => {
+    $$('[data-panel="sessions"] tr[data-row] .name').forEach(el => {
         const u = el.textContent.trim();
         if (u && !seen.has(u)) { seen.add(u); out.push({ name: `Sessions of ${u}`, cmd: u.toLowerCase(), icon: 'bi-broadcast', run: () => showSessionsFor(u) }); }
     });
