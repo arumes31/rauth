@@ -51,6 +51,10 @@
                         </div>
                         <div id="totp-hint" class="extra-small text-muted mt-1">{{t .lang "totp_hint"}}</div>
                     </div>
+                    <div class="form-check small mb-3">
+                        <input class="form-check-input" type="checkbox" name="remember_device" value="1" id="remember_device">
+                        <label class="form-check-label text-muted" for="remember_device">{{t .lang "remember_device"}}</label>
+                    </div>
                     <button type="submit" class="btn btn-primary w-100 py-2" data-busy-label="{{t .lang "verifying"}}"{{if .retryAfter}} data-retry-after="{{.retryAfter}}" data-retry-label="{{t .lang "retry_in"}}"{{end}}>{{t .lang "verify_identity"}}</button>
                 {{else}}
                     <input type="hidden" name="action" value="login">

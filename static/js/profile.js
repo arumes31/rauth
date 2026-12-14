@@ -11,14 +11,16 @@ const messages = {
     'passkey_renamed': 'Passkey renamed.',
     'passkey_revoked': 'Passkey removed.',
     'recovery_generated': 'New recovery codes generated.',
-    'login_notify_saved': 'Sign-in email setting saved.'
+    'login_notify_saved': 'Sign-in email setting saved.',
+    'trusted_device_revoked': 'The device will ask for the authenticator code again.'
 };
 
 const successSection = {
     'sessions_terminated': 'sessions', 'session_terminated': 'sessions',
     'password_changed': 'security', 'totp_disabled': 'security',
     'passkey_renamed': 'security', 'passkey_revoked': 'security', 'recovery_generated': 'security',
-    'login_notify_saved': 'security'
+    'login_notify_saved': 'security',
+    'trusted_device_revoked': 'sessions'
 };
 
 const commands = [

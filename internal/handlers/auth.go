@@ -426,7 +426,20 @@ func (h *AuthHandler) Login(c *echo.Context) error {
 
 	// Check if 2FA is enabled
 	if userRecord.TwoFactor != "" {
+		// A browser the user chose to remember after a full sign-in skips the
+		// second factor until it expires or the user's auth generation moves.
+		if ck, err := c.Cookie(core.TrustedDeviceCookie); err == nil && core.TrustedDeviceValid(ck.Value, username) {
+			core.LogAudit("LOGIN_TRUSTED_DEVICE", username, clientIP, nil)
+			return h.issueToken(c, username, authGen)
+		}
 		return h.initiate2FASession(c, username, authGen)
+	}
+
+	// A passkey is this account's second factor: the password alone must not
+	// open a setup page that would let its holder enroll a factor of their own.
+	if hasPasskey(username) {
+		core.LogAudit("LOGIN_PASSKEY_REQUIRED", username, clientIP, nil)
+		return h.loginPage(c, http.StatusUnauthorized, map[string]interface{}{"error": "This account signs in with a passkey. Use the security key button.", "csrf": c.Get("csrf"), "rd": getRD(c)})
 	}
 
 	// Force 2FA Setup for new users (or users without 2FA)
@@ -661,6 +674,10 @@ func (h *AuthHandler) handle2FASuccess(c *echo.Context, username, clientIP, pend
 	core.ResetRateLimit("2fa_fail_user:" + username)
 	core.SecondFactorTotal.WithLabelValues("success").Inc()
 
+	if c.FormValue("remember_device") == "1" {
+		h.rememberDevice(c, username, authGen, clientIP)
+	}
+
 	if usedRecovery {
 		core.RecoveryCodeUsedTotal.Inc()
 		remaining := core.CountRecoveryCodes(username)
@@ -803,7 +820,7 @@ func (h *AuthHandler) CompleteSetup2FA(c *echo.Context) error {
 	// stale setup token can never replace a TOTP enrolled in the meantime or
 	// write into a deleted (or recreated) account.
 	userRecord, err := core.GetUser(username)
-	if err != nil || userRecord.TwoFactor != "" {
+	if err != nil || userRecord.TwoFactor != "" || hasPasskey(username) {
 		_ = core.DeleteAuthArtifact(core.PendingEnrollment, setupToken)
 		_ = core.DeleteAuthArtifact(core.EnrollmentSecret, setupToken)
 		return c.Redirect(http.StatusFound, "/rauthlogin")
@@ -903,18 +920,20 @@ func (h *AuthHandler) issueSetupToken(username, authGen string) string {
 // issueToken creates the authenticated session at the end of a login. authGen
 // is the generation the login's first factor was checked under; it is stamped
 // as is, so a revocation during the login leaves the session invalid.
-func (h *AuthHandler) issueToken(c *echo.Context, username, authGen string) error {
+// issueSession creates the session and its cookie and returns the validated
+// post-login redirect target.
+func (h *AuthHandler) issueSession(c *echo.Context, username, authGen string) (string, error) {
 	tokenBytes := make([]byte, sessionTokenBytes)
 	if _, err := rand.Read(tokenBytes); err != nil {
 		slog.Error("Failed to generate random token", "error", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "Internal Server Error")
+		return "", echo.NewHTTPError(http.StatusInternalServerError, "Internal Server Error")
 	}
 	token := hex.EncodeToString(tokenBytes)
 
 	encrypted, err := core.EncryptToken(token, h.Cfg.ServerSecret)
 	if err != nil {
 		slog.Error("Token encryption failed", "error", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "Internal Server Error")
+		return "", echo.NewHTTPError(http.StatusInternalServerError, "Internal Server Error")
 	}
 	clientIP := c.RealIP()
 	country := core.CountryCodeForContext(c.Request().Context(), clientIP)
@@ -922,7 +941,7 @@ func (h *AuthHandler) issueToken(c *echo.Context, username, authGen string) erro
 	if !h.Cfg.IsCountryAllowed(country) {
 		slog.Warn("Login attempt from blocked country", "country", country, "ip", clientIP, "user", username)
 		core.LogAudit("BLOCKED_COUNTRY_LOGIN_ATTEMPT", username, clientIP, map[string]interface{}{"country": country})
-		return echo.NewHTTPError(http.StatusForbidden, "Access from your location is restricted")
+		return "", echo.NewHTTPError(http.StatusForbidden, "Access from your location is restricted")
 	}
 
 	// Fetch the user up-front so groups/admin status are stamped into the
@@ -934,7 +953,7 @@ func (h *AuthHandler) issueToken(c *echo.Context, username, authGen string) erro
 		// failure: that would silently downgrade the user's authorization. The
 		// caller has already authenticated, so fail closed.
 		slog.Error("Failed to load user record at token issue", "user", username, "error", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "Internal Server Error")
+		return "", echo.NewHTTPError(http.StatusInternalServerError, "Internal Server Error")
 	}
 
 	validity := time.Duration(h.Cfg.TokenValidityMinutes) * time.Minute
@@ -955,7 +974,7 @@ func (h *AuthHandler) issueToken(c *echo.Context, username, authGen string) erro
 	}, validity)
 	if err != nil {
 		slog.Error("Failed to store token in Redis", "error", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "Internal Server Error")
+		return "", echo.NewHTTPError(http.StatusInternalServerError, "Internal Server Error")
 	}
 
 	// Send Login Notification Email (Asynchronous)
@@ -977,6 +996,14 @@ func (h *AuthHandler) issueToken(c *echo.Context, username, authGen string) erro
 	core.ResetRateLimit(loginFailUserKey(username, clientIP))
 
 	redirect := core.ValidateRedirectURL(getRD(c), "/rauthprofile", username, h.Cfg)
+	return redirect, nil
+}
+
+func (h *AuthHandler) issueToken(c *echo.Context, username, authGen string) error {
+	redirect, err := h.issueSession(c, username, authGen)
+	if err != nil {
+		return err
+	}
 	return c.Redirect(http.StatusFound, redirect)
 }
 

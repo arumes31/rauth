@@ -615,6 +615,8 @@ func setupRoutesWithStats(e *echo.Echo, cfg *core.Config, worker bool, readStatu
 	e.POST("/verify-2fa", authHandler.Verify2FA)
 	e.GET("/rauthsetup2fa", authHandler.Setup2FA)
 	e.POST("/rauthsetup2fa", authHandler.CompleteSetup2FA)
+	e.POST("/rauthsetup2fa/passkey/begin", authHandler.SetupPasskeyBegin)
+	e.POST("/rauthsetup2fa/passkey/finish", authHandler.SetupPasskeyFinish)
 	e.GET("/rauthredeem", inviteHandler.RedeemPage)
 	e.POST("/rauthredeem", inviteHandler.Redeem)
 
@@ -682,6 +684,7 @@ func setupRoutesWithStats(e *echo.Echo, cfg *core.Config, worker bool, readStatu
 	protected.POST("/rauthprofile/disable-totp", profileHandler.DisableTOTP)
 	protected.POST("/rauthprofile/login-notify", profileHandler.ToggleLoginNotify)
 	protected.POST("/rauthprofile/recovery/generate", profileHandler.GenerateRecoveryCodes)
+	protected.POST("/rauthprofile/trusted-device/revoke", profileHandler.RevokeTrustedDevice)
 
 	if !worker {
 		// Admin Routes
@@ -815,6 +818,7 @@ func initializeSystemMode(cfg *core.Config, cluster bool) func() {
 			core.ActiveSessionsGauge.Set(float64(count))
 			if time.Since(lastPrune) >= auditPruneInterval {
 				core.PruneAuditLogs(cfg.AuditRetentionDays)
+				core.PruneTrustedDevices()
 				lastPrune = time.Now()
 			}
 			select {

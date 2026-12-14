@@ -5,6 +5,8 @@ import (
 	"encoding/base64"
 	"html/template"
 	"image/png"
+	"log/slog"
+	"net/http"
 	"net/url"
 	"rauth/internal/core"
 	"strings"
@@ -130,4 +132,28 @@ func totpQR(issuer, username, secret string) string {
 		return ""
 	}
 	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
+}
+
+// rememberDevice stores a trusted-device token for this browser after a full
+// sign-in. Failure only means the next sign-in asks for the code again.
+func (h *AuthHandler) rememberDevice(c *echo.Context, username, authGen, clientIP string) {
+	label := core.FormatDevice(c.Request().UserAgent(),
+		c.Request().Header.Get("Sec-CH-UA-Platform"),
+		c.Request().Header.Get("Sec-CH-UA-Mobile"),
+		c.Request().Header.Get("Sec-CH-UA-Model"))
+	token, err := core.CreateTrustedDevice(username, authGen, label, clientIP)
+	if err != nil {
+		slog.Error("Failed to remember device", "user", username, "error", err)
+		return
+	}
+	c.SetCookie(&http.Cookie{
+		Name:     core.TrustedDeviceCookie,
+		Value:    token,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   true,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   int(core.TrustedDeviceTTL.Seconds()),
+	})
+	core.LogAudit("TRUSTED_DEVICE_ADDED", username, clientIP, map[string]interface{}{"device": label})
 }

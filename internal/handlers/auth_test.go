@@ -9,9 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/labstack/echo/v5"
 	"github.com/pquerna/otp/totp"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestGetRD(t *testing.T) {
@@ -142,6 +144,21 @@ func TestAuthHandler_Login(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, http.StatusFound, rec.Code)
 		assert.NotEmpty(t, rec.Header().Get("Set-Cookie"))
+	})
+
+	t.Run("Passkey-only account never reaches 2FA setup with a password", func(t *testing.T) {
+		seedUserFields(t, "keyonly", map[string]interface{}{"username": "keyonly", "password": hash})
+		require.NoError(t, core.SaveWebAuthnCredential("keyonly", &webauthn.Credential{ID: []byte("key-only")}, mustGen(t, "keyonly")))
+		f := make(url.Values)
+		f.Set("username", "keyonly")
+		f.Set("password", "testpass")
+		c, rec := createTestContext(e, http.MethodPost, "/rauthlogin", f)
+		assert.NoError(t, h.Login(c))
+		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+		assert.NotContains(t, rec.Header().Get("Location"), "/rauthsetup2fa")
+		for _, ck := range rec.Result().Cookies() {
+			assert.NotEqual(t, "rauth_setup_pending", ck.Name)
+		}
 	})
 
 	t.Run("Failed login - wrong password", func(t *testing.T) {

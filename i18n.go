@@ -24,6 +24,7 @@ var messages = map[string]map[string]string{ // #nosec G101 -- UI labels such as
 		"totp_hint":       "Paste or type the 6-digit code. A recovery code works here too.",
 		"verifying":       "Verifying…",
 		"signing_in":      "Signing in…",
+		"remember_device": "Remember this device for 30 days",
 	},
 	"de": { // #nosec G101 -- UI labels, not credentials
 		"signing_in_to":   "Anmeldung bei",
@@ -46,6 +47,7 @@ var messages = map[string]map[string]string{ // #nosec G101 -- UI labels such as
 		"totp_hint":       "6-stelligen Code einfügen oder eingeben. Ein Wiederherstellungscode funktioniert hier auch.",
 		"verifying":       "Wird geprüft…",
 		"signing_in":      "Anmeldung…",
+		"remember_device": "Dieses Gerät 30 Tage merken",
 	},
 }
 
