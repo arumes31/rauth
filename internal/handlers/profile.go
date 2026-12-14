@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"rauth/internal/core"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
