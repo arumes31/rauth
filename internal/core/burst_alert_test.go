@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -100,4 +101,27 @@ func TestPostBurstWebhook(t *testing.T) {
 	require.Equal(t, "denial_burst", body["event"])
 	assert.Equal(t, "203.0.113.9", body["ip"])
 	assert.EqualValues(t, 42, body["denials"])
+}
+
+func TestBurstDetectorGlobalCap(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	d := NewBurstDetector(1, func() time.Time { return now })
+	alerts := 0
+	for ip := 0; ip < 50; ip++ {
+		for i := 0; i < 3; i++ {
+			if _, ok := d.Observe(RequestEvent{Action: "blocked", Source: fmt.Sprintf("198.51.100.%d", ip)}); ok {
+				alerts++
+			}
+		}
+	}
+	if alerts != burstMaxAlertsPerHour {
+		t.Fatalf("alerts = %d, want %d", alerts, burstMaxAlertsPerHour)
+	}
+	now = now.Add(time.Hour)
+	if _, ok := d.Observe(RequestEvent{Action: "blocked", Source: "203.0.113.9"}); ok {
+		t.Fatal("a single event must not alert at threshold 1")
+	}
+	if _, ok := d.Observe(RequestEvent{Action: "blocked", Source: "203.0.113.9"}); !ok {
+		t.Fatal("the cap must reset after an hour")
+	}
 }

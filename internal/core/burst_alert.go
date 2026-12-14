@@ -34,7 +34,12 @@ type BurstDetector struct {
 	threshold int
 	ips       map[string]*burstEntry
 	now       func() time.Time
+	// Global cap so many attacking IPs cannot flood admins with alerts.
+	alertsStart time.Time
+	alerts      int
 }
+
+const burstMaxAlertsPerHour = 10
 
 func NewBurstDetector(threshold int, now func() time.Time) *BurstDetector {
 	return &BurstDetector{threshold: threshold, ips: map[string]*burstEntry{}, now: now}
@@ -70,6 +75,13 @@ func (d *BurstDetector) Observe(e RequestEvent) (int, bool) {
 	if entry.count <= d.threshold || (!entry.lastAlert.IsZero() && now.Sub(entry.lastAlert) < burstCooldown) {
 		return 0, false
 	}
+	if now.Sub(d.alertsStart) >= time.Hour {
+		d.alertsStart, d.alerts = now, 0
+	}
+	if d.alerts >= burstMaxAlertsPerHour {
+		return 0, false
+	}
+	d.alerts++
 	entry.lastAlert = now
 	return entry.count, true
 }
