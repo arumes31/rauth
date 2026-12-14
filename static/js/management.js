@@ -17,6 +17,8 @@ const messages = {
     'email_updated': 'The user\'s email address was updated.',
     'user_created': 'User created.',
     'user_deleted': 'User deleted.',
+    'bulk_done': 'The action was applied to the selected users.',
+    'bulk_partial': 'The action failed for some of the selected users. Check the audit log.',
     'session_terminated': 'Session ended.',
     'bypass_added': 'Public access rule added.',
     'bypass_deleted': 'Public access rule removed.',
@@ -28,7 +30,7 @@ const messages = {
 const successSection = {
  'feed_added':'ip-feeds','feed_updated':'ip-feeds','feed_deleted':'ip-feeds','feed_refreshed':'ip-feeds',
     '2fa_reset': 'users', '2fa_reminder_sent': 'overview', 'password_changed': 'users', 'email_updated': 'users',
-    'user_created': 'users', 'user_deleted': 'users', 'session_terminated': 'sessions',
+    'user_created': 'users', 'user_deleted': 'users', 'bulk_done': 'users', 'bulk_partial': 'users', 'session_terminated': 'sessions',
     'bypass_added': 'bypass', 'bypass_deleted': 'bypass', 'bypass_updated': 'bypass',
     'bypass_unlocked': 'bypass', 'bypass_locked': 'bypass'
 };
@@ -103,11 +105,37 @@ function initUserEditor() {
         chip.textContent = has2fa ? 'Enabled' : 'Not set up';
         $('#reset2faBtn').disabled = !has2fa;
 
-        bootstrap.Tab.getOrCreateInstance($('[data-bs-target="#editTabEmail"]', modal)).show();
+        const tab = btn.dataset.editTab || '#editTabEmail';
+        bootstrap.Tab.getOrCreateInstance($(`[data-bs-target="${tab}"]`, modal)).show();
         showModal('editUserModal');
     }));
 
     $$('[data-sessions-for]').forEach(btn => btn.addEventListener('click', () => showSessionsFor(btn.dataset.sessionsFor)));
+}
+
+// Bulk bar of the user directory: checkboxes belong to #bulkUsersForm.
+function initBulkUsers() {
+    const form = $('#bulkUsersForm');
+    if (!form) return;
+    const picks = $$('[data-bulk-pick]');
+    const all = $('[data-bulk-all]');
+    const update = () => {
+        const n = picks.filter(p => p.checked).length;
+        $('[data-bulk-count]', form).textContent = n;
+        form.hidden = n === 0;
+        all.checked = n > 0 && n === picks.length;
+    };
+    picks.forEach(p => p.addEventListener('change', update));
+    // Never act on users the current filter hides.
+    form.addEventListener('submit', (e) => {
+        picks.forEach(p => { if (p.closest('[data-row]').hidden) p.checked = false; });
+        update();
+        if (!picks.some(p => p.checked)) { e.preventDefault(); e.stopImmediatePropagation(); }
+    }, true);
+    all.addEventListener('change', () => {
+        picks.forEach(p => { if (!p.closest('[data-row]').hidden) p.checked = all.checked; });
+        update();
+    });
 }
 
 function initBypassEditor() {
@@ -167,6 +195,7 @@ if (document.querySelector('[data-policy-sync]')) {
 initConsole({ messages, successSection, commands: [...commands, ...rowCommands()] });
 initAttentionList();
 initUserEditor();
+initBulkUsers();
 initPolicyForms();
 initPolicyPreview();
 initBypassEditor();

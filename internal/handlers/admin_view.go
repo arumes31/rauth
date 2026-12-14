@@ -13,10 +13,32 @@ type AdminUserView struct {
 	Username  string
 	Email     string
 	Groups    string
+	GroupList []string // Groups split for chips
 	IsAdmin   string
 	Has2FA    bool
 	CreatedAt int64
 	Sessions  int
+	LastSeen  int64 // newest successful sign-in, 0 = never
+	Passkeys  int
+	Stale     bool // last seen over 21 days ago
+	Dormant   bool // no sign-in for 30 days (since creation if never)
+}
+
+const (
+	staleAfter   = 21 * 24 * 3600
+	dormantAfter = 30 * 24 * 3600
+)
+
+// applyUserActivity adds last-seen and passkey data to the user views.
+func applyUserActivity(views []AdminUserView, activity map[string]core.UserActivity, now int64) {
+	for i := range views {
+		a := activity[views[i].Username]
+		views[i].LastSeen, views[i].Passkeys = a.LastSeen, a.Passkeys
+		views[i].Stale = a.LastSeen != 0 && now-a.LastSeen > staleAfter
+		// Accounts created recently are not dormant just because nobody signed in yet.
+		seen := max(a.LastSeen, views[i].CreatedAt)
+		views[i].Dormant = now-seen > dormantAfter
+	}
 }
 
 // AdminStats are the headline numbers on the dashboard overview.
@@ -57,6 +79,11 @@ func buildAdminView(users []core.User, sessions []map[string]string, logs []core
 			Has2FA:    u.TwoFactor != "",
 			CreatedAt: u.CreatedAt,
 			Sessions:  perUser[u.Username],
+		}
+		for _, g := range strings.Split(u.Groups, ",") {
+			if g = strings.TrimSpace(g); g != "" {
+				v.GroupList = append(v.GroupList, g)
+			}
 		}
 		if v.IsAdmin == "1" {
 			stats.Admins++
