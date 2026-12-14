@@ -77,13 +77,13 @@ export function initLiveFeed() {
         }
         cell('URL', url || 'Not provided by a trusted proxy', 'mono small live-feed-url');
         const nodeCell = cell('Processing node', nodeName, 'small'); nodeCell.title = nodeID || nodeName;
-        const sourceCell = cell('Source IP', source, 'mono small');
-        const repeat = document.createElement('span'); repeat.className = 'chip warn ms-1 live-feed-repeat'; repeat.hidden = true;
-        sourceCell.append(repeat);
+        cell('Source IP', source, 'mono small');
         cell('Country', country, 'small');
         const action = cell('Action', '');
         const chip = document.createElement('span'); chip.className = `chip ${kind}`; chip.textContent = label;
         action.append(chip);
+        const repeat = document.createElement('span'); repeat.className = 'chip warn ms-1 live-feed-repeat'; repeat.hidden = true;
+        action.append(repeat); repeatChips.set(row, repeat);
         const why = cell('Why', reason.replaceAll('_', ' '), 'small');
         const by = [rule, feed].filter(Boolean).join(' · ');
         if (by) {
@@ -95,13 +95,14 @@ export function initLiveFeed() {
         return row;
     }
 
+    const repeatChips = new WeakMap();
     // Repeat counter per source IP over the rows still shown (newest 300).
     function updateRepeats() {
         const counts = new Map();
         for (const row of rows.children) counts.set(row.dataset.source, (counts.get(row.dataset.source) || 0) + 1);
         for (const row of rows.children) {
             const n = counts.get(row.dataset.source) || 0;
-            const chip = row.querySelector('.live-feed-repeat');
+            const chip = repeatChips.get(row);
             if (!chip) continue;
             chip.hidden = n < 2;
             chip.textContent = `${n}\u00D7`;
