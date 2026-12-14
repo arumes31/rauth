@@ -305,7 +305,7 @@ func (h *WebAuthnHandler) FinishLogin(c *echo.Context) error {
 	// Update the sign count. A credential that vanished during the login (a
 	// revocation or 2FA reset) fails the login, as does a write error: the
 	// clone check above relies on the stored count.
-	if err := core.UpdateWebAuthnSignCount(username, credential.ID, credential.Authenticator.SignCount); err != nil {
+	if err := core.UpdateWebAuthnSignCount(username, credential.ID, credential.Authenticator.SignCount, credential.Flags.BackupState); err != nil {
 		if errors.Is(err, core.ErrCredentialGone) {
 			slog.Warn("Passkey removed during login, rejecting", "username", username)
 			core.LogAudit("PASSKEY_REVOKED_DURING_LOGIN", username, clientIP, nil)
@@ -451,15 +451,15 @@ func (h *WebAuthnHandler) issuePasskeyToken(c *echo.Context, username string, us
 	writeSessionCookie(c, h.Cfg, encryptedToken, tokenValidity)
 
 	// Send Login Notification Email (Asynchronous)
-	if userRecord.Email != "" {
-		device := core.FormatDevice(c.Request().UserAgent(),
-			c.Request().Header.Get("Sec-CH-UA-Platform"),
-			c.Request().Header.Get("Sec-CH-UA-Mobile"),
-			c.Request().Header.Get("Sec-CH-UA-Model"))
+	device := core.FormatDevice(c.Request().UserAgent(),
+		c.Request().Header.Get("Sec-CH-UA-Platform"),
+		c.Request().Header.Get("Sec-CH-UA-Mobile"),
+		c.Request().Header.Get("Sec-CH-UA-Model"))
+	if userRecord.Email != "" && userRecord.LoginNotify {
 		go core.SendLoginNotification(userRecord.Email, username, clientIP, countryCode, device)
 	}
 
-	core.LogAudit("LOGIN_SUCCESS_PASSKEY", username, clientIP, map[string]interface{}{"country": countryCode})
+	core.LogAudit("LOGIN_SUCCESS_PASSKEY", username, clientIP, map[string]interface{}{"country": countryCode, "device": device})
 
 	// Cleanup session cookie
 	c.SetCookie(&http.Cookie{

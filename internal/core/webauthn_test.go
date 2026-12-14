@@ -227,16 +227,17 @@ func TestUpdateWebAuthnSignCount(t *testing.T) {
 	}
 	require.NoError(t, SaveWebAuthnCredential("testuser", &cred, currentGen(t, "testuser")))
 
-	require.NoError(t, UpdateWebAuthnSignCount("testuser", []byte("cred1"), 20))
+	require.NoError(t, UpdateWebAuthnSignCount("testuser", []byte("cred1"), 20, true))
 
 	var raw []byte
 	require.NoError(t, PG.QueryRow(Ctx, "SELECT data FROM webauthn_credentials WHERE username = 'testuser' AND cred_id = '6372656431'").Scan(&raw))
 	var updated StoredCredential
 	require.NoError(t, json.Unmarshal(raw, &updated))
 	require.Equal(t, uint32(20), updated.Authenticator.SignCount)
+	require.True(t, updated.Flags.BackupState)
 
 	// Unknown credentials and missing keys
-	require.Error(t, UpdateWebAuthnSignCount("testuser", []byte("nope"), 1))
+	require.Error(t, UpdateWebAuthnSignCount("testuser", []byte("nope"), 1, false))
 	require.Nil(t, GetStoredCredentials("nonexistent"))
 }
 
