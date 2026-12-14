@@ -126,7 +126,7 @@ func TestSetupMiddleware(t *testing.T) {
 func TestErrorHandlerJSONForFetchClients(t *testing.T) {
 	e := echo.New()
 	setupRenderer(e)
-	setupErrorHandlers(e)
+	setupErrorHandlers(e, &core.Config{})
 	e.POST("/rauthprofile/password", func(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "Current password incorrect")
 	})

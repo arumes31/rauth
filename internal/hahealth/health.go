@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"regexp"
+	"strconv"
 	"sync"
 	"time"
 
@@ -64,6 +65,61 @@ type View struct {
 	SynchronousReplicas uint64  `json:"synchronous_replicas"`
 	Fencing             string  `json:"fencing"`
 	Report              *Report `json:"report,omitempty"`
+	Events              []Event `json:"events,omitempty"`
+}
+
+// Event is an observed change of primary, timeline or quorum. The cause is not
+// observed, only what changed.
+type Event struct {
+	At   time.Time `json:"at"`
+	Kind string    `json:"kind"`
+	From string    `json:"from"`
+	To   string    `json:"to"`
+}
+
+// MaxEvents bounds the events kept in memory and shown to administrators.
+const MaxEvents = 50
+
+type haState struct {
+	known    bool
+	primary  string
+	timeline uint64
+	quorum   bool
+}
+
+func stateOf(v View) haState {
+	s := haState{known: true, primary: "none", quorum: v.QuorumAvailable}
+	for _, m := range v.Report.Members {
+		if m.LeaderVerified && m.SystemID == v.Report.ExpectedSystemID {
+			s.primary, s.timeline = m.Name, m.Timeline
+		}
+	}
+	return s
+}
+
+func quorumWord(ok bool) string {
+	if ok {
+		return "available"
+	}
+	return "lost"
+}
+
+// changes lists what differs between two fresh observations. The first
+// observation after start only sets the baseline.
+func changes(prev, cur haState, at time.Time) []Event {
+	if !prev.known {
+		return nil
+	}
+	var out []Event
+	if prev.primary != cur.primary {
+		out = append(out, Event{At: at, Kind: "primary", From: prev.primary, To: cur.primary})
+	} else if cur.primary != "none" && prev.timeline != cur.timeline {
+		out = append(out, Event{At: at, Kind: "timeline", From: strconv.FormatUint(prev.timeline, 10), To: strconv.FormatUint(cur.timeline, 10)})
+	}
+	if prev.quorum != cur.quorum {
+		out = append(out, Event{At: at, Kind: "quorum", From: quorumWord(prev.quorum), To: quorumWord(cur.quorum)})
+	}
+	return out
 }
 
 func Decode(raw []byte, cluster string, now time.Time) (*Report, error) {
@@ -120,6 +176,17 @@ type Observer struct {
 	lastErr bool
 	now     func() time.Time
 	descs   map[string]*prometheus.Desc
+	events  []Event
+	last    haState
+	// OnEvent, when set before Run, persists each observed change.
+	OnEvent func(Event)
+}
+
+// Seed restores persisted events (oldest first) before Run starts.
+func (o *Observer) Seed(events []Event) {
+	o.mu.Lock()
+	o.events = append([]Event(nil), events[max(0, len(events)-MaxEvents):]...)
+	o.mu.Unlock()
 }
 
 func New(load func() ([]byte, error), cluster string) *Observer {
@@ -153,6 +220,25 @@ func (o *Observer) refresh() {
 	}
 	o.lastErr = err != nil
 	o.mu.Unlock()
+	v := o.View()
+	if !v.Available {
+		return
+	}
+	cur := stateOf(v)
+	found := changes(o.last, cur, v.Report.CheckedAt)
+	o.last = cur
+	if len(found) == 0 {
+		return
+	}
+	o.mu.Lock()
+	o.events = append(o.events, found...)
+	o.events = o.events[max(0, len(o.events)-MaxEvents):]
+	o.mu.Unlock()
+	if o.OnEvent != nil {
+		for _, e := range found {
+			o.OnEvent(e)
+		}
+	}
 }
 func (o *Observer) Run(ctx context.Context) {
 	o.refresh()
@@ -186,6 +272,7 @@ func (o *Observer) View() View {
 		}
 		r = &clone
 	}
+	v.Events = append([]Event(nil), o.events...)
 	o.mu.RUnlock()
 	v.Report = r
 	v.State = "unavailable"

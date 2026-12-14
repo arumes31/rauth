@@ -741,3 +741,6 @@ func optionalRulePolicy(policies []RulePolicy, fallback RulePolicy) (RulePolicy,
 	}
 	return NormalizeRulePolicy(fallback)
 }
+
+// NormalizeRequestHost exposes normalizeRequestHost for display callers.
+func NormalizeRequestHost(h string) string { return normalizeRequestHost(h) }

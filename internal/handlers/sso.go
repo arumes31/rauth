@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"time"
@@ -216,7 +217,7 @@ func (h *AuthHandler) SSOLogoutPage(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
-	_, err = h.ssoSession(c, core.SSOAppCookie, origin)
+	token, err := h.ssoSession(c, core.SSOAppCookie, origin)
 	if errors.Is(err, authstate.ErrNotFound) {
 		return echo.NewHTTPError(http.StatusUnauthorized, "Login required")
 	}
@@ -227,7 +228,12 @@ func (h *AuthHandler) SSOLogoutPage(c *echo.Context) error {
 	if !ok || csrf == "" {
 		return echo.NewHTTPError(http.StatusServiceUnavailable, "Sign-out form is temporarily unavailable; retry")
 	}
-	return c.Render(http.StatusOK, "sso_logout.html", map[string]interface{}{"csrf": csrf})
+	// The site list is informational; the sign-out itself does not depend on it.
+	audiences, err := core.AuthSessionAudiences(c.Request().Context(), token)
+	if err != nil {
+		slog.Warn("SSO sign-out site list unavailable", "error", err)
+	}
+	return c.Render(http.StatusOK, "sso_logout.html", map[string]interface{}{"csrf": csrf, "sites": audienceHosts(audiences)})
 }
 
 // SSOSignOut revokes the common family before clearing this host's cookie.
@@ -244,7 +250,23 @@ func (h *AuthHandler) SSOSignOut(c *echo.Context) error {
 	if err != nil {
 		return ssoFailure(err)
 	}
-	if err = core.RevokeAuthSession(c.Request().Context(), token); err != nil {
+	username := ""
+	if c.FormValue("everywhere") == "1" {
+		data, readErr := core.ReadAuthSession(c.Request().Context(), token)
+		if readErr != nil || data["username"] == "" {
+			return ssoFailure(errors.Join(readErr, errors.New("session owner unavailable")))
+		}
+		username = data["username"]
+	}
+	// Other devices first: if that fails, this browser is still signed in and
+	// the user can retry.
+	if username != "" {
+		if err = core.InvalidateUserSessions(username); err != nil {
+			return ssoFailure(err)
+		}
+		core.LogAudit("LOGOUT_EVERYWHERE", username, c.RealIP(), map[string]interface{}{"origin": origin})
+	}
+	if err = core.RevokeAuthSession(c.Request().Context(), token); err != nil && !errors.Is(err, authstate.ErrNotFound) {
 		return ssoFailure(err)
 	}
 	c.SetCookie(&http.Cookie{Name: core.SSOAppCookie, Value: "", Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
@@ -273,4 +295,15 @@ func (h *AuthHandler) validationCookie(c *echo.Context) (string, string, error) 
 	}
 	c.Set("session_cookie_name", core.SSOAppCookie)
 	return core.SSOAppCookie, origin, nil
+}
+
+// audienceHosts turns stored application origins into display hostnames.
+func audienceHosts(origins []string) []string {
+	hosts := []string{}
+	for _, origin := range origins {
+		if u, err := url.Parse(origin); err == nil && u.Host != "" {
+			hosts = append(hosts, u.Host)
+		}
+	}
+	return hosts
 }

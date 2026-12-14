@@ -290,11 +290,12 @@ func setupMiddlewareEventSink(e *echo.Echo, cfg *core.Config, pinner middleware.
 			}
 		})
 	}
+	e.Use(requestIDMiddleware)
 	setupSecurityMiddleware(e, cfg)
 	setupClientHintsMiddleware(e)
 	setupLoggingMiddleware(e)
 	e.Use(echoMiddleware.Recover())
-	setupErrorHandlers(e)
+	setupErrorHandlers(e, cfg)
 	setupCSRFMiddleware(e, cfg)
 }
 
@@ -427,6 +428,7 @@ func setupLoggingMiddleware(e *echo.Echo) {
 				slog.String("uri", redactURI(v.URI)),
 				slog.Int("status", v.Status),
 				slog.Duration("latency", v.Latency),
+				slog.String("request_id", requestID(c)),
 				slog.String("geo", core.GetCountryCode(v.RemoteIP)),
 			}
 			if xff := req.Header.Get("X-Forwarded-For"); xff != "" {
@@ -498,7 +500,7 @@ func setupClientHintsMiddleware(e *echo.Echo) {
 	})
 }
 
-func setupErrorHandlers(e *echo.Echo) {
+func setupErrorHandlers(e *echo.Echo, cfg *core.Config) {
 	// Custom HTTP Error Handler
 	e.HTTPErrorHandler = func(c *echo.Context, err error) {
 		if resp, uerr := echo.UnwrapResponse(c.Response()); uerr == nil && resp.Committed {
@@ -561,6 +563,7 @@ func setupErrorHandlers(e *echo.Echo) {
 			// Generic handler for other codes
 			errorData["Title"] = http.StatusText(code)
 		}
+		addErrorContext(c, cfg, code, errorData)
 
 		if renderErr := c.Render(code, "error.html", errorData); renderErr != nil {
 			slog.Error("Failed to render error page", "error", renderErr)

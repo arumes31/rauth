@@ -3,6 +3,7 @@ package hahealth
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 	"strings"
@@ -132,4 +133,30 @@ func TestReadFailureRetainsLastObservationButImmediatelyMarksItStale(t *testing.
 	empty := New(nil, testCluster).View()
 	require.False(t, empty.Configured)
 	require.Equal(t, "not_configured", empty.State)
+}
+
+func TestHAChanges(t *testing.T) {
+	at := time.Unix(100, 0)
+	base := haState{known: true, primary: "a", timeline: 3, quorum: true}
+	for _, tc := range []struct {
+		name       string
+		prev, cur  haState
+		kinds, tos []string
+	}{
+		{"baseline only", haState{}, base, nil, nil},
+		{"no change", base, base, nil, nil},
+		{"failover", base, haState{known: true, primary: "b", timeline: 4, quorum: true}, []string{"primary"}, []string{"b"}},
+		{"timeline", base, haState{known: true, primary: "a", timeline: 4, quorum: true}, []string{"timeline"}, []string{"4"}},
+		{"quorum lost", base, haState{known: true, primary: "none", quorum: false}, []string{"primary", "quorum"}, []string{"none", "lost"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var kinds, tos []string
+			for _, e := range changes(tc.prev, tc.cur, at) {
+				kinds, tos = append(kinds, e.Kind), append(tos, e.To)
+			}
+			if fmt.Sprint(kinds) != fmt.Sprint(tc.kinds) || fmt.Sprint(tos) != fmt.Sprint(tc.tos) {
+				t.Fatalf("got %v %v, want %v %v", kinds, tos, tc.kinds, tc.tos)
+			}
+		})
+	}
 }

@@ -99,8 +99,9 @@ func receiptHandler(state *clusterPolicyState) http.Handler {
 }
 func (r *clusterRuntime) reportPolicyStatus() {
 	for r.ctx.Err() == nil {
-		policy := r.worker.Status().Policy
-		report := clusterstatus.Report{Applied: policy.Applied, Desired: policy.Desired, Ready: policy.Ready, LeaseExpiresAt: policy.LeaseExpiresAt}
+		status := r.worker.Status()
+		policy := status.Policy
+		report := clusterstatus.Report{Applied: policy.Applied, Desired: policy.Desired, Ready: policy.Ready, LeaseExpiresAt: policy.LeaseExpiresAt, ProfileMismatch: errors.Is(status.StageError, core.ErrWorkerProfileMismatch)}
 		if r.policyState != nil {
 			_ = r.policyState.store.Record(r.ctx, r.self, report)
 		} else {

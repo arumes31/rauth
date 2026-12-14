@@ -19,13 +19,20 @@
                     <i class="bi {{.Icon}}"></i>
                 </div>
                 <h1 class="fw-bold mb-3 glitch-text" data-text="{{.Code}} - {{.Title}}">{{.Code}} - {{.Title}}</h1>
-                <p class="text-muted mb-5">{{.Message}}</p>
-                <a href="/rauthprofile" class="btn btn-primary px-5 py-2 fw-bold">
-                    <i class="bi bi-house-door me-2"></i>Return Home
-                </a>
+                <p class="text-muted {{if .Detail}}mb-2{{else}}mb-5{{end}}">{{.Message}}</p>
+                {{if .Detail}}<p class="mb-5">{{.Detail}}</p>{{end}}
+                <div class="d-flex flex-wrap justify-content-center gap-2">
+                    {{if .Back}}<a href="{{.Back}}" class="btn btn-outline-secondary px-4 py-2 fw-bold"><i class="bi bi-arrow-left me-2"></i>Back</a>{{end}}
+                    <a href="/rauthprofile" class="btn btn-primary px-5 py-2 fw-bold">
+                        <i class="bi bi-house-door me-2"></i>Return Home
+                    </a>
+                    {{if .SwitchAccount}}{{if .csrf}}<form method="post" action="/logout" class="d-inline"><input type="hidden" name="csrf" value="{{.csrf}}"><button type="submit" class="btn btn-outline-secondary px-4 py-2 fw-bold"><i class="bi bi-person-gear me-2"></i>Switch account</button></form>{{else}}<a href="/rauthlogin" class="btn btn-outline-secondary px-4 py-2 fw-bold"><i class="bi bi-person-gear me-2"></i>Switch account</a>{{end}}{{end}}
+                </div>
+                {{if .RequestID}}<p class="small text-muted mt-4 mb-0">Request ID <code id="requestId">{{.RequestID}}</code> <button type="button" class="btn btn-sm btn-link p-0 align-baseline" data-copy-target="requestId">Copy</button></p>{{end}}
             </div>
         </div>
     </div>
+    <script src="/static/js/error.js"></script>
 </body>
 </html>
 {{end}}

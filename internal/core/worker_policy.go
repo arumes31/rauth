@@ -61,6 +61,10 @@ type PolicySnapshot struct {
 	closeErr  error
 }
 
+// ErrWorkerProfileMismatch means this node's security fingerprint differs from
+// the one worker-profiles.json pinned in the signed policy.
+var ErrWorkerProfileMismatch = errors.New("worker security configuration does not match signed policy")
+
 func (s *PolicySnapshot) Identity() clusterpolicy.Identity { return s.identity }
 func (s *PolicySnapshot) Close() error {
 	s.closeOnce.Do(func() {
@@ -258,7 +262,7 @@ func (c *WorkerPolicyCompiler) finishManifest(ctx context.Context, identity clus
 		}
 	}
 	if doc.NodeProfiles[c.options.NodeID] != c.options.SecurityFingerprint {
-		return nil, errors.New("worker security configuration does not match signed policy")
+		return nil, ErrWorkerProfileMismatch
 	}
 	blobs := manifest.Blobs
 	if len(blobs) != len(c.payloads) {

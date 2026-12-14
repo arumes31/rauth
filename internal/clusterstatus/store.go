@@ -26,6 +26,9 @@ type Report struct {
 	Desired        clusterpolicy.Identity `json:"desired"`
 	Ready          bool                   `json:"ready"`
 	LeaseExpiresAt time.Time              `json:"lease_expires_at"`
+	// ProfileMismatch is optional and omitted when false, so older controllers
+	// that reject unknown fields keep accepting receipts from healthy nodes.
+	ProfileMismatch bool `json:"profile_mismatch,omitempty"`
 }
 type Node struct {
 	NodeID     string    `json:"node_id"`
@@ -96,10 +99,10 @@ func (s *Store) Record(parent context.Context, peer clustertransport.Peer, repor
 				return ErrInvalid
 			}
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO cluster_policy_receipts(cluster_id,node_id,spki_sha256,applied_revision,applied_sha256,desired_revision,desired_sha256,ready,lease_expires_at,received_at,service_ip)
-   SELECT $1,n.node_id,$3,$4,$5,$6,$7,$8,$9,clock_timestamp(),$10::inet FROM cluster_nodes n
+		tag, err := tx.Exec(ctx, `INSERT INTO cluster_policy_receipts(cluster_id,node_id,spki_sha256,applied_revision,applied_sha256,desired_revision,desired_sha256,ready,lease_expires_at,received_at,service_ip,profile_mismatch)
+   SELECT $1,n.node_id,$3,$4,$5,$6,$7,$8,$9,clock_timestamp(),$10::inet,$11 FROM cluster_nodes n
    WHERE n.cluster_id=$1 AND n.node_id=$2 AND n.enabled AND n.expires_at>clock_timestamp() AND 'policy:read'=ANY(n.scopes) AND $3=ANY(n.spki_pins) AND n.service_ip=$10::inet
-   ON CONFLICT(cluster_id,node_id) DO UPDATE SET spki_sha256=excluded.spki_sha256,applied_revision=excluded.applied_revision,applied_sha256=excluded.applied_sha256,desired_revision=excluded.desired_revision,desired_sha256=excluded.desired_sha256,ready=excluded.ready,lease_expires_at=excluded.lease_expires_at,received_at=excluded.received_at,service_ip=excluded.service_ip`, s.cluster, peer.NodeID, peer.SPKI[:], report.Applied.Revision, report.Applied.SHA256, report.Desired.Revision, report.Desired.SHA256, report.Ready, report.LeaseExpiresAt, peer.ServiceIP.String())
+   ON CONFLICT(cluster_id,node_id) DO UPDATE SET spki_sha256=excluded.spki_sha256,applied_revision=excluded.applied_revision,applied_sha256=excluded.applied_sha256,desired_revision=excluded.desired_revision,desired_sha256=excluded.desired_sha256,ready=excluded.ready,lease_expires_at=excluded.lease_expires_at,received_at=excluded.received_at,service_ip=excluded.service_ip,profile_mismatch=excluded.profile_mismatch`, s.cluster, peer.NodeID, peer.SPKI[:], report.Applied.Revision, report.Applied.SHA256, report.Desired.Revision, report.Desired.SHA256, report.Ready, report.LeaseExpiresAt, peer.ServiceIP.String(), report.ProfileMismatch)
 		if err != nil {
 			return err
 		}
@@ -148,7 +151,7 @@ func (s *Store) View(parent context.Context, assigned []string) (View, error) {
 		return out, err
 	}
 	rows, err := tx.Query(ctx, `SELECT a.node_id::text,COALESCE(n.role,''),COALESCE(n.enabled AND n.expires_at>clock_timestamp() AND 'policy:read'=ANY(n.scopes) AND r.spki_sha256=ANY(n.spki_pins) AND r.service_ip=n.service_ip,false),
-  COALESCE(r.applied_revision,0),COALESCE(r.applied_sha256,''),COALESCE(r.desired_revision,0),COALESCE(r.desired_sha256,''),COALESCE(r.ready,false),COALESCE(r.lease_expires_at,'epoch'::timestamptz),COALESCE(r.received_at,'epoch'::timestamptz)
+  COALESCE(r.applied_revision,0),COALESCE(r.applied_sha256,''),COALESCE(r.desired_revision,0),COALESCE(r.desired_sha256,''),COALESCE(r.ready,false),COALESCE(r.lease_expires_at,'epoch'::timestamptz),COALESCE(r.received_at,'epoch'::timestamptz),COALESCE(r.profile_mismatch,false)
   FROM unnest($2::uuid[]) a(node_id) LEFT JOIN cluster_nodes n ON n.cluster_id=$1 AND n.node_id=a.node_id LEFT JOIN cluster_policy_receipts r ON r.cluster_id=$1 AND r.node_id=a.node_id ORDER BY a.node_id`, s.cluster, nodes)
 	if err != nil {
 		return out, err
@@ -157,7 +160,7 @@ func (s *Store) View(parent context.Context, assigned []string) (View, error) {
 	now := s.now()
 	for rows.Next() {
 		var n Node
-		if err = rows.Scan(&n.NodeID, &n.Role, &n.Eligible, &n.Report.Applied.Revision, &n.Report.Applied.SHA256, &n.Report.Desired.Revision, &n.Report.Desired.SHA256, &n.Report.Ready, &n.Report.LeaseExpiresAt, &n.ReceivedAt); err != nil {
+		if err = rows.Scan(&n.NodeID, &n.Role, &n.Eligible, &n.Report.Applied.Revision, &n.Report.Applied.SHA256, &n.Report.Desired.Revision, &n.Report.Desired.SHA256, &n.Report.Ready, &n.Report.LeaseExpiresAt, &n.ReceivedAt, &n.Report.ProfileMismatch); err != nil {
 			return out, err
 		}
 		n.Recent = n.ReceivedAt.After(now.Add(-RecentReport)) && !n.ReceivedAt.After(now.Add(5*time.Second))
