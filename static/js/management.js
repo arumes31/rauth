@@ -21,6 +21,7 @@ const messages = {
     'bulk_done': 'The action was applied to the selected users.',
     'bulk_partial': 'The action failed for some of the selected users. Check the audit log.',
     'session_terminated': 'Session ended.',
+    'sessions_revoked': 'Every session of the user was ended.',
     'bypass_added': 'Public access rule added.',
     'bypass_deleted': 'Public access rule removed.',
     'bypass_updated': 'Public access rule updated.',
@@ -32,7 +33,7 @@ const messages = {
 const successSection = {
  'feed_added':'ip-feeds','feed_updated':'ip-feeds','feed_deleted':'ip-feeds','feed_refreshed':'ip-feeds',
     '2fa_reset': 'users', '2fa_reminder_sent': 'overview', 'password_changed': 'users', 'email_updated': 'users',
-    'user_created': 'users', 'user_deleted': 'users', 'bulk_done': 'users', 'bulk_partial': 'users', 'session_terminated': 'sessions',
+    'user_created': 'users', 'user_deleted': 'users', 'bulk_done': 'users', 'bulk_partial': 'users', 'session_terminated': 'sessions', 'sessions_revoked': 'sessions',
     'bypass_added': 'bypass', 'bypass_deleted': 'bypass', 'bypass_updated': 'bypass', 'bypass_restored': 'bypass',
     'bypass_unlocked': 'bypass', 'bypass_locked': 'bypass'
 };
@@ -98,7 +99,7 @@ function initUserEditor() {
         $('#editUserTitle').textContent = u;
         $('#editUserMeta').textContent = `${btn.dataset.email || 'No email'} \u00B7 ${sessions} active session(s)`;
         $('#editUserAvatar').src = $(`img[data-identicon="${CSS.escape(u)}"]`)?.src || '';
-        ['#emailUsernameInput', '#passwordUsernameInput', '#reset2faUsernameInput'].forEach(id => { $(id).value = u; });
+        ['#emailUsernameInput', '#passwordUsernameInput', '#reset2faUsernameInput', '#revokeSessionsUsernameInput'].forEach(id => { $(id).value = u; });
         $('#emailInput').value = btn.dataset.email || '';
         $('#adminNewPassword').value = '';
 
@@ -110,6 +111,14 @@ function initUserEditor() {
         const tab = btn.dataset.editTab || '#editTabEmail';
         bootstrap.Tab.getOrCreateInstance($(`[data-bs-target="${tab}"]`, modal)).show();
         showModal('editUserModal');
+    }));
+
+    // Sessions table: open the user's editor on the tab with "End all sessions" (it needs step-up).
+    $$('[data-revoke-user]').forEach(btn => btn.addEventListener('click', () => {
+        const editor = $$('[data-panel="users"] [data-edit-user]').find(b => b.dataset.username === btn.dataset.revokeUser);
+        if (!editor) return alertDialog({ title: 'User not listed', message: 'This user is not on the current page of the user list.' });
+        editor.click();
+        bootstrap.Tab.getOrCreateInstance($('[data-bs-target="#editTabSecurity"]', modal)).show();
     }));
 
     $$('[data-sessions-for]').forEach(btn => btn.addEventListener('click', () => showSessionsFor(btn.dataset.sessionsFor)));

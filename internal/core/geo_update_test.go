@@ -35,6 +35,18 @@ func TestStartGeoUpdater_Logic(t *testing.T) {
 	updateCalled = 0
 	StartGeoUpdater(cfg)
 	assert.Equal(t, 0, updateCalled, "Should NOT call update when DB exists")
+
+	// Case 3: City wanted but missing - should call update once more
+	cfg.MaxMindEditionIDs = "GeoLite2-Country GeoLite2-City"
+	StartGeoUpdater(cfg)
+	assert.Equal(t, 1, updateCalled, "Should call update when the wanted City DB is missing")
+}
+
+func TestGetCityWithoutUsableInput(t *testing.T) {
+	for _, ip := range []string{"", "not-an-ip", "10.0.0.1", "100.64.0.1", "8.8.8.8"} {
+		// 8.8.8.8: no City reader is loaded in tests, so it falls back to "".
+		assert.Equal(t, "", GetCity(ip), ip)
+	}
 }
 
 func TestUpdateGeoDB_ConfigGeneration(t *testing.T) {

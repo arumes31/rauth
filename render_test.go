@@ -87,15 +87,16 @@ func TestManagementTemplateNeverRendersSecrets(t *testing.T) {
 	setupRenderer(e)
 	var page bytes.Buffer
 	err := e.Renderer.Render(nil, &page, "management.html", map[string]interface{}{
-		"username":    "boss",
-		"root_user":   "boss",
-		"csrf":        "test-csrf",
-		"users":       []handlers.AdminUserView{{Username: "boss", IsAdmin: "1", Has2FA: true, Sessions: 2}},
-		"stats":       handlers.AdminStats{Users: 1, Admins: 1, With2FA: 1, Sessions: 2, FailedLogins: 1},
-		"sessions":    []map[string]string{{"username": "boss", "handle": "admin-handle", "token": "ADMIN_BEARER_SECRET", "ttl": "90000", "created_at": "1700000000"}},
-		"logs":        []core.AuditLog{{Action: "ADMIN_RESET_2FA", Username: "boss", Details: map[string]interface{}{"target": "x"}}},
-		"audit_query": handlers.AuditQuery{Actor: "boss", ActionChips: []handlers.AuditChip{{Label: "Admin", Href: "/rauthmgmt?audit_action=ADMIN_&audit_actor=boss#audit", Active: true}}},
-		"audit_chain": core.AuditChainStatus{Checked: 1},
+		"username":            "boss",
+		"root_user":           "boss",
+		"csrf":                "test-csrf",
+		"users":               []handlers.AdminUserView{{Username: "boss", IsAdmin: "1", Has2FA: true, Sessions: 2}},
+		"stats":               handlers.AdminStats{Users: 1, Admins: 1, With2FA: 1, Sessions: 2, FailedLogins: 1},
+		"sessions":            []map[string]string{{"username": "boss", "handle": "admin-handle", "token": "ADMIN_BEARER_SECRET", "ttl": "90000", "created_at": "1700000000", "is_current": "1"}},
+		"session_max_minutes": 3000,
+		"logs":                []core.AuditLog{{Action: "ADMIN_RESET_2FA", Username: "boss", Details: map[string]interface{}{"target": "x"}}},
+		"audit_query":         handlers.AuditQuery{Actor: "boss", ActionChips: []handlers.AuditChip{{Label: "Admin", Href: "/rauthmgmt?audit_action=ADMIN_&audit_actor=boss#audit", Active: true}}},
+		"audit_chain":         core.AuditChainStatus{Checked: 1},
 		"bypass_rules": []handlers.BypassRuleView{
 			{BypassRule: core.BypassRule{Rule: "app.example.com/", Action: core.BypassAllow, Source: "env"}, Scope: "Only the root page"},
 		},
@@ -104,9 +105,11 @@ func TestManagementTemplateNeverRendersSecrets(t *testing.T) {
 	body := page.String()
 	assert.Contains(t, body, "/static/js/management.js")
 	assert.Contains(t, body, "1d 1h", "session TTL is humanised")
+	assert.Contains(t, body, `aria-valuenow="50"`, "expiry bar")
+	assert.Contains(t, body, "This device")
+	assert.NotContains(t, body, `name="token" value="admin-handle"`, "own session has no end button")
 	assert.Contains(t, body, "Admin reset 2FA")
 	assert.NotContains(t, body, "ADMIN_BEARER_SECRET")
-	assert.Contains(t, body, `name="token" value="admin-handle"`)
 	assert.Contains(t, body, `data-kind="admin"`)
 	assert.Contains(t, body, "app.example.com/")
 	assert.Contains(t, body, `href="/rauthmgmt?audit_action=ADMIN_&amp;audit_actor=boss#audit"`)
@@ -144,6 +147,11 @@ func TestHumanAction(t *testing.T) {
 }
 
 func TestFormatSeconds(t *testing.T) {
+	assert.Equal(t, 0, ttlPercent("0", 60))
+	assert.Equal(t, 0, ttlPercent("x", 60))
+	assert.Equal(t, 0, ttlPercent("60", 0))
+	assert.Equal(t, 50, ttlPercent("1800", 60))
+	assert.Equal(t, 100, ttlPercent("99999", 60))
 	assert.Equal(t, "expired", formatSeconds("0"))
 	assert.Equal(t, "expired", formatSeconds("-2"))
 	assert.Equal(t, "0m 59s", formatSeconds("59"))

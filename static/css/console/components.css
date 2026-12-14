@@ -324,7 +324,7 @@ th[aria-sort="descending"] .th-sort::after { content: " \25BC"; }
     .live-feed-table td::before { content: attr(data-label); display: block; font-family: var(--bs-font-sans-serif); font-size: 0.7rem; color: var(--rc-muted); margin-bottom: 0.2rem; }
     .live-feed-table td:nth-child(2) { grid-column: 1 / -1; order: 1; min-width: 0; max-width: none; }
     .live-feed-table td:nth-child(3), .live-feed-table td:nth-child(4) { order: 2; }
-    .live-feed-table td:last-child { justify-self: end; }
+    .live-feed-table td:nth-child(6) { justify-self: end; }
 }
 
 /* Overview headline sentence and the failed sign-in sparkline. */

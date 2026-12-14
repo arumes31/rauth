@@ -84,8 +84,14 @@ export function initLiveFeed() {
         const action = cell('Action', '');
         const chip = document.createElement('span'); chip.className = `chip ${kind}`; chip.textContent = label;
         action.append(chip);
-        const why = cell('Why', reason.replaceAll('_', ' '), 'small text-muted');
-        why.title = [rule, feed].filter(Boolean).join(' · ');
+        const why = cell('Why', reason.replaceAll('_', ' '), 'small');
+        const by = [rule, feed].filter(Boolean).join(' · ');
+        if (by) {
+            const detail = document.createElement('div');
+            detail.className = 'text-muted mono';
+            detail.textContent = by;
+            why.append(detail);
+        }
         return row;
     }
 

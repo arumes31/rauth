@@ -34,7 +34,8 @@ func (h *AdminHandler) Dashboard(c *echo.Context) error {
 		slog.Error("Failed to list users", "error", err)
 	}
 
-	sessionPage, err := core.ListManagedSessions(c.Request().Context(), "", "", c.QueryParam("session_cursor"), 200)
+	currentToken, _ := c.Get("token").(string)
+	sessionPage, err := core.ListManagedSessions(c.Request().Context(), "", currentToken, c.QueryParam("session_cursor"), 200)
 	if err != nil {
 		return sessionManagementError(err)
 	}
@@ -82,28 +83,29 @@ func (h *AdminHandler) Dashboard(c *echo.Context) error {
 	}
 
 	data := map[string]interface{}{
-		"username":         c.Get("username"),
-		"cluster_enabled":  h.ReadPolicyStatus != nil,
-		"root_user":        h.Cfg.InitialUser,
-		"users":            userViews,
-		"stats":            stats,
-		"sessions":         sessions,
-		"session_next":     sessionPage.Next,
-		"session_paged":    sessionPage.Next != "" || c.QueryParam("session_cursor") != "",
-		"logs":             auditLogs,
-		"audit_query":      auditQuery,
-		"audit_chain":      chain,
-		"audit_chain_err":  chainErr != nil,
-		"csrf":             c.Get("csrf"),
-		"bypass_rules":     rules,
-		"policy_countries": core.PolicyCountries(),
-		"ip_feeds":         feeds,
-		"bypass_host_hdr":  h.Cfg.AuthBypassHostHeader,
-		"bypass_uri_hdr":   h.Cfg.AuthBypassURIHeader,
-		"admin_has_2fa":    adminHas2FA,
-		"bypass_unlock_m":  bypassUnlockMinutes(c),
-		"policy_v2_ready":  policySchemaV2Ready(c),
-		"window_zone":      core.DefaultWindowZone(),
+		"username":            c.Get("username"),
+		"cluster_enabled":     h.ReadPolicyStatus != nil,
+		"root_user":           h.Cfg.InitialUser,
+		"users":               userViews,
+		"stats":               stats,
+		"sessions":            sessions,
+		"session_max_minutes": h.Cfg.TokenValidityMinutes,
+		"session_next":        sessionPage.Next,
+		"session_paged":       sessionPage.Next != "" || c.QueryParam("session_cursor") != "",
+		"logs":                auditLogs,
+		"audit_query":         auditQuery,
+		"audit_chain":         chain,
+		"audit_chain_err":     chainErr != nil,
+		"csrf":                c.Get("csrf"),
+		"bypass_rules":        rules,
+		"policy_countries":    core.PolicyCountries(),
+		"ip_feeds":            feeds,
+		"bypass_host_hdr":     h.Cfg.AuthBypassHostHeader,
+		"bypass_uri_hdr":      h.Cfg.AuthBypassURIHeader,
+		"admin_has_2fa":       adminHas2FA,
+		"bypass_unlock_m":     bypassUnlockMinutes(c),
+		"policy_v2_ready":     policySchemaV2Ready(c),
+		"window_zone":         core.DefaultWindowZone(),
 	}
 	for k, v := range h.overviewData(c) {
 		data[k] = v
@@ -335,6 +337,37 @@ func (h *AdminHandler) InvalidateSession(c *echo.Context) error {
 	core.LogAudit("ADMIN_INVALIDATE_SESSION", admin, c.RealIP(), nil)
 
 	return c.Redirect(http.StatusFound, "/rauthmgmt?success=session_terminated")
+}
+
+// RevokeUserSessions ends every session and pending sign-in of one user, for
+// example when the account may be compromised. The generation bump also
+// invalidates sessions the index misses.
+func (h *AdminHandler) RevokeUserSessions(c *echo.Context) error {
+	target := strings.TrimSpace(c.FormValue("username"))
+	if err := core.ValidateUsername(target); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	}
+	if _, err := core.GetUser(target); err != nil {
+		return echo.NewHTTPError(http.StatusNotFound, "User not found")
+	}
+	admin := c.Get("username").(string)
+	if target == admin {
+		return echo.NewHTTPError(http.StatusBadRequest, "Cannot end all of your own sessions via management. Use profile settings.")
+	}
+	if herr := h.guardRootAdmin(target, admin); herr != nil {
+		return herr
+	}
+	if herr := h.requireAdminStepUp(c); herr != nil {
+		return herr
+	}
+	if _, err := core.BumpAuthGeneration(target); err != nil {
+		return sessionManagementError(err)
+	}
+	sweepUserSessions(target)
+
+	slog.Info("All sessions revoked by admin", "admin", admin, "user", target)
+	core.LogAudit("ADMIN_REVOKE_USER_SESSIONS", admin, c.RealIP(), map[string]interface{}{"target": target})
+	return c.Redirect(http.StatusFound, "/rauthmgmt?success=sessions_revoked")
 }
 
 // requireAdminStepUp re-authenticates the acting administrator (TOTP code, or

@@ -14,6 +14,7 @@ func prepareSessionViews(sessions []map[string]string) {
 	for _, data := range sessions {
 		data["friendly_ua"] = core.FormatDevice(data["user_agent"], data["ua_ch_platform"], data["ua_ch_mobile"], data["ua_ch_model"])
 		data["device_icon"] = core.GetDeviceIcon(data["user_agent"])
+		data["city"] = core.GetCity(data["ip"])
 	}
 }
 func sessionManagementError(err error) error {
