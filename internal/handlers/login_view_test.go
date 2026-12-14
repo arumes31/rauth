@@ -3,6 +3,7 @@ package handlers
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -66,5 +67,17 @@ func TestTOTPRecentlyValid(t *testing.T) {
 	current, _ := totp.GenerateCode(secret, time.Now())
 	if ancient != current && ancient != old && totpRecentlyValid(ancient, secret) {
 		t.Error("a code from 10 min ago should count as wrong")
+	}
+}
+
+func TestSetupKeyHelpers(t *testing.T) {
+	if got := groupKey("JBSWY3DPEHPK3PXP"); got != "JBSW Y3DP EHPK 3PXP" {
+		t.Errorf("groupKey = %q", got)
+	}
+	if got := totpIssuer(&core.Config{PublicURL: "https://auth.example.net/"}); got != "RAuth (auth.example.net)" {
+		t.Errorf("totpIssuer = %q", got)
+	}
+	if qr := totpQR("RAuth (auth.example.net)", "dan", "JBSWY3DPEHPK3PXP"); !strings.HasPrefix(qr, "data:image/png;base64,") {
+		t.Errorf("totpQR did not return a PNG data URI: %.40q", qr)
 	}
 }
