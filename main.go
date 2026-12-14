@@ -615,6 +615,8 @@ func setupRoutesWithStats(e *echo.Echo, cfg *core.Config, worker bool, readStatu
 	e.POST("/verify-2fa", authHandler.Verify2FA)
 	e.GET("/rauthsetup2fa", authHandler.Setup2FA)
 	e.POST("/rauthsetup2fa", authHandler.CompleteSetup2FA)
+	e.POST("/rauthsetup2fa/passkey/begin", authHandler.SetupPasskeyBegin)
+	e.POST("/rauthsetup2fa/passkey/finish", authHandler.SetupPasskeyFinish)
 	e.GET("/rauthredeem", inviteHandler.RedeemPage)
 	e.POST("/rauthredeem", inviteHandler.Redeem)
 

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -79,5 +80,18 @@ func TestSetupKeyHelpers(t *testing.T) {
 	}
 	if qr := totpQR("RAuth (auth.example.net)", "dan", "JBSWY3DPEHPK3PXP"); !strings.HasPrefix(qr, "data:image/png;base64,") {
 		t.Errorf("totpQR did not return a PNG data URI: %.40q", qr)
+	}
+}
+
+func TestSetupPasskeyNeedsPendingSetup(t *testing.T) {
+	e := echo.New()
+	h := &AuthHandler{Cfg: &core.Config{}}
+	c := e.NewContext(httptest.NewRequest(http.MethodPost, "/rauthsetup2fa/passkey/begin", nil), httptest.NewRecorder())
+	var he *echo.HTTPError
+	if _, _, _, _, err := h.setupEnrollee(c); !errors.As(err, &he) || he.Code != http.StatusUnauthorized {
+		t.Errorf("without a setup cookie: got %v, want 401", err)
+	}
+	if setupBinding("a") == setupBinding("b") {
+		t.Error("setup binding must depend on the setup token")
 	}
 }

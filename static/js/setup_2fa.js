@@ -33,3 +33,34 @@ setupForm?.addEventListener('submit', () => {
 document.getElementById('setup_code')?.addEventListener('input', (e) => {
     if (/^\d{6}$/.test(e.target.value.replace(/\s+/g, ''))) setupForm.requestSubmit();
 });
+
+// Enrol a passkey instead of an authenticator app.
+document.getElementById('setup-passkey')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const msg = document.getElementById('setup-passkey-msg');
+    const csrf = document.querySelector('input[name="csrf"]')?.value || '';
+    const rd = document.querySelector('input[name="rd"]')?.value || '';
+    const q = rd ? '?' + new URLSearchParams({ rd }).toString() : '';
+    btn.disabled = true;
+    msg.className = 'extra-small mt-2 text-muted';
+    msg.textContent = 'Waiting for your passkey…';
+    try {
+        const begin = await fetch('/rauthsetup2fa/passkey/begin', { method: 'POST', headers: { 'X-CSRF-Token': csrf } });
+        if (!begin.ok) throw new Error((await begin.json().catch(() => ({}))).message || 'Could not start passkey setup');
+        const optionsJSON = await begin.json();
+        const attestation = await SimpleWebAuthnBrowser.startRegistration({ optionsJSON });
+        const finish = await fetch('/rauthsetup2fa/passkey/finish' + q, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+            body: JSON.stringify(attestation)
+        });
+        const result = await finish.json().catch(() => ({}));
+        if (!finish.ok) throw new Error(result.message || 'Passkey setup failed');
+        submitting = true;
+        window.location.href = result.redirect || '/rauthprofile';
+    } catch (err) {
+        btn.disabled = false;
+        msg.className = 'extra-small mt-2 text-danger';
+        msg.textContent = err.message || 'Passkey setup failed';
+    }
+});

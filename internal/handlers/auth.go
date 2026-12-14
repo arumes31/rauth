@@ -913,18 +913,20 @@ func (h *AuthHandler) issueSetupToken(username, authGen string) string {
 // issueToken creates the authenticated session at the end of a login. authGen
 // is the generation the login's first factor was checked under; it is stamped
 // as is, so a revocation during the login leaves the session invalid.
-func (h *AuthHandler) issueToken(c *echo.Context, username, authGen string) error {
+// issueSession creates the session and its cookie and returns the validated
+// post-login redirect target.
+func (h *AuthHandler) issueSession(c *echo.Context, username, authGen string) (string, error) {
 	tokenBytes := make([]byte, sessionTokenBytes)
 	if _, err := rand.Read(tokenBytes); err != nil {
 		slog.Error("Failed to generate random token", "error", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "Internal Server Error")
+		return "", echo.NewHTTPError(http.StatusInternalServerError, "Internal Server Error")
 	}
 	token := hex.EncodeToString(tokenBytes)
 
 	encrypted, err := core.EncryptToken(token, h.Cfg.ServerSecret)
 	if err != nil {
 		slog.Error("Token encryption failed", "error", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "Internal Server Error")
+		return "", echo.NewHTTPError(http.StatusInternalServerError, "Internal Server Error")
 	}
 	clientIP := c.RealIP()
 	country := core.CountryCodeForContext(c.Request().Context(), clientIP)
@@ -932,7 +934,7 @@ func (h *AuthHandler) issueToken(c *echo.Context, username, authGen string) erro
 	if !h.Cfg.IsCountryAllowed(country) {
 		slog.Warn("Login attempt from blocked country", "country", country, "ip", clientIP, "user", username)
 		core.LogAudit("BLOCKED_COUNTRY_LOGIN_ATTEMPT", username, clientIP, map[string]interface{}{"country": country})
-		return echo.NewHTTPError(http.StatusForbidden, "Access from your location is restricted")
+		return "", echo.NewHTTPError(http.StatusForbidden, "Access from your location is restricted")
 	}
 
 	// Fetch the user up-front so groups/admin status are stamped into the
@@ -944,7 +946,7 @@ func (h *AuthHandler) issueToken(c *echo.Context, username, authGen string) erro
 		// failure: that would silently downgrade the user's authorization. The
 		// caller has already authenticated, so fail closed.
 		slog.Error("Failed to load user record at token issue", "user", username, "error", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "Internal Server Error")
+		return "", echo.NewHTTPError(http.StatusInternalServerError, "Internal Server Error")
 	}
 
 	validity := time.Duration(h.Cfg.TokenValidityMinutes) * time.Minute
@@ -965,7 +967,7 @@ func (h *AuthHandler) issueToken(c *echo.Context, username, authGen string) erro
 	}, validity)
 	if err != nil {
 		slog.Error("Failed to store token in Redis", "error", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "Internal Server Error")
+		return "", echo.NewHTTPError(http.StatusInternalServerError, "Internal Server Error")
 	}
 
 	// Send Login Notification Email (Asynchronous)
@@ -987,6 +989,14 @@ func (h *AuthHandler) issueToken(c *echo.Context, username, authGen string) erro
 	core.ResetRateLimit(loginFailUserKey(username, clientIP))
 
 	redirect := core.ValidateRedirectURL(getRD(c), "/rauthprofile", username, h.Cfg)
+	return redirect, nil
+}
+
+func (h *AuthHandler) issueToken(c *echo.Context, username, authGen string) error {
+	redirect, err := h.issueSession(c, username, authGen)
+	if err != nil {
+		return err
+	}
 	return c.Redirect(http.StatusFound, redirect)
 }
 

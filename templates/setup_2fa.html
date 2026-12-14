@@ -64,11 +64,16 @@
                 </div>
                 <button type="submit" class="btn btn-primary w-100 py-2">Enable 2FA & Continue</button>
             </form>
+            <div class="text-center mt-3">
+                <button type="button" id="setup-passkey" class="btn btn-outline-danger btn-sm"><i class="bi bi-fingerprint me-1"></i>Add a passkey instead</button>
+                <div id="setup-passkey-msg" class="extra-small mt-2" role="status" aria-live="polite"></div>
+            </div>
             <div class="alert alert-warning bg-warning bg-opacity-10 text-warning border-0 small mt-3 mb-0">
                 <i class="bi bi-hourglass-split me-2"></i>Keep this page open until the code is accepted. The key is only valid here.
             </div>
         </div>
     </div>
+    <script src="/static/js/simplewebauthn-browser.min.js"></script>
     <script src="/static/js/setup_2fa.js"></script>
 </body>
 </html>
