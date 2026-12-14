@@ -46,7 +46,7 @@
             {{if .secret}}
                 <div class="d-flex justify-content-between align-items-center mb-4 gap-2 flex-wrap">
                     <span class="extra-small text-muted">Shows in your app as <strong>{{.issuer}}</strong></span>
-                    <button type="button" id="copy-secret" class="btn btn-sm btn-outline-danger" data-secret="{{.secret}}"><i class="bi bi-clipboard me-1"></i>Copy key</button>
+                    <button type="button" id="copy-secret" class="btn btn-sm btn-outline-danger text-nowrap" data-secret="{{.secret}}"><i class="bi bi-clipboard me-1"></i>Copy key</button>
                 </div>
             {{end}}
 
