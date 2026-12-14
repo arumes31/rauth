@@ -57,6 +57,7 @@ func TestCommittedCredentialChangesKeepAuditWhenSessionEnds(t *testing.T) {
 	rec, err := core.GetUser("changed-user")
 	require.NoError(t, err)
 	require.True(t, core.CheckPasswordHash("NewPassword123!", rec.Password))
+	seedPasskey(t, "changed-user", "a2V5", `{"id":"a2V5","publicKey":"","attestationType":"","authenticator":{"aaguid":"","signCount":0,"cloneWarning":false}}`)
 	c, _ = createTestContext(e, http.MethodPost, "/rauthprofile/2fa/disable", nil)
 	c.Set("username", "changed-user")
 	c.Set("token", "expired-caller")
