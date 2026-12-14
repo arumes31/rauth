@@ -2,7 +2,7 @@ package main
 
 // messages holds the sign-in page strings per language. English is the
 // fallback for any missing key or language.
-var messages = map[string]map[string]string{
+var messages = map[string]map[string]string{ // #nosec G101 -- UI labels such as "Password", not credentials
 	"en": {
 		"signing_in_to":   "Signing in to",
 		"username":        "Username",
