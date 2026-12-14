@@ -145,6 +145,10 @@ func main() {
 	var policyStatus func(context.Context) (any, error)
 	if cluster != nil && cluster.policyState != nil {
 		policyStatus = cluster.policyState.overview
+		core.PolicySchemaV2Ready = cluster.policyState.schemaV2Ready
+	} else if cluster != nil {
+		// Admin writes are relayed to the controller; never open the gate here.
+		core.PolicySchemaV2Ready = func(context.Context) (bool, error) { return false, nil }
 	}
 	var requestEvents handlers.RequestEventSource
 	if cluster != nil && cluster.events != nil {
@@ -709,6 +713,7 @@ func setupRoutesWithStats(e *echo.Echo, cfg *core.Config, worker bool, readStatu
 		admin.POST("/bypass/add", adminHandler.AddBypassRule)
 		admin.POST("/bypass/update", adminHandler.UpdateBypassRule)
 		admin.POST("/bypass/delete", adminHandler.DeleteBypassRule)
+		admin.POST("/bypass/restore", adminHandler.RestoreBypassRule)
 		admin.POST("/ip-feeds/add", adminHandler.AddIPFeed)
 		admin.POST("/ip-feeds/update", adminHandler.UpdateIPFeed)
 		admin.POST("/ip-feeds/delete", adminHandler.DeleteIPFeed)

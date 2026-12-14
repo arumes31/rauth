@@ -574,6 +574,12 @@ func AddBypassRule(raw, action, note, createdBy string, policies ...RulePolicy) 
 	if err != nil {
 		return BypassRule{}, err
 	}
+	if err = ValidateRuleAction(r.Action, policy); err != nil {
+		return BypassRule{}, err
+	}
+	if err = requireSchemaV2(Ctx, policy); err != nil {
+		return BypassRule{}, err
+	}
 	r.RulePolicy = policy
 	err = policyMutation(Ctx, func(tx pgx.Tx) error {
 		var err error
@@ -634,6 +640,18 @@ func UpdateBypassRule(oldRaw, newRaw, action, note, updatedBy string, policies .
 		if err != nil {
 			return err
 		}
+		if err := ValidateRuleAction(r.Action, policy); err != nil {
+			return err
+		}
+		// A closed gate also blocks edits of v2 rules: the disabled form
+		// fields would otherwise silently drop their restrictions.
+		if prev.NeedsSchemaV2() {
+			if err := requireSchemaV2(Ctx, prev.RulePolicy); err != nil {
+				return err
+			}
+		} else if err := requireSchemaV2(Ctx, policy); err != nil {
+			return err
+		}
 		previousAction, _ := normalizeAction(prev.Action)
 		if len(policies) == 0 && previousAction == BypassDeny && r.Allows() {
 			policy.DefaultFeedConfigured = false
@@ -680,22 +698,53 @@ func UpdateBypassRule(oldRaw, newRaw, action, note, updatedBy string, policies .
 // DeleteBypassRule removes a UI-managed rule and reloads the active set. It
 // reports whether the rule existed.
 func DeleteBypassRule(raw string) (bool, error) {
+	_, removed, err := RemoveBypassRule(raw)
+	return removed, err
+}
+
+// RemoveBypassRule deletes a UI-managed rule and returns its stored state, so
+// the caller can offer an undo.
+func RemoveBypassRule(raw string) (BypassRule, bool, error) {
 	r, err := ParseBypassRule(raw)
 	if err != nil {
-		return false, err
+		return BypassRule{}, false, err
 	}
 	removed := false
 	err = policyMutation(Ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(Ctx, "DELETE FROM bypass_rules WHERE rule=$1", r.Rule)
-		if err == nil {
-			removed = tag.RowsAffected() > 0
+		var meta []byte
+		err := tx.QueryRow(Ctx, "DELETE FROM bypass_rules WHERE rule=$1 RETURNING meta", r.Rule).Scan(&meta)
+		if isNoRows(err) {
+			return nil
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		removed = true
+		stored := decodeStoredRuleMeta(r.Rule, meta)
+		r.Action, r.Note, r.RulePolicy = stored.Action, stored.Note, stored.RulePolicy
+		return nil
 	})
 	if err == nil {
 		reloadAfter("delete")
 	}
-	return removed, err
+	return r, removed, err
+}
+
+// PolicySchemaV2Ready reports whether every cluster node can enforce schema 2
+// rule fields. Nil (single node, no cluster) means the local node can.
+var PolicySchemaV2Ready func(context.Context) (bool, error)
+
+var ErrPolicySchemaV2 = errors.New("passkey, time window and dry run settings are disabled until every cluster node reports it supports policy schema 2")
+
+func requireSchemaV2(ctx context.Context, p RulePolicy) error {
+	if !p.NeedsSchemaV2() || PolicySchemaV2Ready == nil {
+		return nil
+	}
+	ready, err := PolicySchemaV2Ready(ctx)
+	if err != nil || !ready {
+		return ErrPolicySchemaV2
+	}
+	return nil
 }
 
 // DescribeBypassRule renders the rule scope for the admin UI.

@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"sort"
 	"strings"
+	"time"
 
 	"golang.org/x/text/language"
 	"golang.org/x/text/language/display"
@@ -30,6 +31,34 @@ type RulePolicy struct {
 	AllowedCountries      []string `json:"allowed_countries,omitempty"`
 	AllowPrivateNetworks  bool     `json:"allow_private_networks,omitempty"`
 	BlockedFeedIDs        []string `json:"blocked_feed_ids,omitempty"`
+	// Worker policy schema v2 fields. They stay omitempty so a rule without
+	// them serializes exactly as in schema 1 (old nodes decode strictly).
+	RequirePasskey bool   `json:"require_passkey,omitempty"`
+	WindowStart    string `json:"window_start,omitempty"`
+	WindowEnd      string `json:"window_end,omitempty"`
+	WindowZone     string `json:"window_zone,omitempty"`
+	DryRun         bool   `json:"dry_run,omitempty"`
+}
+
+// Session auth_method values stamped at sign-in.
+const (
+	AuthMethodPassword = "password"
+	AuthMethodPasskey  = "passkey"
+)
+
+// NeedsSchemaV2 reports whether the policy uses fields schema 1 nodes cannot read.
+func (p RulePolicy) NeedsSchemaV2() bool {
+	return p.RequirePasskey || p.WindowStart != "" || p.WindowEnd != "" || p.WindowZone != "" || p.DryRun
+}
+
+var errPasskeyPublic = errors.New("a passkey requirement needs a Login required rule: Public rules allow anonymous access")
+
+// ValidateRuleAction rejects policy fields that contradict the rule's action.
+func ValidateRuleAction(action string, p RulePolicy) error {
+	if action != BypassDeny && p.RequirePasskey {
+		return errPasskeyPublic
+	}
+	return nil
 }
 
 type CountryOption struct{ Code, Name string }
@@ -99,11 +128,16 @@ func NormalizeRulePolicy(p RulePolicy) (RulePolicy, error) {
 		return RulePolicy{}, err
 	}
 	p.BlockedFeedIDs = ids
+	if err := normalizeWindow(&p); err != nil {
+		return RulePolicy{}, err
+	}
 	return p, nil
 }
 
+// Restricted reports whether the rule must be evaluated before session
+// authorization. Dry-run rules are evaluated too (and only logged).
 func (p RulePolicy) Restricted() bool {
-	return (p.CountryMode != "" && p.CountryMode != CountryAll) || len(p.BlockedFeedIDs) > 0
+	return (p.CountryMode != "" && p.CountryMode != CountryAll) || len(p.BlockedFeedIDs) > 0 || p.RequirePasskey || p.WindowStart != ""
 }
 
 func (p RulePolicy) CountrySummary() string {
@@ -128,6 +162,9 @@ func (p RulePolicy) Evaluate(clientIP, country string) PolicyDecision {
 	return p.evaluate(clientIP, country, activeFeeds.Load())
 }
 func (p RulePolicy) evaluate(clientIP, country string, feeds *feedSnapshot) PolicyDecision {
+	if p.WindowStart != "" && !p.windowAllows(time.Now()) {
+		return PolicyDecision{Allowed: false, Reason: "outside_time_window"}
+	}
 	if len(p.BlockedFeedIDs) > 0 {
 		ip, err := netip.ParseAddr(clientIP)
 		if err != nil || ip.Zone() != "" {

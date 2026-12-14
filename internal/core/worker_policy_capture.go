@@ -161,6 +161,11 @@ func CaptureWorkerPolicy(parent context.Context, pool *pgxpool.Pool, options Wor
 	if len(source.document.Rules) > maxBypassRules {
 		return nil, errBypassTooMany
 	}
+	for _, rule := range source.document.Rules {
+		if rule.Policy.NeedsSchemaV2() {
+			source.document.Schema = MaxWorkerPolicySchema
+		}
+	}
 	rows, err = tx.Query(ctx, `SELECT f.id::text,f.enabled,f.active_version,v.checksum,v.payload FROM ip_feeds f LEFT JOIN ip_feed_versions v ON v.feed_id=f.id AND v.version=f.active_version ORDER BY f.id`)
 	if err != nil {
 		return nil, err

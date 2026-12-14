@@ -101,7 +101,7 @@ func (r *clusterRuntime) reportPolicyStatus() {
 	for r.ctx.Err() == nil {
 		status := r.worker.Status()
 		policy := status.Policy
-		report := clusterstatus.Report{Applied: policy.Applied, Desired: policy.Desired, Ready: policy.Ready, LeaseExpiresAt: policy.LeaseExpiresAt, ProfileMismatch: errors.Is(status.StageError, core.ErrWorkerProfileMismatch)}
+		report := clusterstatus.Report{Applied: policy.Applied, Desired: policy.Desired, Ready: policy.Ready, LeaseExpiresAt: policy.LeaseExpiresAt, ProfileMismatch: errors.Is(status.StageError, core.ErrWorkerProfileMismatch), MaxSchema: core.MaxWorkerPolicySchema}
 		if r.policyState != nil {
 			_ = r.policyState.store.Record(r.ctx, r.self, report)
 		} else {
@@ -117,21 +117,39 @@ func (r *clusterRuntime) reportPolicyStatus() {
 	}
 }
 func (r *clusterRuntime) sendPolicyReceipt(report clusterstatus.Report) {
+	// A controller that predates max_schema or profile_mismatch decodes receipts
+	// strictly and answers 400; resend without them so it still records this node.
+	if r.postPolicyReceipt(report) == http.StatusBadRequest && (report.MaxSchema != 0 || report.ProfileMismatch) {
+		report.MaxSchema, report.ProfileMismatch = 0, false
+		r.postPolicyReceipt(report)
+	}
+}
+func (r *clusterRuntime) postPolicyReceipt(report clusterstatus.Report) int {
 	body, err := json.Marshal(report)
 	if err != nil {
-		return
+		return 0
 	}
 	ctx, cancel := context.WithTimeout(r.ctx, 8*time.Second)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, r.spec.Controller.Endpoint+"/v1/policy-receipt", bytes.NewReader(body))
 	if err != nil {
-		return
+		return 0
 	}
 	request.Header.Set("Content-Type", "application/json")
 	response, err := r.relayClient.Do(request)
 	if err != nil {
-		return
+		return 0
 	}
 	defer func() { _ = response.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1024))
+	return response.StatusCode
+}
+
+// schemaV2Ready gates saving schema 2 rule fields; read errors fail closed.
+func (s *clusterPolicyState) schemaV2Ready(ctx context.Context) (bool, error) {
+	view, err := s.store.View(ctx, s.assigned)
+	if err != nil {
+		return false, err
+	}
+	return view.SchemaReady(core.MaxWorkerPolicySchema), nil
 }
