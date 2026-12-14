@@ -40,7 +40,7 @@
                     <input type="hidden" name="action" value="verify_2fa">
                     {{if .username}}
                         <div class="text-center small text-muted mb-3">
-                            {{t .lang "signed_in_as"}} <strong class="text-light">{{.username}}</strong> · <a href="/rauthlogin" class="text-danger">{{t .lang "not_you"}}</a>
+                            {{t .lang "signed_in_as"}} <strong class="text-light">{{.username}}</strong> · <a href="/rauthlogin{{if .rd}}?rd={{.rd}}{{end}}" class="text-danger">{{t .lang "not_you"}}</a>
                         </div>
                     {{end}}
                     <div class="mb-4">
