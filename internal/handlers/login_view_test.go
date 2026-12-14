@@ -4,10 +4,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"rauth/internal/core"
 
 	"github.com/labstack/echo/v5"
+	"github.com/pquerna/otp/totp"
 )
 
 func TestLoginTargetHost(t *testing.T) {
@@ -48,5 +50,21 @@ func TestPageLang(t *testing.T) {
 		if got := pageLang(c); got != tc.want {
 			t.Errorf("pageLang(cookie=%q, accept=%q) = %q, want %q", tc.cookie, tc.accept, got, tc.want)
 		}
+	}
+}
+
+func TestTOTPRecentlyValid(t *testing.T) {
+	const secret = "JBSWY3DPEHPK3PXP"
+	old, err := totp.GenerateCode(secret, time.Now().Add(-90*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !totpRecentlyValid(old, secret) {
+		t.Error("a code from 90 s ago should count as expired, not wrong")
+	}
+	ancient, _ := totp.GenerateCode(secret, time.Now().Add(-10*time.Minute))
+	current, _ := totp.GenerateCode(secret, time.Now())
+	if ancient != current && ancient != old && totpRecentlyValid(ancient, secret) {
+		t.Error("a code from 10 min ago should count as wrong")
 	}
 }

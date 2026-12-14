@@ -201,3 +201,22 @@ document.querySelectorAll('[data-lang]').forEach((btn) => {
         }
     }
 })();
+
+// Busy state: disable the submit button once the form is sent, so a slow
+// link cannot double-submit.
+document.querySelectorAll('form[action^="/rauthlogin"]').forEach((form) => {
+    form.addEventListener('submit', () => {
+        const btn = form.querySelector('button[type="submit"]');
+        if (!btn || btn.disabled) return;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>';
+        btn.append(btn.dataset.busyLabel || '…');
+    });
+});
+
+// Six digits typed or pasted into the code field submit the form. Anything
+// longer or with letters is a recovery code and waits for the button.
+document.getElementById('totp_code')?.addEventListener('input', (e) => {
+    const digits = e.target.value.replace(/\s+/g, '');
+    if (/^\d{6}$/.test(digits)) e.target.form.requestSubmit();
+});

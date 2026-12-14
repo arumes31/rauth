@@ -38,14 +38,20 @@
                 {{if .rd}}<input type="hidden" name="rd" value="{{.rd}}">{{end}}
                 {{if .display2fa}}
                     <input type="hidden" name="action" value="verify_2fa">
+                    {{if .username}}
+                        <div class="text-center small text-muted mb-3">
+                            {{t .lang "signed_in_as"}} <strong class="text-light">{{.username}}</strong> · <a href="/rauthlogin" class="text-danger">{{t .lang "not_you"}}</a>
+                        </div>
+                    {{end}}
                     <div class="mb-4">
                         <label class="form-label text-muted small fw-bold" for="totp_code">{{t .lang "verify_code"}}</label>
                         <div class="input-group">
                             <span class="input-group-text bg-transparent border-end-0 text-muted"><i class="bi bi-shield-lock"></i></span>
-                            <input type="text" class="form-control border-start-0 ps-0" id="totp_code" name="totp_code" placeholder="000000" required autofocus autocomplete="one-time-code">
+                            <input type="text" class="form-control border-start-0 ps-0" id="totp_code" name="totp_code" placeholder="000000" required autofocus autocomplete="one-time-code" aria-describedby="totp-hint">
                         </div>
+                        <div id="totp-hint" class="extra-small text-muted mt-1">{{t .lang "totp_hint"}}</div>
                     </div>
-                    <button type="submit" class="btn btn-primary w-100 py-2"{{if .retryAfter}} data-retry-after="{{.retryAfter}}"{{end}}>{{t .lang "verify_identity"}}</button>
+                    <button type="submit" class="btn btn-primary w-100 py-2" data-busy-label="{{t .lang "verifying"}}"{{if .retryAfter}} data-retry-after="{{.retryAfter}}" data-retry-label="{{t .lang "retry_in"}}"{{end}}>{{t .lang "verify_identity"}}</button>
                 {{else}}
                     <input type="hidden" name="action" value="login">
                     <div class="mb-3">
@@ -69,7 +75,7 @@
                         {{end}}
                     </div>
                     <div class="d-grid gap-2">
-                        <button type="submit" class="btn btn-primary btn-glitch py-3"{{if .retryAfter}} data-retry-after="{{.retryAfter}}" data-retry-label="{{t .lang "retry_in"}}"{{end}}>{{t .lang "access_system"}}</button>
+                        <button type="submit" class="btn btn-primary btn-glitch py-3" data-busy-label="{{t .lang "signing_in"}}"{{if .retryAfter}} data-retry-after="{{.retryAfter}}" data-retry-label="{{t .lang "retry_in"}}"{{end}}>{{t .lang "access_system"}}</button>
 
                         <button type="button" id="webauthn-login" class="btn btn-outline-danger py-2 mt-2">
                             <i class="bi bi-shield-lock me-2"></i>{{t .lang "use_key"}}

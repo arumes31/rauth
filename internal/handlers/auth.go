@@ -654,17 +654,18 @@ func (h *AuthHandler) reserve2FAAttempt(username string) bool {
 	return !exceeded
 }
 
-func (h *AuthHandler) handle2FAFailure(c *echo.Context, username, clientIP string) error {
+func (h *AuthHandler) handle2FAFailure(c *echo.Context, username, clientIP, message string) error {
 	core.SecondFactorTotal.WithLabelValues("failed").Inc()
 	core.LogAudit("2FA_FAILED", username, clientIP, nil)
 
 	if !h.checkIPFailureLimit(clientIP) {
-		return h.loginPage(c, http.StatusTooManyRequests, map[string]interface{}{"error": "Too many failed attempts. Please try again later.", "retryAfter": h.Cfg.RateLimitLoginFailIPDecay, "csrf": c.Get("csrf"), "display2fa": true, "rd": getRD(c)})
+		return h.loginPage(c, http.StatusTooManyRequests, map[string]interface{}{"error": "Too many failed attempts. Please try again later.", "retryAfter": h.Cfg.RateLimitLoginFailIPDecay, "csrf": c.Get("csrf"), "display2fa": true, "username": username, "rd": getRD(c)})
 	}
 
 	return h.loginPage(c, http.StatusOK, map[string]interface{}{
 		"display2fa": true,
-		"error":      "Invalid 2FA code",
+		"username":   username,
+		"error":      message,
 		"csrf":       c.Get("csrf"),
 		"rd":         getRD(c),
 	})
@@ -676,7 +677,8 @@ func (h *AuthHandler) Verify2FA(c *echo.Context) error {
 		return err
 	}
 
-	code := c.FormValue("totp_code")
+	// Authenticator apps often show "123 456"; recovery codes ignore spaces too.
+	code := strings.Join(strings.Fields(c.FormValue("totp_code")), "")
 	username, pendingToken, authGen, err := h.validatePendingToken(c, "rauth_2fa_pending", core.PendingSecondFactor)
 	if err != nil {
 		return c.Redirect(http.StatusFound, "/rauthlogin")
@@ -689,7 +691,7 @@ func (h *AuthHandler) Verify2FA(c *echo.Context) error {
 	}
 
 	if !h.reserve2FAAttempt(username) {
-		return h.loginPage(c, http.StatusTooManyRequests, map[string]interface{}{"error": "Too many failed attempts. Please try again later.", "retryAfter": h.Cfg.RateLimitLoginFailUserDecay, "csrf": c.Get("csrf"), "display2fa": true, "rd": getRD(c)})
+		return h.loginPage(c, http.StatusTooManyRequests, map[string]interface{}{"error": "Too many failed attempts. Please try again later.", "retryAfter": h.Cfg.RateLimitLoginFailUserDecay, "csrf": c.Get("csrf"), "display2fa": true, "username": username, "rd": getRD(c)})
 	}
 
 	// An unreadable stored secret disables TOTP validation (fail closed) but
@@ -700,7 +702,8 @@ func (h *AuthHandler) Verify2FA(c *echo.Context) error {
 		core.LogAudit("2FA_REPLAY_BLOCKED", username, clientIP, nil)
 		return h.loginPage(c, http.StatusUnauthorized, map[string]interface{}{
 			"display2fa": true,
-			"error":      "Invalid 2FA code",
+			"username":   username,
+			"error":      "That code was already used. Wait for the next one.",
 			"csrf":       c.Get("csrf"),
 			"rd":         getRD(c),
 		})
@@ -715,7 +718,11 @@ func (h *AuthHandler) Verify2FA(c *echo.Context) error {
 		return h.handle2FASuccess(c, username, clientIP, pendingToken, authGen, usedRecovery, &userRecord)
 	}
 
-	return h.handle2FAFailure(c, username, clientIP)
+	if secret != "" && totpRecentlyValid(code, secret) {
+		return h.handle2FAFailure(c, username, clientIP, "That code has expired. Enter the one your app shows now.")
+	}
+
+	return h.handle2FAFailure(c, username, clientIP, "Invalid 2FA code")
 }
 
 func (h *AuthHandler) Setup2FA(c *echo.Context) error {
@@ -957,4 +964,18 @@ func denyRequestPolicy(c *echo.Context, reason string) error {
 	}
 	c.Response().Header().Set("X-RAuth-Admin", "0")
 	return c.NoContent(http.StatusForbidden)
+}
+
+// totpRecentlyValid reports whether code was valid within the last two
+// minutes, to tell a stale code apart from a wrong one. It never grants access.
+func totpRecentlyValid(code, secret string) bool {
+	for back := 2; back <= 4; back++ {
+		ok, err := totp.ValidateCustom(code, secret, time.Now().Add(-time.Duration(back)*30*time.Second), totp.ValidateOpts{
+			Period: 30, Skew: 0, Digits: otp.DigitsSix, Algorithm: otp.AlgorithmSHA1,
+		})
+		if err == nil && ok {
+			return true
+		}
+	}
+	return false
 }

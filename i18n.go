@@ -19,6 +19,11 @@ var messages = map[string]map[string]string{ // #nosec G101 -- UI labels such as
 		"secure_session":  "Secure Session",
 		"lost_device":     "Lost your device? Sign in with your password, then enter a recovery code instead of the verification code.",
 		"lost_device_cta": "Lost your device?",
+		"signed_in_as":    "Signing in as",
+		"not_you":         "Not you?",
+		"totp_hint":       "Paste or type the 6-digit code. A recovery code works here too.",
+		"verifying":       "Verifying…",
+		"signing_in":      "Signing in…",
 	},
 	"de": { // #nosec G101 -- UI labels, not credentials
 		"signing_in_to":   "Anmeldung bei",
@@ -36,6 +41,11 @@ var messages = map[string]map[string]string{ // #nosec G101 -- UI labels such as
 		"secure_session":  "Sichere Sitzung",
 		"lost_device":     "Gerät verloren? Melde dich mit deinem Passwort an und gib statt des Bestätigungscodes einen Wiederherstellungscode ein.",
 		"lost_device_cta": "Gerät verloren?",
+		"signed_in_as":    "Anmeldung als",
+		"not_you":         "Nicht du?",
+		"totp_hint":       "6-stelligen Code einfügen oder eingeben. Ein Wiederherstellungscode funktioniert hier auch.",
+		"verifying":       "Wird geprüft…",
+		"signing_in":      "Anmeldung…",
 	},
 }
 
