@@ -18,3 +18,9 @@
 14. **Connection Limits**: Read, write and idle timeouts on the HTTP server stop slow clients from exhausting the forward-auth gate.
 
 To report a vulnerability, see [SECURITY.md](../SECURITY.md).
+
+## Passkeys and browser support
+
+Passkeys use discoverable credentials, so a hardware key can sign in without typing a username. They work in Chrome 67+, Edge 79+, Firefox 60+ and Safari 13+. Hardware keys (YubiKey) work on every platform; platform authenticators (Touch ID, Windows Hello) need OS support.
+
+The admin console has a command palette (<kbd>Ctrl</kbd>+<kbd>K</kbd>) for jumping between pages and users.

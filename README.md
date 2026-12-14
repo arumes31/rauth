@@ -76,7 +76,7 @@ You need Docker with Compose, a domain with HTTPS (passkeys need a secure contex
 
 ```bash
 git clone https://github.com/arumes31/rauth.git && cd rauth
-cp example.env .env   # set SERVER_SECRET, COOKIE_DOMAIN, PUBLIC_URL, MAXMIND_*, INITIAL_*, REDIS_PASSWORD, POSTGRES_PASSWORD
+cp example.env .env   # set SERVER_SECRET, COOKIE_DOMAIN, PUBLIC_URL, MAXMIND_*, INITIAL_* (clear INITIAL_2FA_SECRET unless you set a real one), REDIS_PASSWORD, POSTGRES_PASSWORD
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
@@ -92,7 +92,7 @@ The image is `ghcr.io/arumes31/rauth-auth`, built for `linux/amd64` and `linux/a
 [`docker-compose.ghcr.yml`](docker-compose.ghcr.yml) runs RAuth with Redis and PostgreSQL. The important lines:
 
 ```yaml
-services:
+services:                                       # simplified; see the full file
   rauth-auth-service:
     image: ghcr.io/arumes31/rauth-auth:latest   # pin a version tag in production
     restart: unless-stopped
@@ -130,8 +130,9 @@ docker run -d --name rauth -p 127.0.0.1:5980:8080 -v "$PWD/geoip-data:/app/geoip
 | `X.Y.Z` | A tagged release (none yet). Pin one in production once they exist. |
 | `X.Y` | The newest patch release of that minor version. |
 | `stable` | The build promoted after it ran in production. |
-| `latest`, `main` | The newest build of `main`. |
-| `sha-<commit>` | One exact commit. |
+| `latest` | The newest build of `main`, or the newest release. |
+| `main` | The newest build of `main`. |
+| `sha-<commit>` | One exact commit (full 40-character SHA). |
 
 To update, back up the PostgreSQL volume, then run `docker compose -f docker-compose.ghcr.yml pull && docker compose -f docker-compose.ghcr.yml up -d`. Migrations run at start.
 
@@ -141,7 +142,7 @@ To update, back up the PostgreSQL volume, then run `docker compose -f docker-com
 - **`denied` on pull:** the package must be public, or log in with `echo $CR_PAT | docker login ghcr.io -u USERNAME --password-stdin` using a token with `read:packages`.
 - **Apple Silicon:** the `arm64` image is pulled automatically.
 - **Permission denied on `geoip-data`:** the container runs as UID `10001`; `chown -R 10001:10001 geoip-data`.
-- **Logs:** `docker logs -f rauth-auth-service`.
+- **Logs:** `docker logs -f rauth-auth-service` (or `docker logs -f rauth` for the `docker run` example).
 
 More in [docs/troubleshooting.md](docs/troubleshooting.md).
 
@@ -177,7 +178,8 @@ RAuth reads environment variables. [`example.env`](example.env) lists every one 
 | `SERVER_SECRET` | | yes | 32+ characters; encrypts tokens and TOTP secrets. |
 | `PUBLIC_URL` | `http://localhost:5980` | yes | Where users reach RAuth; also the default passkey origin. |
 | `COOKIE_DOMAIN` | | yes | Domain your apps share, e.g. `example.com`. |
-| `INITIAL_USER` / `INITIAL_PASSWORD` | `admin` / | yes | First admin, created on first start. |
+| `INITIAL_USER` | `admin` | | First admin username, created on first start. |
+| `INITIAL_PASSWORD` | | yes | First admin password. |
 | `REDIS_PASSWORD`, `POSTGRES_PASSWORD` | | yes | Passwords for the bundled Redis and PostgreSQL. |
 | `MAXMIND_ACCOUNT_ID`, `MAXMIND_LICENSE_KEY` | | yes | Free GeoLite2 account for country lookups. |
 | `TRUSTED_PROXIES` | | | Proxies allowed to set the client IP headers. |
