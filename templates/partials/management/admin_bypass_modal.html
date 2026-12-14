@@ -60,6 +60,11 @@
  {{else}}<p class="small text-muted">Add and refresh a feed in IP Feeds first.</p>{{end}}
 </div>
  </fieldset>
+ {{template "admin_bypass_v2_fields" .}}
+                    <div class="small mt-3" data-bypass-diff hidden>
+                        <div class="fw-semibold mb-1">Changes to save</div>
+                        <ul class="mb-0 ps-3" data-bypass-diff-list></ul>
+                    </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-ghost" data-bs-dismiss="modal">Cancel</button>

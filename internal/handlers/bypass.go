@@ -24,15 +24,28 @@ func bypassUnlockKey(token string) string { return "bypass_unlock:" + token }
 type BypassRuleView struct {
 	core.BypassRule
 	Scope string
+	// LastMatch is the Unix time this node last matched the rule (0: never
+	// since it started).
+	LastMatch int64
 }
 
 func bypassRuleViews() []BypassRuleView {
 	rules := core.ListBypassRules()
 	views := make([]BypassRuleView, len(rules))
 	for i, r := range rules {
-		views[i] = BypassRuleView{BypassRule: r, Scope: core.DescribeBypassRule(r)}
+		views[i] = BypassRuleView{BypassRule: r, Scope: core.DescribeBypassRule(r), LastMatch: core.LastRuleMatch(r.Rule)}
 	}
 	return views
+}
+
+// policySchemaV2Ready reports whether the passkey, time window and dry run
+// rule settings can be saved (every cluster node supports policy schema 2).
+func policySchemaV2Ready(c *echo.Context) bool {
+	if core.PolicySchemaV2Ready == nil {
+		return true
+	}
+	ready, err := core.PolicySchemaV2Ready(c.Request().Context())
+	return err == nil && ready
 }
 
 // bypassUnlockRemaining returns how long the current session stays unlocked
@@ -174,8 +187,7 @@ func (h *AdminHandler) DeleteBypassRule(c *echo.Context) error {
 	}
 
 	raw := strings.TrimSpace(c.FormValue("rule"))
-	before := bypassRuleBefore(raw)
-	existed, err := core.DeleteBypassRule(raw)
+	removed, existed, err := core.RemoveBypassRule(raw)
 	if err != nil {
 		return adminFormError(err)
 	}
@@ -183,8 +195,15 @@ func (h *AdminHandler) DeleteBypassRule(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, core.ErrBypassNotFound.Error())
 	}
 
-	slog.Warn("Auth bypass rule removed", "admin", admin, "rule", raw)
-	core.LogAudit("ADMIN_BYPASS_RULE_DELETE", admin, c.RealIP(), map[string]interface{}{"rule": raw, "before": before, "after": nil})
+	slog.Warn("Auth bypass rule removed", "admin", admin, "rule", removed.Rule)
+	core.LogAudit("ADMIN_BYPASS_RULE_DELETE", admin, c.RealIP(), map[string]interface{}{"rule": removed.Rule, "before": bypassAuditState(removed), "after": nil})
+	if strings.Contains(c.Request().Header.Get("Accept"), "application/json") {
+		undo, err := core.SealRuleUndo(removed, admin, time.Now())
+		if err != nil {
+			undo = ""
+		}
+		return c.JSON(http.StatusOK, map[string]any{"rule": removed.Rule, "undo": undo, "undo_seconds": 8})
+	}
 	return c.Redirect(http.StatusFound, "/rauthmgmt?success=bypass_deleted#bypass")
 }
 
@@ -193,19 +212,25 @@ func bypassAuditState(r core.BypassRule) map[string]interface{} {
 	return map[string]interface{}{"rule": r.Rule, "action": r.Action, "scope": core.DescribeBypassRule(r), "policy": r.RulePolicy, "note": r.Note}
 }
 
-// bypassRuleBefore returns the UI rule raw names, for the audit log of a
-// delete (nil if it is unknown).
-func bypassRuleBefore(raw string) map[string]interface{} {
-	p, err := core.ParseBypassRule(raw)
+// RestoreBypassRule re-adds a rule deleted moments ago (the Undo toast). The
+// token is server-signed and bound to the deleting admin; the rule goes
+// through the normal add path, so every validation and the unlock apply.
+func (h *AdminHandler) RestoreBypassRule(c *echo.Context) error {
+	admin := c.Get("username").(string)
+	if herr := requireBypassUnlock(c); herr != nil {
+		return herr
+	}
+	stored, err := core.OpenRuleUndo(c.FormValue("undo"), admin, time.Now())
 	if err != nil {
-		return nil
+		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
-	for _, r := range core.ListBypassRules() {
-		if r.Rule == p.Rule && r.Source == "ui" {
-			return bypassAuditState(r)
-		}
+	rule, err := core.AddBypassRule(stored.Rule, stored.Action, stored.Note, admin, stored.RulePolicy)
+	if err != nil {
+		return adminFormError(err)
 	}
-	return nil
+	slog.Warn("Auth bypass rule restored", "admin", admin, "rule", rule.Rule, "action", rule.Action)
+	core.LogAudit("ADMIN_BYPASS_RULE_RESTORE", admin, c.RealIP(), map[string]interface{}{"rule": rule.Rule, "before": nil, "after": bypassAuditState(rule)})
+	return c.JSON(http.StatusOK, map[string]any{"rule": rule.Rule})
 }
 
 func bypassPolicyForm(c *echo.Context) ([]core.RulePolicy, error) {
@@ -225,12 +250,25 @@ func bypassPolicyForm(c *echo.Context) ([]core.RulePolicy, error) {
 	if err := c.Request().ParseForm(); err != nil {
 		return nil, err
 	}
+	passkey, dryRun := c.FormValue("require_passkey"), c.FormValue("dry_run")
+	if (passkey != "" && passkey != "on") || (dryRun != "" && dryRun != "on") {
+		return nil, errors.New("invalid policy option")
+	}
+	start, end, zone := strings.TrimSpace(c.FormValue("window_start")), strings.TrimSpace(c.FormValue("window_end")), strings.TrimSpace(c.FormValue("window_zone"))
+	if (start != "" || end != "") && zone == "" {
+		zone = core.DefaultWindowZone()
+	}
 	policy, err := core.NormalizeRulePolicy(core.RulePolicy{
 		DefaultFeedConfigured: c.FormValue("default_feed_present") == "1",
 		CountryMode:           c.FormValue("country_mode"),
 		AllowedCountries:      c.Request().PostForm["allowed_countries"],
 		BlockedFeedIDs:        c.Request().PostForm["blocked_feed_ids"],
 		AllowPrivateNetworks:  private == "on",
+		RequirePasskey:        passkey == "on",
+		WindowStart:           start,
+		WindowEnd:             end,
+		WindowZone:            zone,
+		DryRun:                dryRun == "on",
 	})
 	if err != nil {
 		return nil, err

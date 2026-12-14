@@ -2,7 +2,7 @@ import { initAuditCsv } from './management/audit-csv.js';
 import { initPolicySync } from './management/policy-sync.js';
 import { initCluster } from './management/cluster.js';
 import { initPolicyPreview } from './management/policy-preview.js';
-import { initPolicyForms } from './management/policies.js';
+import { initBypassDiff, initBypassUndo, initPolicyForms } from './management/policies.js';
 import { initLiveFeed } from './management/live-feed.js';
 // Management console (/rauthmgmt).
 import { $, $$, alertDialog, initConsole, setFieldValue, showModal, showSection } from './console/index.js';
@@ -24,6 +24,7 @@ const messages = {
     'bypass_added': 'Public access rule added.',
     'bypass_deleted': 'Public access rule removed.',
     'bypass_updated': 'Public access rule updated.',
+    'bypass_restored': 'Public access rule restored.',
     'bypass_unlocked': 'Public access changes unlocked for 15 minutes.',
     'bypass_locked': 'Public access changes locked.'
 };
@@ -32,7 +33,7 @@ const successSection = {
  'feed_added':'ip-feeds','feed_updated':'ip-feeds','feed_deleted':'ip-feeds','feed_refreshed':'ip-feeds',
     '2fa_reset': 'users', '2fa_reminder_sent': 'overview', 'password_changed': 'users', 'email_updated': 'users',
     'user_created': 'users', 'user_deleted': 'users', 'bulk_done': 'users', 'bulk_partial': 'users', 'session_terminated': 'sessions',
-    'bypass_added': 'bypass', 'bypass_deleted': 'bypass', 'bypass_updated': 'bypass',
+    'bypass_added': 'bypass', 'bypass_deleted': 'bypass', 'bypass_updated': 'bypass', 'bypass_restored': 'bypass',
     'bypass_unlocked': 'bypass', 'bypass_locked': 'bypass'
 };
 
@@ -140,6 +141,8 @@ function initBulkUsers() {
 }
 
 function initBypassEditor() {
+    const resetDiff = initBypassDiff();
+    initBypassUndo();
     $$('.bypass-edit').forEach(btn => btn.addEventListener('click', () => {
         $('#editBypassOriginal').value = btn.dataset.rule;
         $('#editBypassRule').value = btn.dataset.rule;
@@ -155,7 +158,16 @@ function initBypassEditor() {
         fields.querySelector('[data-country-search]').value = '';
         fields.querySelectorAll('[data-country-option]').forEach(label => { label.hidden = false; });
         fields.querySelector('[data-country-search]').setCustomValidity('');
+        const v2 = $('#editBypassModal [data-policy-v2]');
+        if (v2) {
+            v2.querySelector('[name="require_passkey"]').checked = btn.dataset.passkey === 'true';
+            v2.querySelector('[name="window_start"]').value = btn.dataset.windowStart || '';
+            v2.querySelector('[name="window_end"]').value = btn.dataset.windowEnd || '';
+            v2.querySelector('[name="window_zone"]').value = btn.dataset.windowZone || '';
+            v2.querySelector('[name="dry_run"]').checked = btn.dataset.dryRun === 'true';
+        }
         fields.querySelector('[name="country_mode"]').dispatchEvent(new Event('change'));
+        resetDiff?.();
         showModal('editBypassModal');
     }));
 }
