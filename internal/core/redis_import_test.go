@@ -58,7 +58,7 @@ func TestImportFromRedis(t *testing.T) {
 	alice, err := GetUser("alice")
 	require.NoError(t, err)
 	assert.Equal(t, User{Username: "alice", Password: "$2a$hash", Email: "a@example.com", Groups: "default",
-		IsAdmin: "1", TwoFactor: "enc:abc", UID: aliceUID, CreatedAt: 1700000000}, alice)
+		IsAdmin: "1", TwoFactor: "enc:abc", UID: aliceUID, CreatedAt: 1700000000, LoginNotify: true}, alice)
 	bob, err := GetUser("bob")
 	require.NoError(t, err)
 	assert.Equal(t, "0", bob.IsAdmin)
