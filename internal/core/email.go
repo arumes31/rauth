@@ -284,3 +284,16 @@ func Send2FAModifiedNotification(opts TwoFactorNotificationOptions) {
 	_ = SendEmail(opts.Email, subject, body)
 
 }
+
+// Send2FASetupReminder asks a user to set up two-factor authentication. It
+// returns the send error so the admin who asked for it sees a failure.
+func Send2FASetupReminder(email, username string) error {
+	subject := "[RAuth] Please set up two-factor authentication"
+	body := fmt.Sprintf(`
+		<h2>Set up two-factor authentication</h2>
+		<p>Hello <strong>%s</strong>,</p>
+		<p>An administrator asked you to protect your account with a second factor (an authenticator app or a passkey).</p>
+		<a href="%s/rauthprofile" class="btn">Open my profile</a>
+	`, html.EscapeString(username), LoadConfig().PublicURL)
+	return SendEmail(email, subject, body)
+}

@@ -694,6 +694,7 @@ func setupRoutesWithStats(e *echo.Echo, cfg *core.Config, worker bool, readStatu
 		admin.POST("/user/create", adminHandler.CreateUser)
 		admin.POST("/user/delete", adminHandler.DeleteUser)
 		admin.POST("/user/reset-2fa", adminHandler.ResetUser2FA)
+		admin.POST("/user/remind-2fa", adminHandler.Remind2FA)
 		admin.POST("/user/change-password", adminHandler.ChangeUserPassword)
 		admin.POST("/user/update-email", adminHandler.UpdateUserEmail)
 		admin.POST("/session/invalidate", adminHandler.InvalidateSession)

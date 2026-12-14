@@ -62,7 +62,7 @@ func (h *AdminHandler) Dashboard(c *echo.Context) error {
 	rules := bypassRuleViews()
 	userViews, stats := buildAdminView(users, sessions, logs, rules)
 
-	return c.Render(http.StatusOK, "management.html", map[string]interface{}{
+	data := map[string]interface{}{
 		"username":         c.Get("username"),
 		"cluster_enabled":  h.ReadPolicyStatus != nil,
 		"root_user":        h.Cfg.InitialUser,
@@ -80,7 +80,11 @@ func (h *AdminHandler) Dashboard(c *echo.Context) error {
 		"bypass_uri_hdr":   h.Cfg.AuthBypassURIHeader,
 		"admin_has_2fa":    adminHas2FA,
 		"bypass_unlock_m":  bypassUnlockMinutes(c),
-	})
+	}
+	for k, v := range h.overviewData(c) {
+		data[k] = v
+	}
+	return c.Render(http.StatusOK, "management.html", data)
 }
 
 func (h *AdminHandler) CreateUser(c *echo.Context) error {
