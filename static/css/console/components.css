@@ -313,3 +313,13 @@ a.stat:hover { border-color: var(--rc-border-strong); color: var(--rc-text); tra
     .live-feed-table td:nth-child(3), .live-feed-table td:nth-child(4) { order: 2; }
     .live-feed-table td:last-child { justify-self: end; }
 }
+
+/* Overview headline sentence and the failed sign-in sparkline. */
+.overview-headline { display: flex; align-items: center; gap: 0.6rem; margin: 0 0 1rem; padding: 0.75rem 1rem; border: 1px solid var(--rc-border); border-radius: var(--rc-radius); background: var(--rc-surface); }
+.overview-headline > .bi { color: var(--rc-accent); }
+.text-ok { color: var(--rc-ok); }
+.text-warn { color: var(--rc-warn); }
+.sparkline { display: flex; align-items: flex-end; gap: 3px; height: 22px; margin-top: 0.35rem; }
+.sparkline .bar { flex: 1; min-height: 2px; background: var(--rc-border-strong); border-radius: 2px; }
+.sparkline .bar.hot { background: var(--rc-accent); }
+.checklist form { display: inline; }

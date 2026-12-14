@@ -56,3 +56,39 @@ code { color: #fda4a4; font-size: 0.85em; }
 .text-faint { color: var(--rc-faint) !important; }
 .small-caps { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; color: var(--rc-muted); }
 a { text-decoration: none; }
+
+/* Light variant of the same tokens; theme.js picks it from the system setting or the top bar toggle. */
+[data-bs-theme=light] {
+    --rc-bg: #f6f6f8;
+    --rc-surface: #ffffff;
+    --rc-surface-2: #f0f0f3;
+    --rc-surface-3: #e6e6eb;
+    --rc-border: #dcdce3;
+    --rc-border-strong: #c4c4ce;
+    --rc-text: #18181b;
+    --rc-muted: #5b5b66;
+    --rc-faint: #7c7c88;
+    --rc-accent: #dc2626;
+    --rc-accent-hover: #b91c1c;
+    --rc-accent-soft: rgba(220, 38, 38, 0.1);
+    --rc-accent-line: rgba(220, 38, 38, 0.35);
+    --rc-ok: #15803d;
+    --rc-ok-soft: rgba(21, 128, 61, 0.1);
+    --rc-warn: #a16207;
+    --rc-warn-soft: rgba(161, 98, 7, 0.1);
+    --rc-info: #0369a1;
+    --rc-info-soft: rgba(3, 105, 161, 0.1);
+    --bs-primary-rgb: 220, 38, 38;
+    --bs-link-color-rgb: 220, 38, 38;
+}
+[data-bs-theme=light] code { color: #b91c1c; }
+/* Text colours that are hard-coded for the dark surfaces elsewhere. */
+[data-bs-theme=light] .chip.ok, [data-bs-theme=light] .event-ok { color: var(--rc-ok); }
+[data-bs-theme=light] .chip.warn, [data-bs-theme=light] .event-admin { color: var(--rc-warn); }
+[data-bs-theme=light] .chip.danger, [data-bs-theme=light] .event-bad, [data-bs-theme=light] .btn-icon.danger:hover { color: var(--rc-accent); }
+[data-bs-theme=light] .chip.info, [data-bs-theme=light] .event-info { color: var(--rc-info); }
+[data-bs-theme=light] .nav-item-link.active, [data-bs-theme=light] .nav-pills-sm .nav-link.active { color: var(--rc-accent); }
+[data-bs-theme=light] .data-table tbody tr[data-row]:hover { background: rgba(0, 0, 0, 0.025); }
+[data-bs-theme=light] .detail-pre { color: #047857; }
+[data-bs-theme=light] .btn-outline-danger { --bs-btn-color: var(--rc-accent); }
+[data-bs-theme=light] .nav-item-link.active .count { color: var(--rc-accent); }

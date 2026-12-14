@@ -1,6 +1,13 @@
 {{/* Overview: headline stats, items needing attention and recent activity. */}}
 {{define "admin_overview"}}
 <section data-panel="overview" data-title="Overview">
+    {{with .headline}}
+    <p class="overview-headline" data-headline>
+        <i class="bi bi-activity"></i>
+        <span>In the last 24 hours, <strong>{{.AllowRate}}%</strong> of {{.Total}} request(s) were allowed{{if .HasPrior}}{{if eq .Change 0}}, the same as the day before{{else if gt .Change 0}}, <span class="text-ok">up {{.Change}} point(s)</span> from the day before{{else}}, <span class="text-warn">down {{.AbsChange}} point(s)</span> from the day before{{end}}{{end}}.</span>
+        <a href="/rauthmgmt/stats" class="ms-auto small">Open Stats</a>
+    </p>
+    {{end}}
     {{with .stats}}
     <div class="stats">
         <a href="#users" class="stat" data-goto="users">
@@ -18,16 +25,35 @@
             <span class="value">{{.With2FA}}<span class="text-faint fs-6"> / {{.Users}}</span></span>
             <span class="hint">users with TOTP enabled</span>
         </a>
+        {{if $.passkey_known}}
+        <a href="#users" class="stat {{if lt $.passkey_users .Users}}warn{{else}}ok{{end}}" data-goto="users">
+            <span class="label"><i class="bi bi-fingerprint"></i>Passkey coverage</span>
+            <span class="value">{{$.passkey_users}}<span class="text-faint fs-6"> / {{.Users}}</span></span>
+            <span class="hint">users with a phishing-resistant passkey</span>
+        </a>
+        {{end}}
         <a href="#audit" class="stat {{if .FailedLogins}}danger{{end}}" data-goto="audit">
             <span class="label"><i class="bi bi-exclamation-octagon"></i>Failed sign-ins</span>
             <span class="value">{{.FailedLogins}}</span>
             <span class="hint">in the last 100 audit events</span>
+            {{with $.failed_spark}}
+            <span class="sparkline" role="img" aria-label="Failed sign-ins per day over the last 7 days (UTC):{{range .}} {{.Day}} {{.Count}};{{end}}">
+                {{range .}}<span class="bar{{if .Count}} hot{{end}}" style="height: {{.Height}}%" title="{{.Day}}: {{.Count}}"></span>{{end}}
+            </span>
+            {{end}}
         </a>
         <a href="#bypass" class="stat {{if .PublicRules}}warn{{end}}" data-goto="bypass">
             <span class="label"><i class="bi bi-globe2"></i>Public access rules</span>
             <span class="value">{{.PublicRules}}</span>
             <span class="hint">hosts or paths without login</span>
         </a>
+        {{with $.cluster_tile}}
+        <a href="/rauthmgmt/stats" class="stat {{if and .Available .Quorum}}ok{{else}}danger{{end}}">
+            <span class="label"><i class="bi bi-hdd-network"></i>Cluster health</span>
+            <span class="value">{{.HealthyVoters}}<span class="text-faint fs-6"> healthy node(s)</span></span>
+            <span class="hint">{{if not .Available}}health report unavailable{{else if .Quorum}}quorum available{{else}}quorum lost{{end}}</span>
+        </a>
+        {{end}}
     </div>
     {{end}}
 
@@ -47,9 +73,26 @@
                         <div class="fw-semibold">{{.Username}}</div>
                         <div class="cell-sub">No TOTP yet. They are asked to set it up at their next password sign-in.</div>
                     </div>
+                    {{if and .Email $.smtp_configured}}
+                    <form method="POST" action="/rauthmgmt/user/remind-2fa" data-confirm="Email {{.Username}} a reminder to set up two-factor authentication?" data-confirm-title="Send reminder" data-confirm-icon="bi-envelope" data-confirm-btn="Send">
+                        <input type="hidden" name="csrf" value="{{$.csrf}}">
+                        <input type="hidden" name="username" value="{{.Username}}">
+                        <button type="submit" class="btn btn-ghost btn-sm">Send reminder</button>
+                    </form>
+                    {{end}}
                     <button type="button" class="btn btn-ghost btn-sm" data-edit-user data-username="{{.Username}}" data-email="{{.Email}}" data-has2fa="0" data-sessions="{{.Sessions}}">Open</button>
                 </li>
                 {{end}}{{end}}
+                {{range .expiring_nodes}}
+                <li>
+                    <span class="dot todo"><i class="bi bi-patch-exclamation"></i></span>
+                    <div class="grow">
+                        <div class="fw-semibold">Cluster {{.Role}} node enrollment expires <time data-ts="{{.ExpiresAt.Unix}}">{{.ExpiresAt.UTC.Format "2006-01-02 15:04 UTC"}}</time></div>
+                        <div class="cell-sub mono">{{.NodeID}}</div>
+                    </div>
+                    {{if $.cluster_enabled}}<button type="button" class="btn btn-ghost btn-sm" data-goto="policy-sync">Review</button>{{end}}
+                </li>
+                {{end}}
                 {{with .stats}}{{if .FailedLogins}}
                 <li>
                     <span class="dot todo"><i class="bi bi-exclamation-octagon"></i></span>

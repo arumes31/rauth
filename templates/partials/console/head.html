@@ -10,6 +10,7 @@
     <link href="/static/css/console/layout.css" rel="stylesheet">
     <link href="/static/css/console/components.css" rel="stylesheet">
     <link href="/static/css/console/overlays.css" rel="stylesheet">
+    <script src="/static/js/console/theme.js"></script>
 {{end}}
 
 {{/* Top bar with the page title and the command palette button. */}}
@@ -17,6 +18,7 @@
         <header class="topbar">
             <h1 id="pageTitle">Overview</h1>
             <div class="actions">
+                <button type="button" class="btn-icon" data-theme-toggle title="Switch theme" aria-label="Switch theme"><i class="bi bi-moon-stars"></i></button>
                 <button type="button" class="palette-btn" data-open-palette title="Command palette">
                     <i class="bi bi-search"></i><span class="label">Search commands</span><span class="kbd">Ctrl K</span>
                 </button>

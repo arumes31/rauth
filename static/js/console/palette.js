@@ -4,7 +4,7 @@
 // #commandInput is a combobox controlling the #commandResults listbox; the
 // active option is exposed through aria-activedescendant / aria-selected and
 // is always the command Enter runs.
-import { $, $$, escapeHtml } from './dom.js';
+import { $, $$ } from './dom.js';
 
 export function initPalette(commands) {
     const el = $('#commandPalette');
@@ -37,7 +37,17 @@ export function initPalette(commands) {
             opt.id = `command-option-${i}`;
             opt.className = 'command-option';
             opt.setAttribute('role', 'option');
-            opt.innerHTML = `<span><i class="bi ${escapeHtml(c.icon || 'bi-chevron-right')} me-2" aria-hidden="true"></i>${escapeHtml(c.name)}</span><span class="kbd" aria-hidden="true">${escapeHtml(c.cmd)}</span>`;
+            // Names can carry usernames and rules, so build the option with textContent only.
+            const label = document.createElement('span');
+            const icon = document.createElement('i');
+            icon.className = `bi ${c.icon || 'bi-chevron-right'} me-2`;
+            icon.setAttribute('aria-hidden', 'true');
+            label.append(icon, document.createTextNode(c.name));
+            const kbd = document.createElement('span');
+            kbd.className = 'kbd';
+            kbd.setAttribute('aria-hidden', 'true');
+            kbd.textContent = c.cmd;
+            opt.append(label, kbd);
             opt.addEventListener('click', () => run(c));
             opt.addEventListener('mousemove', () => { if (focus !== i) { focus = i; syncActive(); } });
             results.appendChild(opt);

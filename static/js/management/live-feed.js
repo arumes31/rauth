@@ -66,13 +66,13 @@ export function initLiveFeed() {
         const timeNode = document.createElement('time');
         if (Number.isFinite(time.getTime())) {
             timeNode.dateTime = time.toISOString(); timeNode.textContent = time.toLocaleTimeString();
-            timeNode.title = time.toLocaleString();
+            timeNode.title = time.toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC');
         } else timeNode.textContent = 'Unknown';
         timeCell.append(timeNode);
         const received = new Date(event.received_at);
         if (Number.isFinite(received.getTime()) && Number.isFinite(time.getTime()) && received - time > 5000) {
             const delayed = document.createElement('span'); delayed.className = 'chip warn ms-1'; delayed.textContent = 'Replayed';
-            delayed.title = `Received ${received.toLocaleString()}`; timeCell.append(delayed);
+            delayed.title = `Received ${received.toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC')}`; timeCell.append(delayed);
         }
         cell('URL', url || 'Not provided by a trusted proxy', 'mono small live-feed-url');
         const nodeCell = cell('Processing node', nodeName, 'small'); nodeCell.title = nodeID || nodeName;

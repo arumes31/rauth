@@ -63,7 +63,7 @@ export function initWidgets() {
         const ts = parseInt(el.dataset.ts, 10);
         if (!ts) return;
         const d = new Date(ts * 1000);
-        el.title = d.toLocaleString();
+        el.title = d.toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC');
         el.dateTime = d.toISOString();
         el.textContent = relTime(ts);
     });
