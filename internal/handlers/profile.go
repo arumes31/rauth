@@ -83,14 +83,16 @@ func securityScore(hasTOTP bool, passkeys int, recoveryCodes int64) int {
 func unusualSignIns(logs []core.AuditLog) []bool {
 	flags := make([]bool, len(logs))
 	countries, devices := map[string]bool{}, map[string]bool{}
+	sawDevice := false // older events carry no device; judge devices only once one has
 	for i := len(logs) - 1; i >= 0; i-- {
 		country, _ := logs[i].Details["country"].(string)
 		device, _ := logs[i].Details["device"].(string)
 		if i < len(logs)-1 && strings.HasPrefix(logs[i].Action, "LOGIN_SUCCESS") {
 			// Only two-letter ISO codes are places; labels are known networks.
-			flags[i] = (len(country) == 2 && !countries[country]) || (device != "" && !devices[device])
+			flags[i] = (len(country) == 2 && !countries[country]) || (sawDevice && device != "" && !devices[device])
 		}
 		countries[country], devices[device] = true, true
+		sawDevice = sawDevice || device != ""
 	}
 	return flags
 }

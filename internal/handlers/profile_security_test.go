@@ -34,4 +34,8 @@ func TestUnusualSignIns(t *testing.T) {
 	}
 	assert.Equal(t, []bool{false, true, false, true, false, false}, unusualSignIns(logs))
 	assert.Empty(t, unusualSignIns(nil))
+
+	// The first sign-in that records a device after older device-less events is not new.
+	upgrade := []core.AuditLog{ev("LOGIN_SUCCESS", "AT", "Firefox on Linux"), ev("LOGIN_SUCCESS", "AT", "")}
+	assert.Equal(t, []bool{false, false}, unusualSignIns(upgrade))
 }
