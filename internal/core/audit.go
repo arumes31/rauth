@@ -3,12 +3,15 @@ package core
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5"
 )
 
 type AuditLog struct {
@@ -49,6 +52,10 @@ func LogAudit(action, username, ip string, details map[string]interface{}) {
 	}
 }
 
+// auditChainLockID serializes chained inserts across nodes, so each entry
+// links to the one inserted right before it.
+const auditChainLockID = 0x72617564 // "raud"
+
 // insertAuditLog stores one entry. Audit fields can carry attacker input, and
 // Postgres text and jsonb values cannot hold NUL, so NULs are replaced with
 // U+FFFD instead of failing the insert (which would drop the entry).
@@ -56,13 +63,43 @@ func LogAudit(action, username, ip string, details map[string]interface{}) {
 // With linkOwner the entry records the UID of the account currently holding
 // the username, which UserAuditLogs selects by. The Redis import passes
 // false: its entries may belong to an earlier account with the same name.
+//
+// The entry is hash-chained to the newest chained entry (see auditHash). The
+// hash covers details as Postgres prints the stored jsonb, so a verifier can
+// recompute it from the row alone.
 func insertAuditLog(ctx context.Context, db interface {
-	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+	Begin(context.Context) (pgx.Tx, error)
 }, l AuditLog, linkOwner bool) error {
-	_, err := db.Exec(ctx, `INSERT INTO audit_logs (ts, action, username, ip, details, user_uid)
-		VALUES ($1, $2, $3, $4, $5, CASE WHEN $6::boolean THEN (SELECT uid FROM users WHERE username = $3) END)`,
-		l.Timestamp, stripNUL(l.Action), stripNUL(l.Username), stripNUL(l.IP), auditDetailsJSON(l.Details), linkOwner && l.Username != "")
-	return err
+	action, username, ip := stripNUL(l.Action), stripNUL(l.Username), stripNUL(l.IP)
+	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", auditChainLockID); err != nil {
+			return err
+		}
+		var prev []byte
+		err := tx.QueryRow(ctx, "SELECT hash FROM audit_logs WHERE hash IS NOT NULL ORDER BY id DESC LIMIT 1").Scan(&prev)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		var id int64
+		var details string
+		if err := tx.QueryRow(ctx, `INSERT INTO audit_logs (ts, action, username, ip, details, user_uid)
+			VALUES ($1, $2, $3, $4, $5, CASE WHEN $6::boolean THEN (SELECT uid FROM users WHERE username = $3) END)
+			RETURNING id, details::text`,
+			l.Timestamp, action, username, ip, auditDetailsJSON(l.Details), linkOwner && l.Username != "").Scan(&id, &details); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, "UPDATE audit_logs SET prev_hash = $2, hash = $3 WHERE id = $1",
+			id, prev, auditHash(prev, l.Timestamp, action, username, ip, details))
+		return err
+	})
+}
+
+// auditHash is SHA-256 over the previous hash and the row content, encoded as
+// a JSON array so field boundaries are unambiguous.
+func auditHash(prev []byte, ts int64, action, username, ip, details string) []byte {
+	b, _ := json.Marshal([]any{hex.EncodeToString(prev), ts, action, username, ip, details})
+	sum := sha256.Sum256(b)
+	return sum[:]
 }
 
 func stripNUL(s string) string {
@@ -131,7 +168,85 @@ func queryAuditLogs(sql string, args ...any) ([]AuditLog, error) {
 
 // RecentAuditLogs returns the newest entries of the global audit log.
 func RecentAuditLogs(limit int) ([]AuditLog, error) {
-	return queryAuditLogs("SELECT ts, action, username, ip, details FROM audit_logs ORDER BY id DESC LIMIT $1", limit)
+	return FilterAuditLogs(AuditFilter{}, limit)
+}
+
+// AuditFilter narrows the global audit log. Zero fields match everything.
+type AuditFilter struct {
+	Actor        string // exact username
+	ActionPrefix string // e.g. "ADMIN_BYPASS_"
+	Since        int64  // unix seconds, inclusive
+}
+
+// FilterAuditLogs returns the newest entries matching f.
+func FilterAuditLogs(f AuditFilter, limit int) ([]AuditLog, error) {
+	return queryAuditLogs(`SELECT ts, action, username, ip, details FROM audit_logs
+		WHERE ($1 = '' OR username = $1) AND ($2 = '' OR starts_with(action, $2)) AND ts >= $3
+		ORDER BY id DESC LIMIT $4`, f.Actor, f.ActionPrefix, f.Since, limit)
+}
+
+// AuditChainStatus is the result of checking the hash chain.
+type AuditChainStatus struct {
+	Checked   int   // chained entries whose hash and link were checked
+	Unchained int   // entries without a hash after the first chained one
+	BrokenID  int64 // first entry whose hash or link does not match (0 = none)
+}
+
+// OK reports a fully intact chain.
+func (s AuditChainStatus) OK() bool { return s.BrokenID == 0 && s.Unchained == 0 }
+
+type auditChainRow struct {
+	id                            int64
+	ts                            int64
+	action, username, ip, details string
+	prev, hash                    []byte
+}
+
+// VerifyAuditChain checks the newest window entries. The oldest chained entry
+// in the window is the anchor: its link is trusted, since its predecessor may
+// be pruned or outside the window. Entries from before the chain existed are
+// skipped until the first chained one.
+func VerifyAuditChain(ctx context.Context, window int) (AuditChainStatus, error) {
+	rows, err := PG.Query(ctx, `SELECT id, ts, action, username, ip, details::text, prev_hash, hash FROM
+		(SELECT * FROM audit_logs ORDER BY id DESC LIMIT $1) w ORDER BY id`, window)
+	if err != nil {
+		return AuditChainStatus{}, err
+	}
+	defer rows.Close()
+	var list []auditChainRow
+	for rows.Next() {
+		var r auditChainRow
+		if err := rows.Scan(&r.id, &r.ts, &r.action, &r.username, &r.ip, &r.details, &r.prev, &r.hash); err != nil {
+			return AuditChainStatus{}, err
+		}
+		list = append(list, r)
+	}
+	if err := rows.Err(); err != nil {
+		return AuditChainStatus{}, err
+	}
+	return verifyAuditRows(list), nil
+}
+
+// verifyAuditRows checks rows in ascending id order.
+func verifyAuditRows(rows []auditChainRow) AuditChainStatus {
+	var st AuditChainStatus
+	var last []byte
+	for _, r := range rows {
+		if r.hash == nil {
+			if last != nil {
+				st.Unchained++
+			}
+			continue
+		}
+		if (last != nil && !bytes.Equal(r.prev, last)) ||
+			!bytes.Equal(r.hash, auditHash(r.prev, r.ts, r.action, r.username, r.ip, r.details)) {
+			st.BrokenID = r.id
+			return st
+		}
+		last = r.hash
+		st.Checked++
+	}
+	return st
 }
 
 // UserAuditLogs returns the newest entries owned by the account currently

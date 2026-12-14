@@ -5,7 +5,7 @@
         <div class="panel-header">
             <div>
                 <h2>Audit log</h2>
-                <div class="sub">Showing <span data-filter-count="#auditTable">{{len .logs}}</span> of the latest {{len .logs}} events. Click an event for details.</div>
+                <div class="sub">Showing <span data-filter-count="#auditTable">{{len .logs}}</span> of the latest {{len .logs}} {{with .audit_query}}{{if .Active}}matching {{end}}{{end}}events. Click an event for details.</div>
             </div>
             <div class="tools">
                 <div class="search">
@@ -19,8 +19,27 @@
                     <option value="admin">Admin actions</option>
                     <option value="info">Other</option>
                 </select>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="auditCopyCsv" data-csv="#auditTable"><i class="bi bi-clipboard me-1"></i>Copy CSV</button>
             </div>
         </div>
+        {{with .audit_query}}<div class="audit-filters">
+            <form method="get" action="/rauthmgmt#audit" class="search">
+                <i class="bi bi-person"></i>
+                <input type="search" class="form-control" name="audit_actor" value="{{.Actor}}" placeholder="Exact user" aria-label="Filter by user (server-side)">
+                {{if .Action}}<input type="hidden" name="audit_action" value="{{.Action}}">{{end}}
+                {{if .Range}}<input type="hidden" name="audit_range" value="{{.Range}}">{{end}}
+            </form>
+            <div class="chip-row" role="group" aria-label="Event group">
+                {{range .ActionChips}}<a class="chip{{if .Active}} info{{end}}" href="{{.Href}}"{{if .Active}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}
+            </div>
+            <div class="chip-row" role="group" aria-label="Time range">
+                {{range .RangeChips}}<a class="chip{{if .Active}} info{{end}}" href="{{.Href}}"{{if .Active}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}
+            </div>
+            {{if $.audit_chain_err}}<span class="chip warn"><i class="bi bi-link-45deg"></i>Chain not checked</span>
+            {{else if $.audit_chain.BrokenID}}<span class="chip danger" title="Entry {{$.audit_chain.BrokenID}} does not match its hash or link"><i class="bi bi-x-octagon"></i>Chain broken</span>
+            {{else if $.audit_chain.Unchained}}<span class="chip warn" title="{{$.audit_chain.Unchained}} newer entries have no hash"><i class="bi bi-exclamation-triangle"></i>Chain has gaps</span>
+            {{else if $.audit_chain.Checked}}<span class="chip ok" title="Hash chain of the newest {{$.audit_chain.Checked}} chained entries checked"><i class="bi bi-link-45deg"></i>Chain verified</span>{{end}}
+        </div>{{end}}
         <div class="table-wrap">
             <table class="data-table" id="auditTable">
                 <thead>
@@ -35,7 +54,7 @@
                     {{range .logs}}
                     <tr data-row class="clickable" tabindex="0" data-kind="{{eventClass .Action}}"
                         data-search="{{.Action}} {{humanAction .Action}} {{.Username}} {{.IP}} {{.Details.country}}"
-                        data-details="{{.Details | marshal}}" data-details-title="{{humanAction .Action}}">
+                        data-details="{{.Details | marshal}}" data-details-ip="{{.IP}}" data-details-title="{{humanAction .Action}}">
                         <td class="text-muted small text-nowrap"><time data-ts="{{.Timestamp}}">{{.Timestamp | formatTime}}</time></td>
                         <td><span class="event-name event-{{eventClass .Action}}">{{humanAction .Action}}</span></td>
                         <td>

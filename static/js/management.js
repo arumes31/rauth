@@ -1,3 +1,4 @@
+import { initAuditCsv } from './management/audit-csv.js';
 import { initPolicySync } from './management/policy-sync.js';
 import { initCluster } from './management/cluster.js';
 import { initPolicyPreview } from './management/policy-preview.js';
@@ -202,6 +203,7 @@ initBypassEditor();
 initInvites();
 
 initLiveFeed();
+initAuditCsv();
 
 initPolicySync();
 initCluster();

@@ -336,3 +336,8 @@ th[aria-sort="descending"] .th-sort::after { content: " \25BC"; }
 .sparkline .bar { flex: 1; min-height: 2px; background: var(--rc-border-strong); border-radius: 2px; }
 .sparkline .bar.hot { background: var(--rc-accent); }
 .checklist form { display: inline; }
+/* Audit log: server-side filter chips and the hash-chain status. */
+.audit-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding: 0 1rem 0.75rem; }
+.audit-filters .chip-row { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.audit-filters a.chip { text-decoration: none; }
+.audit-filters a.chip:hover { color: var(--rc-text, #fff); }
