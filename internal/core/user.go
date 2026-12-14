@@ -23,17 +23,19 @@ type User struct {
 	TwoFactor string `json:"2fa_secret"`
 	UID       string `json:"uid"`
 	CreatedAt int64  `json:"created_at"`
+	// LoginNotify is false when the user opted out of sign-in emails.
+	LoginNotify bool `json:"-"`
 }
 
 // ErrUserNotFound reports that no account exists with the given name or UID.
 var ErrUserNotFound = errors.New("user not found")
 
-const userColumns = "username, password, email, groups, is_admin, totp_secret, COALESCE(uid::text, ''), created_at"
+const userColumns = "username, password, email, groups, is_admin, totp_secret, COALESCE(uid::text, ''), created_at, login_notify"
 
 func scanUser(row pgx.Row) (User, error) {
 	var u User
 	var admin bool
-	err := row.Scan(&u.Username, &u.Password, &u.Email, &u.Groups, &admin, &u.TwoFactor, &u.UID, &u.CreatedAt)
+	err := row.Scan(&u.Username, &u.Password, &u.Email, &u.Groups, &admin, &u.TwoFactor, &u.UID, &u.CreatedAt, &u.LoginNotify)
 	if isNoRows(err) {
 		return User{}, ErrUserNotFound
 	}
@@ -69,6 +71,12 @@ func ListUsers() ([]User, error) {
 // GetUser reads a user record, returning ErrUserNotFound for unknown names.
 func GetUser(username string) (User, error) {
 	return scanUser(PG.QueryRow(Ctx, "SELECT "+userColumns+" FROM users WHERE username = $1", username))
+}
+
+// SetLoginNotify turns the sign-in notification email on or off for a user.
+func SetLoginNotify(username string, on bool) error {
+	_, err := PG.Exec(Ctx, "UPDATE users SET login_notify = $2 WHERE username = $1", username, on)
+	return err
 }
 
 // UserExists reports whether an account with the given name exists.

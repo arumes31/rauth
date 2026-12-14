@@ -673,6 +673,7 @@ func setupRoutesWithStats(e *echo.Echo, cfg *core.Config, worker bool, readStatu
 	protected.POST("/rauthprofile/passkey/rename", profileHandler.RenamePasskey)
 	protected.POST("/rauthprofile/passkey/revoke", profileHandler.RevokePasskey)
 	protected.POST("/rauthprofile/disable-totp", profileHandler.DisableTOTP)
+	protected.POST("/rauthprofile/login-notify", profileHandler.ToggleLoginNotify)
 	protected.POST("/rauthprofile/recovery/generate", profileHandler.GenerateRecoveryCodes)
 
 	if !worker {

@@ -46,6 +46,10 @@ func TestProfileTemplateRenders(t *testing.T) {
 			"createdAt":     "1700000000",
 			"has2FA":        has2FA,
 			"recoveryCount": int64(2),
+			"recoveryPct":   20,
+			"securityScore": 3,
+			"loginNotify":   true,
+			"unusual":       []bool{true},
 			"sessions": []map[string]string{
 				{"handle": "h1", "token": "PROFILE_BEARER_ONE", "is_current": "1", "friendly_ua": "Firefox", "device_icon": "bi-laptop", "ip": "10.0.0.1", "country": "AT", "created_at": "1700000000", "ttl": "3600"},
 				{"handle": "h2", "token": "PROFILE_BEARER_TWO", "is_current": "0", "friendly_ua": "Safari", "device_icon": "bi-phone", "ip": "10.0.0.2", "country": "Tailscale", "created_at": "1700000100", "ttl": "60"},
@@ -58,6 +62,9 @@ func TestProfileTemplateRenders(t *testing.T) {
 		body := page.String()
 		assert.Contains(t, body, `<meta name="csrf-token" content="test-csrf">`)
 		assert.Contains(t, body, `/static/js/profile.js`)
+		assert.Contains(t, body, "New location or device")
+		assert.Contains(t, body, "Device-bound")
+		assert.Contains(t, body, `/rauthprofile/login-notify`)
 		assert.Contains(t, body, "YubiKey")
 		assert.Contains(t, body, "This device")
 		assert.NotContains(t, body, "PROFILE_BEARER_")

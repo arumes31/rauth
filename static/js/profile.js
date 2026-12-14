@@ -10,13 +10,15 @@ const messages = {
     'totp_disabled': 'Two-factor authentication disabled.',
     'passkey_renamed': 'Passkey renamed.',
     'passkey_revoked': 'Passkey removed.',
-    'recovery_generated': 'New recovery codes generated.'
+    'recovery_generated': 'New recovery codes generated.',
+    'login_notify_saved': 'Sign-in email setting saved.'
 };
 
 const successSection = {
     'sessions_terminated': 'sessions', 'session_terminated': 'sessions',
     'password_changed': 'security', 'totp_disabled': 'security',
-    'passkey_renamed': 'security', 'passkey_revoked': 'security', 'recovery_generated': 'security'
+    'passkey_renamed': 'security', 'passkey_revoked': 'security', 'recovery_generated': 'security',
+    'login_notify_saved': 'security'
 };
 
 const commands = [

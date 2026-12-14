@@ -97,13 +97,15 @@ func TestProfileRendersCreatedAt(t *testing.T) {
 		setupRenderer(e)
 		var page bytes.Buffer
 		err := e.Renderer.Render(nil, &page, "profile.html", map[string]interface{}{
-			"username":  "alice",
-			"groups":    "default",
-			"createdAt": createdAt,
-			"sessions":  []map[string]string{{"token": "t", "is_current": "1", "created_at": "1700000000", "ttl": "60"}},
-			"logs":      []core.AuditLog{{Timestamp: 1700000000, Action: "LOGIN", Username: "alice"}},
-			"passkeys":  []core.StoredCredential{},
-			"csrf":      "test-csrf",
+			"username":      "alice",
+			"groups":        "default",
+			"createdAt":     createdAt,
+			"sessions":      []map[string]string{{"token": "t", "is_current": "1", "created_at": "1700000000", "ttl": "60"}},
+			"logs":          []core.AuditLog{{Timestamp: 1700000000, Action: "LOGIN", Username: "alice"}},
+			"unusual":       []bool{false},
+			"securityScore": 0,
+			"passkeys":      []core.StoredCredential{},
+			"csrf":          "test-csrf",
 		})
 		require.NoError(t, err)
 		if createdAt == 0 {

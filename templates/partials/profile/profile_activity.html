@@ -31,12 +31,12 @@
                     </tr>
                 </thead>
                 <tbody>
-                    {{range .logs}}
+                    {{range $i, $l := .logs}}
                     <tr data-row class="clickable" tabindex="0" data-kind="{{eventClass .Action}}"
                         data-search="{{.Action}} {{humanAction .Action}} {{.IP}} {{.Details.country}}"
                         data-details="{{.Details | marshal}}" data-details-title="{{humanAction .Action}}">
                         <td class="text-muted small text-nowrap"><time data-ts="{{.Timestamp}}">{{.Timestamp | formatTime}}</time></td>
-                        <td><span class="event-name event-{{eventClass .Action}}">{{humanAction .Action}}</span></td>
+                        <td><span class="event-name event-{{eventClass .Action}}">{{humanAction .Action}}</span>{{if index $.unusual $i}} <span class="chip warn ms-1" title="This country or device does not appear earlier in your recent activity"><i class="bi bi-exclamation-triangle"></i>New location or device</span>{{end}}</td>
                         <td>
                             <span class="mono small">{{.IP}}</span>
                             {{if eq .Details.country "Tailscale"}}<span class="chip info ms-1"><i class="bi bi-shield-shaded"></i>Tailscale</span>
