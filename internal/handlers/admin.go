@@ -8,6 +8,7 @@ import (
 	"rauth/internal/eventstore"
 	"rauth/internal/hahealth"
 	"strings"
+	"time"
 
 	"github.com/labstack/echo/v5"
 )
@@ -45,6 +46,19 @@ func (h *AdminHandler) Dashboard(c *echo.Context) error {
 	if err != nil {
 		slog.Error("Failed to fetch audit logs", "error", err)
 	}
+	// The overview stats use the unfiltered logs; the audit panel may be
+	// narrowed by query parameters, which keeps filtered views linkable.
+	auditFilter, auditQuery := parseAuditFilter(c, time.Now())
+	auditLogs := logs
+	if auditFilter != (core.AuditFilter{}) {
+		if auditLogs, err = core.FilterAuditLogs(auditFilter, 100); err != nil {
+			slog.Error("Failed to filter audit logs", "error", err)
+		}
+	}
+	chain, chainErr := core.VerifyAuditChain(c.Request().Context(), 100)
+	if chainErr != nil {
+		slog.Error("Failed to verify audit chain", "error", chainErr)
+	}
 
 	// The Public Access unlock asks for TOTP if the admin has it, otherwise
 	// the current password.
@@ -71,7 +85,10 @@ func (h *AdminHandler) Dashboard(c *echo.Context) error {
 		"sessions":         sessions,
 		"session_next":     sessionPage.Next,
 		"session_paged":    sessionPage.Next != "" || c.QueryParam("session_cursor") != "",
-		"logs":             logs,
+		"logs":             auditLogs,
+		"audit_query":      auditQuery,
+		"audit_chain":      chain,
+		"audit_chain_err":  chainErr != nil,
 		"csrf":             c.Get("csrf"),
 		"bypass_rules":     rules,
 		"policy_countries": core.PolicyCountries(),

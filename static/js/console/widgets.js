@@ -101,7 +101,10 @@ export function initWidgets() {
     $$('[data-details]').forEach(row => {
         const open = () => {
             let pretty = row.dataset.details;
-            try { pretty = JSON.stringify(JSON.parse(pretty), null, 2); } catch (_) { /* show raw */ }
+            try {
+                const obj = JSON.parse(pretty);
+                pretty = JSON.stringify(row.dataset.detailsIp ? { source_ip: row.dataset.detailsIp, ...obj } : obj, null, 2);
+            } catch (_) { /* show raw */ }
             $('#detailBody').textContent = pretty;
             $('#detailTitle').textContent = row.dataset.detailsTitle || 'Event details';
             showModal('detailModal');

@@ -133,7 +133,8 @@ func (h *AdminHandler) AddBypassRule(c *echo.Context) error {
 	}
 
 	slog.Warn("Auth bypass rule added", "admin", admin, "rule", rule.Rule, "action", rule.Action)
-	core.LogAudit("ADMIN_BYPASS_RULE_ADD", admin, c.RealIP(), map[string]interface{}{"rule": rule.Rule, "action": rule.Action, "scope": core.DescribeBypassRule(rule), "policy": rule.RulePolicy})
+	core.LogAudit("ADMIN_BYPASS_RULE_ADD", admin, c.RealIP(), map[string]interface{}{"rule": rule.Rule, "action": rule.Action, "scope": core.DescribeBypassRule(rule), "policy": rule.RulePolicy,
+		"before": nil, "after": bypassAuditState(rule)})
 	return c.Redirect(http.StatusFound, "/rauthmgmt?success=bypass_added#bypass")
 }
 
@@ -173,6 +174,7 @@ func (h *AdminHandler) DeleteBypassRule(c *echo.Context) error {
 	}
 
 	raw := strings.TrimSpace(c.FormValue("rule"))
+	before := bypassRuleBefore(raw)
 	existed, err := core.DeleteBypassRule(raw)
 	if err != nil {
 		return adminFormError(err)
@@ -182,8 +184,28 @@ func (h *AdminHandler) DeleteBypassRule(c *echo.Context) error {
 	}
 
 	slog.Warn("Auth bypass rule removed", "admin", admin, "rule", raw)
-	core.LogAudit("ADMIN_BYPASS_RULE_DELETE", admin, c.RealIP(), map[string]interface{}{"rule": raw})
+	core.LogAudit("ADMIN_BYPASS_RULE_DELETE", admin, c.RealIP(), map[string]interface{}{"rule": raw, "before": before, "after": nil})
 	return c.Redirect(http.StatusFound, "/rauthmgmt?success=bypass_deleted#bypass")
+}
+
+// bypassAuditState is a rule's state as recorded in the audit log.
+func bypassAuditState(r core.BypassRule) map[string]interface{} {
+	return map[string]interface{}{"rule": r.Rule, "action": r.Action, "scope": core.DescribeBypassRule(r), "policy": r.RulePolicy, "note": r.Note}
+}
+
+// bypassRuleBefore returns the UI rule raw names, for the audit log of a
+// delete (nil if it is unknown).
+func bypassRuleBefore(raw string) map[string]interface{} {
+	p, err := core.ParseBypassRule(raw)
+	if err != nil {
+		return nil
+	}
+	for _, r := range core.ListBypassRules() {
+		if r.Rule == p.Rule && r.Source == "ui" {
+			return bypassAuditState(r)
+		}
+	}
+	return nil
 }
 
 func bypassPolicyForm(c *echo.Context) ([]core.RulePolicy, error) {
