@@ -484,7 +484,7 @@ RAuth is configured with environment variables. [`example.env`](example.env) lis
 | **Security**| `METRICS_ALLOWED_IPS`| CIDR list for `/metrics` and detailed `/health` access. Without `TRUSTED_PROXIES`, both the direct peer and the forwarded client address must match, so behind a proxy either set `TRUSTED_PROXIES` or list the proxy too | (Private + Tailscale) |
 | **Geo-IP** | `MAXMIND_ACCOUNT_ID` | Your Account ID for Geo-IP updates | **REQUIRED** |
 | **Geo-IP** | `MAXMIND_LICENSE_KEY` | Your License Key for Geo-IP updates | **REQUIRED** |
-| **Geo-IP** | `GEOIP_EDITION_IDS` | Databases to download | `GeoLite2-Country` |
+| **Geo-IP** | `GEOIP_EDITION_IDS` | Databases to download; GeoLite2-City (optional) adds the city to sessions | `GeoLite2-Country GeoLite2-City` |
 | **Geo-IP** | `MAXMIND_DB_PATH` | Path to local MaxMind .mmdb file | `/app/geoip/GeoLite2-Country.mmdb` |
 | **Email**  | `SMTP_HOST` | SMTP server hostname | (None) |
 | **Email**  | `SMTP_PORT` | SMTP server port (e.g., 587) | `587` |
@@ -492,6 +492,8 @@ RAuth is configured with environment variables. [`example.env`](example.env) lis
 | **Email**  | `SMTP_PASS` | SMTP password | (None) |
 | **Email**  | `SMTP_FROM` | Sender email address | (None) |
 | **Email**  | `SMTP_TLS` | `tls` (implicit TLS), `starttls` (STARTTLS required; mail is not sent without it) or `none` (opportunistic, only for a trusted plain-text relay) | `tls` on port 465, otherwise `starttls` |
+| **Alerts** | `ALERT_WEBHOOK_URL` | Optional http(s) URL that gets a JSON POST when one IP has more than `ALERT_BURST_THRESHOLD` denials (blocked or rate limited; login prompts do not count) in 5 minutes. Admins with an email are also mailed when SMTP is set. One alert per IP per 30 minutes; counted per node | (None) |
+| **Alerts** | `ALERT_BURST_THRESHOLD` | Denials per IP in 5 minutes before an alert; `0` turns alerts off | `30` |
 | **Throttle**| `RATE_LIMIT_LOGIN_MAX`| Max authentication attempts per IP | `30` |
 | **Throttle**| `RATE_LIMIT_LOGIN_DECAY`| Reset window for auth (seconds) | `300` |
 | **Throttle**| `RATE_LIMIT_REG_MAX`| Max registrations per IP | `10` |

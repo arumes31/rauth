@@ -28,11 +28,12 @@
                 </thead>
                 <tbody>
                     {{range .sessions}}
-                    <tr data-row data-search="{{index . "username"}} {{index . "ip"}} {{index . "country"}} {{index . "friendly_ua"}}">
+                    <tr data-row data-search="{{index . "username"}} {{index . "ip"}} {{index . "city"}} {{index . "country"}} {{index . "friendly_ua"}}">
                         <td>
                             <div class="cell-user">
                                 <img class="avatar sm" data-identicon="{{index . "username"}}" width="24" height="24">
                                 <span class="name">{{index . "username"}}</span>
+                                {{if eq (index . "is_current") "1"}}<span class="chip ok">This device</span>{{end}}
                             </div>
                         </td>
                         <td>
@@ -42,21 +43,27 @@
                             </div>
                         </td>
                         <td>
-                            <div class="mono small">{{index . "ip"}}</div>
                             {{if eq (index . "country") "Tailscale"}}
-                            <span class="chip info mt-1"><i class="bi bi-shield-shaded"></i>Tailscale</span>
+                            <span class="chip info mb-1"><i class="bi bi-shield-shaded"></i>Tailscale</span>
+                            {{else if index . "city"}}
+                            <div class="small">{{index . "city"}}, {{index . "country"}}</div>
                             {{else if index . "country"}}
-                            <span class="cell-sub">{{index . "country"}}</span>
+                            <div class="small">{{index . "country"}}</div>
                             {{end}}
+                            <div class="mono cell-sub">{{index . "ip"}}</div>
                         </td>
                         <td class="text-muted small text-nowrap"><time data-ts="{{index . "created_at"}}">{{index . "created_at" | formatTime}}</time></td>
-                        <td class="small text-nowrap"><i class="bi bi-hourglass-split text-faint me-1"></i>{{index . "ttl" | formatSeconds}}</td>
+                        <td class="small text-nowrap"><i class="bi bi-hourglass-split text-faint me-1"></i>{{index . "ttl" | formatSeconds}}
+                            {{$pct := ttlPercent (index . "ttl") $.session_max_minutes}}<div class="meter {{if lt $pct 15}}warn{{else}}ok{{end}} mt-1" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{$pct}}" aria-label="Session time left"><span style="width: {{$pct}}%"></span></div></td>
                         <td class="actions-cell">
+                            {{if ne (index . "username") $.username}}<button type="button" class="btn-icon danger" data-revoke-user="{{index . "username"}}" title="End every session of {{index . "username"}}" aria-label="End every session of {{index . "username"}}"><i class="bi bi-person-x"></i></button>{{end}}
+                            {{if ne (index . "is_current") "1"}}
                             <form method="POST" action="/rauthmgmt/session/invalidate" data-confirm="End this session for {{index . "username"}}? They will have to sign in again on that device." data-confirm-title="End session" data-confirm-icon="bi-plug" data-confirm-btn="End session">
                                 <input type="hidden" name="csrf" value="{{$.csrf}}">
                                 <input type="hidden" name="token" value="{{index . "handle"}}">
                                 <button type="submit" class="btn-icon danger" title="End session" aria-label="End session"><i class="bi bi-x-circle"></i></button>
                             </form>
+                            {{end}}
                         </td>
                     </tr>
                     {{end}}

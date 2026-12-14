@@ -47,6 +47,7 @@ func templateFuncs() template.FuncMap {
 	return template.FuncMap{
 		"formatTime":    formatTime,
 		"formatSeconds": formatSeconds,
+		"ttlPercent":    ttlPercent,
 		"eventClass":    eventClass,
 		"humanAction":   humanAction,
 		"t":             func(lang any, key string) string { l, _ := lang.(string); return translate(l, key) },
@@ -92,6 +93,16 @@ func formatSeconds(s string) string {
 		return fmt.Sprintf("%dh %dm", sec/3600, sec%3600/60)
 	}
 	return fmt.Sprintf("%dm %ds", sec/60, sec%60)
+}
+
+// ttlPercent is the share (0-100) of a session lifetime of maxMinutes that a
+// remaining TTL in seconds still covers, for the expiry bar.
+func ttlPercent(ttl string, maxMinutes int) int {
+	sec, _ := strconv.Atoi(ttl)
+	if maxMinutes <= 0 || sec <= 0 {
+		return 0
+	}
+	return min(100, sec*100/(maxMinutes*60))
 }
 
 // eventClass groups an audit action for colouring and filtering in the

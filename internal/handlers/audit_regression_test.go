@@ -284,6 +284,7 @@ func TestRegression_AdminCredentialsNeedStepUp(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, run(admin.ChangeUserPassword, "/rauthmgmt/user/change-password",
 		url.Values{"username": {"peer"}, "new_password": {"Hijacked123"}}))
 	assert.Equal(t, http.StatusBadRequest, run(admin.ResetUser2FA, "/rauthmgmt/user/reset-2fa", url.Values{"username": {"peer"}}))
+	assert.Equal(t, http.StatusBadRequest, run(admin.RevokeUserSessions, "/rauthmgmt/user/revoke-sessions", url.Values{"username": {"peer"}}))
 
 	// Non-admin accounts are credentials too.
 	assert.Equal(t, http.StatusBadRequest, run(admin.ChangeUserPassword, "/rauthmgmt/user/change-password",

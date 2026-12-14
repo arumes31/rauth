@@ -84,7 +84,17 @@ var (
 
 	// For testing
 	geoUpdateFunc = UpdateGeoDB
+
+	// Optional GeoLite2-City database beside the country database, used only to
+	// show a city next to sessions. Guarded by geoLock like geoReader.
+	cityReader *geoip2.Reader
+	CityCache  = NewGeoLRUCache(geoCacheCapacity)
 )
+
+// cityDBPath is the GeoLite2-City file geoipupdate writes beside the country DB.
+func cityDBPath(countryPath string) string {
+	return filepath.Join(filepath.Dir(countryPath), "GeoLite2-City.mmdb")
+}
 
 // InitGeoReader initializes the MaxMind database reader
 func InitGeoReader() {
@@ -121,6 +131,57 @@ func reloadReader(path string) {
 	GeoIPDBBuildTimestamp.Set(float64(metadata.BuildEpoch))
 
 	slog.Info("MaxMind database loaded", "path", path, "build_epoch", metadata.BuildEpoch)
+	reloadCityReader(cityDBPath(path))
+}
+
+// reloadCityReader opens the optional City database; when it is missing the
+// session views fall back to the country.
+func reloadCityReader(path string) {
+	if _, err := os.Stat(path); err != nil {
+		slog.Debug("GeoLite2-City database not available", "path", path)
+		return
+	}
+	reader, err := geoip2.Open(path)
+	if err != nil {
+		slog.Warn("Failed to open MaxMind City database", "path", path, "error", err)
+		return
+	}
+	geoLock.Lock()
+	old := cityReader
+	cityReader = reader
+	if old != nil {
+		if err := old.Close(); err != nil {
+			slog.Warn("Failed to close MaxMind City database", "error", err)
+		}
+	}
+	geoLock.Unlock()
+}
+
+// GetCity returns the English city name of a public IP, or "" when the City
+// database is missing or has no city for it.
+func GetCity(ipStr string) string {
+	parsedIP := net.ParseIP(ipStr)
+	if parsedIP == nil || privateNetworkLabel(parsedIP) != "" {
+		return ""
+	}
+	if city, ok := CityCache.Get(ipStr); ok {
+		return city
+	}
+	// Hold the read lock for the whole lookup, see GetCountryCode.
+	geoLock.RLock()
+	reader := cityReader
+	if reader == nil {
+		geoLock.RUnlock()
+		return ""
+	}
+	record, err := reader.City(parsedIP)
+	geoLock.RUnlock()
+	if err != nil {
+		return ""
+	}
+	city := record.City.Names["en"]
+	CityCache.Put(ipStr, city)
+	return city
 }
 
 func StartGeoUpdater(cfg *Config) {
@@ -136,16 +197,20 @@ func StartGeoUpdater(cfg *Config) {
 		slog.Warn("Failed to enforce GeoIP directory permissions", "path", dbDir, "error", err)
 	}
 
-	// 1. Download on startup only if no database exists
-	if _, err := os.Stat(cfg.MaxMindDBPath); os.IsNotExist(err) {
+	// 1. Download on startup only if a wanted database is missing
+	_, countryErr := os.Stat(cfg.MaxMindDBPath)
+	_, cityErr := os.Stat(cityDBPath(cfg.MaxMindDBPath))
+	cityMissing := os.IsNotExist(cityErr) && strings.Contains(cfg.MaxMindEditionIDs, "GeoLite2-City")
+	if os.IsNotExist(countryErr) || cityMissing {
 		slog.Info("GeoIP database missing, performing initial download")
 		if err := geoUpdateFunc(cfg); err != nil {
 			slog.Error("Initial GeoIP download failed", "error", err)
-		} else {
-			reloadReader(cfg.MaxMindDBPath)
 		}
 	} else {
 		slog.Info("GeoIP database exists, skipping initial download")
+	}
+	// A failed download still leaves an existing country database usable.
+	if _, err := os.Stat(cfg.MaxMindDBPath); err == nil {
 		reloadReader(cfg.MaxMindDBPath)
 	}
 

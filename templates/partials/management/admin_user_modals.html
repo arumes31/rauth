@@ -104,6 +104,19 @@
                                 <button type="submit" class="btn btn-outline-danger btn-sm" id="reset2faBtn">Reset 2FA</button>
                             </form>
                         </div>
+                        <div class="d-flex flex-wrap align-items-center gap-3 mt-4">
+                            <div class="flex-grow-1">
+                                <div class="fw-semibold">Sessions</div>
+                                <div class="text-muted small">Ends every session and pending sign-in of this user, for example when the account may be compromised.</div>
+                            </div>
+                            <form method="POST" action="/rauthmgmt/user/revoke-sessions" data-confirm="End every session of this user? They will have to sign in again on all devices." data-confirm-title="End all sessions" data-confirm-icon="bi-person-x" data-confirm-variant="warning" data-confirm-btn="End all sessions">
+                                <input type="hidden" name="csrf" value="{{.csrf}}">
+                                <input type="hidden" name="username" id="revokeSessionsUsernameInput">
+                                {{template "admin_stepup_input" .}}
+                                <div class="form-text mb-2">Required to end all of a user's sessions.</div>
+                                <button type="submit" class="btn btn-outline-danger btn-sm">End all sessions</button>
+                            </form>
+                        </div>
                     </div>
                 </div>
             </div>

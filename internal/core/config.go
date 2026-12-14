@@ -64,6 +64,10 @@ type Config struct {
 	// SMTPTLS is "tls", "starttls", "none" or empty (auto: tls on port 465,
 	// otherwise starttls). See SMTPTLSMode.
 	SMTPTLS string
+	// Burst alerts: notify when one IP exceeds AlertBurstThreshold denials in
+	// 5 minutes, by webhook and/or e-mail to administrators.
+	AlertWebhookURL     string
+	AlertBurstThreshold int
 	// URLs
 	PublicURL            string
 	TokenRotationMinutes int
@@ -172,7 +176,7 @@ func LoadConfig() *Config {
 		// MaxMind
 		MaxMindAccountID:  getEnv("MAXMIND_ACCOUNT_ID", ""),
 		MaxMindLicenseKey: getEnv("MAXMIND_LICENSE_KEY", ""),
-		MaxMindEditionIDs: getEnv("MAXMIND_EDITION_IDS", "GeoLite2-Country"),
+		MaxMindEditionIDs: getEnv("MAXMIND_EDITION_IDS", getEnv("GEOIP_EDITION_IDS", "GeoLite2-Country GeoLite2-City")), // compose and docs use GEOIP_EDITION_IDS
 		// Password Policy Defaults
 		MinPasswordLength:      getEnvInt("PWD_MIN_LENGTH", 8),
 		RequirePasswordUpper:   getEnvBool("PWD_REQUIRE_UPPER", true),
@@ -186,6 +190,9 @@ func LoadConfig() *Config {
 		SMTPPass: getEnv("SMTP_PASS", ""),
 		SMTPFrom: getEnv("SMTP_FROM", ""),
 		SMTPTLS:  strings.ToLower(strings.TrimSpace(getEnv("SMTP_TLS", ""))),
+		// Burst alerts
+		AlertWebhookURL:     strings.TrimSpace(getEnv("ALERT_WEBHOOK_URL", "")),
+		AlertBurstThreshold: getEnvInt("ALERT_BURST_THRESHOLD", 30),
 		// URLs
 		PublicURL:            getEnv("PUBLIC_URL", "http://localhost:5980"),
 		TokenRotationMinutes: getEnvInt("TOKEN_ROTATION_MINUTES", 0),

@@ -449,6 +449,11 @@ func TestAdminHandler_UserOperations_Validation(t *testing.T) {
 		{"Delete_NotFound", "POST", h.DeleteUser, "notfound", "", "", http.StatusNotFound, "User not found"},
 		{"Delete_Self", "POST", h.DeleteUser, "adminuser", "", "", http.StatusBadRequest, "Cannot delete yourself"},
 
+		// RevokeUserSessions
+		{"RevokeSessions_InvalidFormat", "POST", h.RevokeUserSessions, "ab", "", "", http.StatusBadRequest, "username must be between 3 and 32 characters long"},
+		{"RevokeSessions_NotFound", "POST", h.RevokeUserSessions, "notfound", "", "", http.StatusNotFound, "User not found"},
+		{"RevokeSessions_Self", "POST", h.RevokeUserSessions, "adminuser", "", "", http.StatusBadRequest, "Cannot end all of your own sessions"},
+
 		// ResetUser2FA
 		{"Reset2FA_InvalidFormat", "POST", h.ResetUser2FA, "ab", "", "", http.StatusBadRequest, "username must be between 3 and 32 characters long"},
 		{"Reset2FA_NotFound", "POST", h.ResetUser2FA, "notfound", "", "", http.StatusNotFound, "User not found"},
