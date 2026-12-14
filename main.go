@@ -280,7 +280,7 @@ func setupMiddlewareEventSink(e *echo.Echo, cfg *core.Config, pinner middleware.
 	// and the request logger, then Recover and CSRF last. Keeping the logger
 	// ahead of Recover/CSRF ensures every request — including CSRF rejections —
 	// is logged.
-	e.Use(middleware.RequestFeedSink(cfg, sink))
+	e.Use(middleware.RequestFeedSink(cfg, core.BurstAlertSink(cfg, sink)))
 	if pinner != nil {
 		admission := middleware.WorkerPolicyAdmission(cfg, pinner)
 		e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
@@ -707,6 +707,7 @@ func setupRoutesWithStats(e *echo.Echo, cfg *core.Config, worker bool, readStatu
 		admin.POST("/user/update-email", adminHandler.UpdateUserEmail)
 		admin.POST("/user/bulk", adminHandler.BulkUsers)
 		admin.POST("/session/invalidate", adminHandler.InvalidateSession)
+		admin.POST("/user/revoke-sessions", adminHandler.RevokeUserSessions)
 		admin.POST("/invite/create", inviteHandler.Create)
 		admin.POST("/bypass/unlock", adminHandler.UnlockBypass)
 		admin.POST("/bypass/lock", adminHandler.LockBypass)
