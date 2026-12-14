@@ -20,7 +20,7 @@ var messages = map[string]map[string]string{ // #nosec G101 -- UI labels such as
 		"lost_device":     "Lost your device? Sign in with your password, then enter a recovery code instead of the verification code.",
 		"lost_device_cta": "Lost your device?",
 	},
-	"de": {
+	"de": { // #nosec G101 -- UI labels, not credentials
 		"signing_in_to":   "Anmeldung bei",
 		"username":        "Benutzername",
 		"username_ph":     "Benutzername eingeben",
