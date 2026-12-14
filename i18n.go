@@ -1,0 +1,52 @@
+package main
+
+// messages holds the sign-in page strings per language. English is the
+// fallback for any missing key or language.
+var messages = map[string]map[string]string{ // #nosec G101 -- UI labels such as "Password", not credentials
+	"en": {
+		"signing_in_to":   "Signing in to",
+		"username":        "Username",
+		"username_ph":     "Enter username",
+		"password":        "Password",
+		"show_password":   "Show password",
+		"access_system":   "Access System",
+		"retry_in":        "retry in",
+		"use_key":         "Use Security Key",
+		"last_used_key":   "Last used on this device",
+		"tries_left":      "Wrong password. %d tries left before a short lockout.",
+		"verify_code":     "Verification Code",
+		"verify_identity": "Verify Identity",
+		"secure_session":  "Secure Session",
+		"lost_device":     "Lost your device? Sign in with your password, then enter a recovery code instead of the verification code.",
+		"lost_device_cta": "Lost your device?",
+	},
+	"de": { // #nosec G101 -- UI labels, not credentials
+		"signing_in_to":   "Anmeldung bei",
+		"username":        "Benutzername",
+		"username_ph":     "Benutzername eingeben",
+		"password":        "Passwort",
+		"show_password":   "Passwort anzeigen",
+		"access_system":   "Anmelden",
+		"retry_in":        "erneut in",
+		"use_key":         "Sicherheitsschlüssel verwenden",
+		"last_used_key":   "Zuletzt auf diesem Gerät verwendet",
+		"tries_left":      "Falsches Passwort. Noch %d Versuche bis zu einer kurzen Sperre.",
+		"verify_code":     "Bestätigungscode",
+		"verify_identity": "Identität bestätigen",
+		"secure_session":  "Sichere Sitzung",
+		"lost_device":     "Gerät verloren? Melde dich mit deinem Passwort an und gib statt des Bestätigungscodes einen Wiederherstellungscode ein.",
+		"lost_device_cta": "Gerät verloren?",
+	},
+}
+
+// translate returns the string for key in lang, falling back to English and
+// then to the key itself so a missing entry is visible but never fatal.
+func translate(lang, key string) string {
+	if s, ok := messages[lang][key]; ok {
+		return s
+	}
+	if s, ok := messages["en"][key]; ok {
+		return s
+	}
+	return key
+}

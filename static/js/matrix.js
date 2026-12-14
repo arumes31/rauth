@@ -28,6 +28,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function draw() {
+        // Hidden by the animation toggle or reduced motion: skip the work.
+        if (canvas.style.display === 'none') return;
         ctx.fillStyle = 'rgba(10, 10, 10, 0.05)';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 

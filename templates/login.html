@@ -1,6 +1,6 @@
 {{define "login.html"}}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{or .lang "en"}}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -22,8 +22,13 @@
             <h2 class="navbar-brand fs-1 mb-0" data-text="RAuth">RAuth</h2>
         </div>
         <div class="card-body px-5 pb-5">
-            {{if .error}}
-                <div class="alert alert-danger bg-danger bg-opacity-10 text-danger border-0 small mb-4">
+            {{if .rdHost}}
+                <div class="alert alert-success bg-success bg-opacity-10 text-success border-0 small mb-4 text-break">
+                    <i class="bi bi-box-arrow-in-right me-2"></i>{{t .lang "signing_in_to"}} <strong>{{.rdHost}}</strong>
+                </div>
+            {{end}}
+            {{if and .error (ne (print .errorField) "password")}}
+                <div class="alert alert-danger bg-danger bg-opacity-10 text-danger border-0 small mb-4" role="alert">
                     <i class="bi bi-exclamation-triangle-fill me-2"></i> {{.error}}
                 </div>
             {{end}}
@@ -34,46 +39,63 @@
                 {{if .display2fa}}
                     <input type="hidden" name="action" value="verify_2fa">
                     <div class="mb-4">
-                        <label class="form-label text-muted small fw-bold">Verification Code</label>
+                        <label class="form-label text-muted small fw-bold" for="totp_code">{{t .lang "verify_code"}}</label>
                         <div class="input-group">
                             <span class="input-group-text bg-transparent border-end-0 text-muted"><i class="bi bi-shield-lock"></i></span>
-                            <input type="text" class="form-control border-start-0 ps-0" name="totp_code" placeholder="000000" required autofocus autocomplete="one-time-code">
+                            <input type="text" class="form-control border-start-0 ps-0" id="totp_code" name="totp_code" placeholder="000000" required autofocus autocomplete="one-time-code">
                         </div>
                     </div>
-                    <button type="submit" class="btn btn-primary w-100 py-2">Verify Identity</button>
+                    <button type="submit" class="btn btn-primary w-100 py-2"{{if .retryAfter}} data-retry-after="{{.retryAfter}}"{{end}}>{{t .lang "verify_identity"}}</button>
                 {{else}}
                     <input type="hidden" name="action" value="login">
                     <div class="mb-3">
-                        <label class="form-label text-muted small fw-bold">Username</label>
+                        <label class="form-label text-muted small fw-bold" for="username">{{t .lang "username"}}</label>
                         <div class="input-group">
                             <span class="input-group-text bg-transparent border-end-0 text-muted"><i class="bi bi-person"></i></span>
-                            <input type="text" class="form-control border-start-0 ps-0" name="username" placeholder="Enter username" required autofocus>
+                            <input type="text" class="form-control border-start-0 ps-0" id="username" name="username" placeholder="{{t .lang "username_ph"}}" required autofocus autocomplete="username webauthn">
                         </div>
                     </div>
                     <div class="mb-4">
-                        <label class="form-label text-muted small fw-bold">Password</label>
+                        <label class="form-label text-muted small fw-bold" for="password">{{t .lang "password"}}</label>
                         <div class="input-group">
                             <span class="input-group-text bg-transparent border-end-0 text-muted"><i class="bi bi-key"></i></span>
-                            <input type="password" class="form-control border-start-0 ps-0" name="password" placeholder="••••••••" required>
+                            <input type="password" class="form-control border-start-0 border-end-0 ps-0" id="password" name="password" placeholder="••••••••" required autocomplete="current-password"{{if eq (print .errorField) "password"}} aria-invalid="true" aria-describedby="password-error"{{end}}>
+                            <button type="button" id="toggle-password" class="input-group-text bg-transparent border-start-0 text-muted" title="{{t .lang "show_password"}}" aria-label="{{t .lang "show_password"}}" aria-pressed="false"><i class="bi bi-eye"></i></button>
                         </div>
+                        {{if eq (print .errorField) "password"}}
+                            <div id="password-error" class="text-danger small mt-1" role="alert">
+                                {{if ge .attemptsLeft 0}}{{tf .lang "tries_left" .attemptsLeft}}{{else}}{{.error}}{{end}}
+                            </div>
+                        {{end}}
                     </div>
                     <div class="d-grid gap-2">
-                        <button type="submit" class="btn btn-primary btn-glitch py-3">Access System</button>
-                        
+                        <button type="submit" class="btn btn-primary btn-glitch py-3"{{if .retryAfter}} data-retry-after="{{.retryAfter}}" data-retry-label="{{t .lang "retry_in"}}"{{end}}>{{t .lang "access_system"}}</button>
+
                         <button type="button" id="webauthn-login" class="btn btn-outline-danger py-2 mt-2">
-                            <i class="bi bi-shield-lock me-2"></i>Use Security Key
+                            <i class="bi bi-shield-lock me-2"></i>{{t .lang "use_key"}}
                         </button>
                     </div>
-                    <div id="webauthn-msg" class="text-center extra-small mt-2"></div>
+                    <div id="webauthn-last" class="text-center extra-small mt-1 text-muted" hidden>{{t .lang "last_used_key"}}</div>
+                    <div id="webauthn-msg" class="text-center extra-small mt-2" role="status" aria-live="polite"></div>
 
                     <script src="/static/js/simplewebauthn-browser.min.js"></script>
 
                 {{end}}
             </form>
-            
-            <div class="mt-5 pt-3 border-top border-secondary border-opacity-25 text-center">
-                <div class="footer-info text-muted extra-small">
-                    <i class="bi bi-shield-check me-1"></i> Secure Session
+
+            <details class="mt-3 text-center extra-small">
+                <summary class="text-danger">{{t .lang "lost_device_cta"}}</summary>
+                <p class="text-muted mt-2 mb-0">{{t .lang "lost_device"}}</p>
+            </details>
+
+            <div class="mt-4 pt-3 border-top border-secondary border-opacity-25 text-center">
+                <div class="footer-info text-muted extra-small d-flex justify-content-center gap-3 flex-wrap">
+                    <span><i class="bi bi-shield-check me-1"></i> {{t .lang "secure_session"}}</span>
+                    <span class="text-nowrap">
+                        <button type="button" class="btn btn-link p-0 extra-small text-muted{{if ne (print .lang) "de"}} fw-bold{{end}}" data-lang="en">English</button>
+                        ·
+                        <button type="button" class="btn btn-link p-0 extra-small text-muted{{if eq (print .lang) "de"}} fw-bold{{end}}" data-lang="de">Deutsch</button>
+                    </span>
                 </div>
             </div>
         </div>
