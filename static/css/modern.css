@@ -794,3 +794,6 @@ body {
     font-size: 0.6rem;
     color: var(--text-muted);
 }
+
+/* Fine print under form controls (used by the sign-in pages). */
+.extra-small { font-size: 0.75rem; }
