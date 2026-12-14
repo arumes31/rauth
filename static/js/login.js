@@ -44,6 +44,7 @@ document.getElementById('webauthn-login')?.addEventListener('click', async () =>
 
         if (finishResponse.ok) {
             const result = await finishResponse.json();
+            rememberPasskeyUse();
             window.location.href = result.redirect || '/rauthprofile';
         } else {
             const errorData = await finishResponse.json();
@@ -85,7 +86,11 @@ document.getElementById('webauthn-login')?.addEventListener('click', async () =>
         }
     }
 
-    const currentPref = getCookie('rauth_no_anim');
+    // An explicit choice wins; without one, honour the system's reduced-motion setting.
+    let currentPref = getCookie('rauth_no_anim');
+    if (currentPref === '' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        currentPref = 'true';
+    }
     applyPreference(currentPref);
 
     btn.addEventListener('click', () => {
@@ -96,4 +101,92 @@ document.getElementById('webauthn-login')?.addEventListener('click', async () =>
             initMatrix(); // Restart matrix if it was disabled
         }
     });
+})();
+
+// Remember that this browser signed in with a passkey, to point at the
+// security key button next time. Storage may be unavailable; that is fine.
+function rememberPasskeyUse() {
+    try { localStorage.setItem('rauth_last_method', 'passkey'); } catch (e) { /* storage blocked */ }
+}
+(function () {
+    let last = '';
+    try { last = localStorage.getItem('rauth_last_method') || ''; } catch (e) { /* storage blocked */ }
+    const hint = document.getElementById('webauthn-last');
+    if (hint && last === 'passkey') hint.hidden = false;
+})();
+
+// Show / hide the password.
+document.getElementById('toggle-password')?.addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    const input = document.getElementById('password');
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    btn.setAttribute('aria-pressed', String(show));
+    btn.querySelector('i').className = show ? 'bi bi-eye-slash' : 'bi bi-eye';
+});
+
+// Rate limited: keep the submit button disabled and count down. The server
+// sends the length of the limit window, so this is an upper bound.
+document.querySelectorAll('[data-retry-after]').forEach((btn) => {
+    let left = parseInt(btn.dataset.retryAfter, 10);
+    if (!(left > 0)) return;
+    const label = btn.textContent.trim();
+    const word = btn.dataset.retryLabel || 'retry in';
+    const tick = () => {
+        if (left <= 0) {
+            btn.disabled = false;
+            btn.textContent = label;
+            return;
+        }
+        btn.disabled = true;
+        btn.textContent = label + ' · ' + word + ' ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+        left--;
+        setTimeout(tick, 1000);
+    };
+    tick();
+});
+
+// Language switch: remember the choice for a year and reload.
+document.querySelectorAll('[data-lang]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+        document.cookie = 'rauth_lang=' + btn.dataset.lang + '; max-age=31536000; path=/; SameSite=Lax; Secure';
+        window.location.reload();
+    });
+});
+
+// Passkey autofill: offer saved passkeys in the username field's autofill
+// list (WebAuthn conditional mediation). Clicking the security key button
+// starts a new ceremony, which aborts this one.
+(async function () {
+    const lib = window.SimpleWebAuthnBrowser;
+    if (!lib || !document.getElementById('webauthn-login')) return;
+    try {
+        if (!(await lib.browserSupportsWebAuthnAutofill())) return;
+        const response = await fetch('/webauthn/login/begin');
+        if (!response.ok) return;
+        const optionsJSON = await response.json();
+        const assertion = await lib.startAuthentication({ optionsJSON, useBrowserAutofill: true });
+        const rd = document.querySelector('input[name="rd"]')?.value || '';
+        const finishUrl = '/webauthn/login/finish' + (rd ? '?' + new URLSearchParams({ rd }).toString() : '');
+        const finish = await fetch(finishUrl, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': document.querySelector('input[name="csrf"]')?.value || ''
+            },
+            body: JSON.stringify(assertion)
+        });
+        const msg = document.getElementById('webauthn-msg');
+        if (finish.ok) {
+            const result = await finish.json();
+            rememberPasskeyUse();
+            window.location.href = result.redirect || '/rauthprofile';
+        } else if (msg) {
+            const err = await finish.json().catch(() => ({}));
+            msg.className = 'text-center extra-small mt-2 text-danger';
+            msg.textContent = err.error || err.message || 'Authentication failed';
+        }
+    } catch (e) {
+        // Aborted by the button flow or dismissed by the user: nothing to show.
+    }
 })();

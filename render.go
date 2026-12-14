@@ -49,6 +49,8 @@ func templateFuncs() template.FuncMap {
 		"formatSeconds": formatSeconds,
 		"eventClass":    eventClass,
 		"humanAction":   humanAction,
+		"t":             func(lang any, key string) string { l, _ := lang.(string); return translate(l, key) },
+		"tf":            func(lang any, key string, n int) string { l, _ := lang.(string); return fmt.Sprintf(translate(l, key), n) },
 		"marshal": func(v interface{}) string {
 			a, _ := json.Marshal(v)
 			return string(a)
