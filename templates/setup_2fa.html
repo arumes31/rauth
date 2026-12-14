@@ -23,14 +23,32 @@
                 </div>
             {{end}}
 
+            <ol class="setup-steps list-unstyled d-flex justify-content-center gap-2 small mb-3" aria-label="Setup steps">
+                <li class="badge rounded-pill border border-danger text-danger">1 Install app</li>
+                <li class="badge rounded-pill bg-danger" aria-current="step">2 Scan or type key</li>
+                <li class="badge rounded-pill border border-danger text-danger">3 Confirm</li>
+            </ol>
+
             <p class="text-muted small mb-3">
-                1. Install an authenticator app (Google Authenticator, Authy, etc.).<br>
-                2. Enter the following key manually:
+                1. Install any TOTP authenticator app, for example Aegis, 2FAS, Bitwarden, 1Password or Google Authenticator.<br>
+                2. Scan the code, or enter the key manually:
             </p>
-            
-            <div class="alert alert-secondary bg-black bg-opacity-50 text-center text-primary font-monospace py-3 border border-secondary mb-4" style="letter-spacing: 2px;">
-                {{.secret}}
+
+            {{if .qr}}
+                <div class="text-center mb-3">
+                    <img src="{{.qr}}" width="180" height="180" alt="QR code for your authenticator app" class="bg-white p-2 rounded">
+                </div>
+            {{end}}
+
+            <div class="alert alert-secondary bg-black bg-opacity-50 text-center text-primary font-monospace py-3 border border-secondary mb-2" style="letter-spacing: 2px;">
+                <span id="totp-secret">{{or .secretGroups .secret}}</span>
             </div>
+            {{if .secret}}
+                <div class="d-flex justify-content-between align-items-center mb-4 gap-2 flex-wrap">
+                    <span class="extra-small text-muted">Shows in your app as <strong>{{.issuer}}</strong></span>
+                    <button type="button" id="copy-secret" class="btn btn-sm btn-outline-danger" data-secret="{{.secret}}"><i class="bi bi-clipboard me-1"></i>Copy key</button>
+                </div>
+            {{end}}
 
             <form method="POST" action="/rauthsetup2fa{{if .rd}}?rd={{.rd}}{{end}}">
                 <input type="hidden" name="csrf" value="{{.csrf}}">
@@ -38,16 +56,20 @@
                 {{if .rd}}<input type="hidden" name="rd" value="{{.rd}}">{{end}}
 
                 <div class="mb-4">
-                    <label class="form-label text-muted small fw-bold">Enter Verification Code</label>
+                    <label class="form-label text-muted small fw-bold" for="setup_code">Enter Verification Code</label>
                     <div class="input-group">
                         <span class="input-group-text bg-transparent border-end-0 text-muted"><i class="bi bi-shield-check"></i></span>
-                        <input type="text" class="form-control border-start-0 ps-0" name="totp_code" placeholder="000000" required autocomplete="one-time-code" autofocus>
+                        <input type="text" class="form-control border-start-0 ps-0" id="setup_code" name="totp_code" placeholder="000000" required autocomplete="one-time-code" autofocus>
                     </div>
                 </div>
                 <button type="submit" class="btn btn-primary w-100 py-2">Enable 2FA & Continue</button>
             </form>
+            <div class="alert alert-warning bg-warning bg-opacity-10 text-warning border-0 small mt-3 mb-0">
+                <i class="bi bi-hourglass-split me-2"></i>Keep this page open until the code is accepted. The key is only valid here.
+            </div>
         </div>
     </div>
+    <script src="/static/js/setup_2fa.js"></script>
 </body>
 </html>
 {{end}}

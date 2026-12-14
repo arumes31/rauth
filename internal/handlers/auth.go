@@ -733,7 +733,7 @@ func (h *AuthHandler) Setup2FA(c *echo.Context) error {
 
 	// Generate a new 2FA key
 	key, err := totp.Generate(totp.GenerateOpts{
-		Issuer:      "RAuth",
+		Issuer:      totpIssuer(h.Cfg),
 		AccountName: username,
 		Algorithm:   otp.AlgorithmSHA1,
 	})
@@ -747,11 +747,7 @@ func (h *AuthHandler) Setup2FA(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusServiceUnavailable, "Failed to store enrollment challenge")
 	}
 
-	return c.Render(http.StatusOK, "setup_2fa.html", map[string]interface{}{
-		"secret": secret,
-		"csrf":   c.Get("csrf"),
-		"rd":     getRD(c),
-	})
+	return h.setupPage(c, http.StatusOK, username, secret, map[string]interface{}{})
 }
 
 func (h *AuthHandler) CompleteSetup2FA(c *echo.Context) error {
@@ -783,10 +779,10 @@ func (h *AuthHandler) CompleteSetup2FA(c *echo.Context) error {
 	}
 
 	if !h.reserve2FAAttempt(username) {
-		return c.Render(http.StatusTooManyRequests, "setup_2fa.html", map[string]interface{}{"error": "Too many failed attempts. Please try again later.", "csrf": c.Get("csrf"), "rd": getRD(c)})
+		return h.setupPage(c, http.StatusTooManyRequests, username, secret, map[string]interface{}{"error": "Too many failed attempts. Please try again later."})
 	}
 
-	code := c.FormValue("totp_code")
+	code := strings.Join(strings.Fields(c.FormValue("totp_code")), "")
 	// Verify the code against the temporary secret, and burn it so the
 	// enrollment code cannot be replayed on /verify-2fa within its window.
 	if totp.Validate(code, secret) && !core.TOTPCodeReused(username, code) {
@@ -839,15 +835,10 @@ func (h *AuthHandler) CompleteSetup2FA(c *echo.Context) error {
 
 	// The failed attempt was already counted by reserve2FAAttempt.
 	if !h.checkIPFailureLimit(clientIP) {
-		return c.Render(http.StatusTooManyRequests, "setup_2fa.html", map[string]interface{}{"error": "Too many failed attempts. Please try again later.", "csrf": c.Get("csrf"), "rd": getRD(c)})
+		return h.setupPage(c, http.StatusTooManyRequests, username, secret, map[string]interface{}{"error": "Too many failed attempts. Please try again later."})
 	}
 
-	return c.Render(http.StatusOK, "setup_2fa.html", map[string]interface{}{
-		"secret": secret,
-		"error":  "Invalid code. Please try again.",
-		"csrf":   c.Get("csrf"),
-		"rd":     getRD(c),
-	})
+	return h.setupPage(c, http.StatusOK, username, secret, map[string]interface{}{"error": "Invalid code. Please try again."})
 }
 
 func (h *AuthHandler) issueTempToken(username, authGen string) string {
