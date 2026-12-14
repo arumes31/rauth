@@ -66,4 +66,3 @@ func (h *AuthHandler) attemptsLeftHint(c *echo.Context) int {
 	}
 	return left
 }
-
