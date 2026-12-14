@@ -241,3 +241,13 @@ func RegistrationSessionBinding(ctx context.Context, token, secret string) (stri
 	}
 	return RegistrationBrowserBinding(identity, secret), nil
 }
+
+// AuthSessionAudiences lists the application origins in token's family. The
+// legacy Redis store has no per-application sessions, so it reports none.
+func AuthSessionAudiences(ctx context.Context, token string) ([]string, error) {
+	sessions, ok := securitySessions.(*authstate.PostgresSessions)
+	if !ok {
+		return nil, nil
+	}
+	return sessions.FamilyAudiences(ctx, token)
+}

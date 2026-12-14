@@ -293,3 +293,19 @@ func (s *PostgresSessions) RevokeUserFamilies(ctx context.Context, user string) 
 	_, err := s.pool.Exec(ctx, "UPDATE auth_session_families SET revoked_at=COALESCE(revoked_at,clock_timestamp()) WHERE username=$1", user)
 	return err
 }
+
+// FamilyAudiences lists the application origins that share token's browser
+// family, i.e. the sites a family sign-out also signs out of.
+func (s *PostgresSessions) FamilyAudiences(ctx context.Context, token string) ([]string, error) {
+	hash, err := s.keys.tokenHash(token)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, mutationTimeout)
+	defer cancel()
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT audience FROM auth_sessions WHERE audience<>'' AND family_id=(SELECT family_id FROM auth_session_tokens WHERE token_hash=$1) ORDER BY audience LIMIT 50`, hash)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
