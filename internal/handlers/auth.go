@@ -98,10 +98,23 @@ func (h *AuthHandler) Validate(c *echo.Context) error {
 		}
 		if found {
 			c.Set("policy_rule", rule.Rule)
+			core.RecordRuleMatch(rule.Rule)
 			decision := core.EvaluateRuleForContext(c.Request().Context(), rule.RulePolicy, clientIP)
 			if !decision.Allowed {
 				c.Set("policy_feed_id", decision.FeedID)
-				return denyRequestPolicy(c, decision.Reason)
+				// Dry run only softens the rule's own restrictions; a policy
+				// that cannot be read still fails closed.
+				if !rule.DryRun || decision.Reason == "policy_invalid" || decision.Reason == "invalid_client_ip" {
+					return denyRequestPolicy(c, decision.Reason)
+				}
+				setWouldDeny(c, decision.Reason)
+			}
+			if rule.RequirePasskey {
+				mode := policyPasskeyEnforce
+				if rule.DryRun {
+					mode = policyPasskeyDryRun
+				}
+				c.Set(policyPasskeyKey, mode)
 			}
 		}
 	}
@@ -136,6 +149,15 @@ func (h *AuthHandler) Validate(c *echo.Context) error {
 	if !bound {
 		core.ResetRateLimit(rateLimitKey)
 		return h.denyOrBypass(c, rateLimitKey, false)
+	}
+
+	// A per-rule passkey requirement needs a session that was signed in with
+	// a passkey; sessions without a recorded method count as not passkey.
+	if mode, _ := c.Get(policyPasskeyKey).(string); mode != "" && data["auth_method"] != core.AuthMethodPasskey {
+		if mode == policyPasskeyEnforce {
+			return denyRequestPolicy(c, "passkey_required")
+		}
+		setWouldDeny(c, "passkey_required")
 	}
 
 	// Forward identity headers to upstreams via nginx auth_request. groups and
@@ -288,6 +310,11 @@ func (h *AuthHandler) sessionAuthorityUnavailable(c *echo.Context) error {
 // host-wide Public rule, the Tailscale grant loses to a matching Login required
 // rule.
 func (h *AuthHandler) anonymousReason(c *echo.Context) (string, bool) {
+	// Public rules cannot require a passkey (ValidateRuleAction); this keeps an
+	// anonymous grant from ever satisfying the requirement regardless.
+	if mode, _ := c.Get(policyPasskeyKey).(string); mode == policyPasskeyEnforce {
+		return "", false
+	}
 	req := c.Request()
 	host, uri := req.Header.Get(h.Cfg.AuthBypassHostHeader), req.Header.Get(h.Cfg.AuthBypassURIHeader)
 	if h.Cfg.IsTailscaleBypassSource(c.RealIP(), req.RemoteAddr) && core.BypassTargetResolvable(host, uri) {
@@ -313,7 +340,11 @@ func (h *AuthHandler) matchBypass(c *echo.Context) (core.BypassRule, bool) {
 	if !h.Cfg.IsTrustedProxyPeer(req.RemoteAddr) {
 		return core.BypassRule{}, false
 	}
-	return core.MatchBypassForContext(req.Context(), req.Header.Get(h.Cfg.AuthBypassHostHeader), req.Header.Get(h.Cfg.AuthBypassURIHeader))
+	rule, ok := core.MatchBypassForContext(req.Context(), req.Header.Get(h.Cfg.AuthBypassHostHeader), req.Header.Get(h.Cfg.AuthBypassURIHeader))
+	if ok {
+		core.RecordRuleMatch(rule.Rule)
+	}
+	return rule, ok
 }
 
 // rateLimitedUnauthorized applies the validate rate limit and returns 429 once
@@ -915,6 +946,7 @@ func (h *AuthHandler) issueToken(c *echo.Context, username, authGen string) erro
 		"groups":         userRecord.Groups,
 		"is_admin":       userRecord.IsAdmin,
 		"auth_gen":       authGen,
+		"auth_method":    core.AuthMethodPassword,
 		"user_agent":     c.Request().UserAgent(),
 		"ua_ch_platform": c.Request().Header.Get("Sec-CH-UA-Platform"),
 		"ua_ch_mobile":   c.Request().Header.Get("Sec-CH-UA-Mobile"),
@@ -946,6 +978,20 @@ func (h *AuthHandler) issueToken(c *echo.Context, username, authGen string) erro
 
 	redirect := core.ValidateRedirectURL(getRD(c), "/rauthprofile", username, h.Cfg)
 	return c.Redirect(http.StatusFound, redirect)
+}
+
+const (
+	policyPasskeyKey     = "policy_passkey"
+	policyPasskeyEnforce = "enforce"
+	policyPasskeyDryRun  = "dry_run"
+)
+
+// setWouldDeny records what a dry-run rule would have denied. The request
+// event keeps its real action; the reason carries the would-deny marker.
+func setWouldDeny(c *echo.Context, reason string) {
+	if existing, _ := c.Get("policy_reason").(string); existing == "" {
+		c.Set("policy_reason", "would_deny_"+reason)
+	}
 }
 
 func denyRequestPolicy(c *echo.Context, reason string) error {

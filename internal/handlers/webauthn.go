@@ -438,6 +438,7 @@ func (h *WebAuthnHandler) issuePasskeyToken(c *echo.Context, username string, us
 		"groups":         userRecord.Groups,
 		"is_admin":       userRecord.IsAdmin,
 		"auth_gen":       authGen,
+		"auth_method":    core.AuthMethodPasskey,
 		"user_agent":     ua,
 		"ua_ch_platform": c.Request().Header.Get("Sec-CH-UA-Platform"),
 		"ua_ch_mobile":   c.Request().Header.Get("Sec-CH-UA-Mobile"),

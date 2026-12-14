@@ -105,7 +105,24 @@ func TestWorkerPolicyCompilerRejectsIncompleteOrIncompatibleInputs(t *testing.T)
 		name   string
 		change func(*WorkerPolicyDocument, map[string][]byte)
 	}{
-		{"wrong-schema", func(d *WorkerPolicyDocument, _ map[string][]byte) { d.Schema = 2 }},
+		{"wrong-schema", func(d *WorkerPolicyDocument, _ map[string][]byte) { d.Schema = 3 }},
+		{"zero-schema", func(d *WorkerPolicyDocument, _ map[string][]byte) { d.Schema = 0 }},
+		{"v2-field-in-schema-1", func(d *WorkerPolicyDocument, _ map[string][]byte) { d.Rules[0].Policy.DryRun = true }},
+		{"v2-window-in-schema-1", func(d *WorkerPolicyDocument, _ map[string][]byte) {
+			d.Rules[0].Policy.WindowStart, d.Rules[0].Policy.WindowEnd, d.Rules[0].Policy.WindowZone = "08:00", "18:00", "UTC"
+		}},
+		{"v2-passkey-on-public-rule", func(d *WorkerPolicyDocument, _ map[string][]byte) {
+			d.Schema = 2
+			d.Rules[0].Policy.RequirePasskey = true
+		}},
+		{"v2-invalid-window", func(d *WorkerPolicyDocument, _ map[string][]byte) {
+			d.Schema = 2
+			d.Rules[0].Policy.WindowStart, d.Rules[0].Policy.WindowEnd, d.Rules[0].Policy.WindowZone = "08:00", "08:00", "UTC"
+		}},
+		{"v2-invalid-zone", func(d *WorkerPolicyDocument, _ map[string][]byte) {
+			d.Schema = 2
+			d.Rules[0].Policy.WindowStart, d.Rules[0].Policy.WindowEnd, d.Rules[0].Policy.WindowZone = "08:00", "18:00", "Local"
+		}},
 		{"missing-node-profile", func(d *WorkerPolicyDocument, _ map[string][]byte) { d.NodeProfiles = map[string]string{} }},
 		{"wrong-security-profile", func(d *WorkerPolicyDocument, _ map[string][]byte) {
 			d.NodeProfiles[snapshotNode] = strings.Repeat("b", 64)
@@ -147,6 +164,45 @@ func TestWorkerPolicyCompilerRejectsIncompleteOrIncompatibleInputs(t *testing.T)
 		})
 	}
 }
+func TestWorkerPolicyCompilerAcceptsSchemaTwo(t *testing.T) {
+	doc := snapshotDocument()
+	doc.Schema = 2
+	doc.Rules = append(doc.Rules, WorkerPolicyRule{Rule: "admin.example.test", Action: BypassDeny, Source: "ui", Policy: RulePolicy{RequirePasskey: true, WindowStart: "22:00", WindowEnd: "06:00", WindowZone: "Europe/Vienna", DryRun: true}})
+	snapshot, err := compileSnapshot(t, doc, map[string][]byte{snapshotFeed: []byte("203.0.113.42/32")}, nil, nil)
+	require.NoError(t, err)
+	defer func() { _ = snapshot.Close() }()
+	rule, found, err := snapshot.SelectRule("admin.example.test", "/")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.True(t, rule.RequirePasskey)
+	assert.True(t, rule.DryRun)
+	assert.True(t, snapshot.RestrictedForHost("admin.example.test"))
+}
+
+// A schema 1 document without v2 fields must stay byte-identical to what old
+// nodes produce, and old nodes (strict decode) must reject any v2 field.
+func TestWorkerPolicySchemaOneUnchangedForOldNodes(t *testing.T) {
+	type oldPolicy struct {
+		DefaultFeedConfigured bool     `json:"default_feed_configured,omitempty"`
+		CountryMode           string   `json:"country_mode,omitempty"`
+		AllowedCountries      []string `json:"allowed_countries,omitempty"`
+		AllowPrivateNetworks  bool     `json:"allow_private_networks,omitempty"`
+		BlockedFeedIDs        []string `json:"blocked_feed_ids,omitempty"`
+	}
+	v1, err := json.Marshal(RulePolicy{CountryMode: CountrySelected, AllowedCountries: []string{"AT"}, BlockedFeedIDs: []string{snapshotFeed}})
+	require.NoError(t, err)
+	old, err := json.Marshal(oldPolicy{CountryMode: CountrySelected, AllowedCountries: []string{"AT"}, BlockedFeedIDs: []string{snapshotFeed}})
+	require.NoError(t, err)
+	assert.Equal(t, string(old), string(v1))
+	for _, p := range []RulePolicy{{RequirePasskey: true}, {DryRun: true}, {WindowStart: "08:00", WindowEnd: "17:00", WindowZone: "UTC"}} {
+		raw, err := json.Marshal(p)
+		require.NoError(t, err)
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.DisallowUnknownFields()
+		assert.Error(t, decoder.Decode(new(oldPolicy)), string(raw))
+	}
+}
+
 func TestWorkerPolicyCompilerApprovesExplicitEmptyAndRejectsAlternateJSON(t *testing.T) {
 	doc := snapshotDocument()
 	doc.Feeds[0].ApprovedEmpty = true

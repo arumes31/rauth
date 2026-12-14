@@ -16,6 +16,8 @@ type PolicyPreview struct {
 	Allowed bool   `json:"allowed"`
 	Reason  string `json:"reason"`
 	FeedID  string `json:"feed_id,omitempty"`
+	Passkey bool   `json:"passkey,omitempty"`
+	DryRun  bool   `json:"dry_run,omitempty"`
 }
 
 func PreviewURLPolicy(rawURL, clientIP string) (PolicyPreview, error) {
@@ -51,6 +53,13 @@ func PreviewURLPolicyForContext(ctx context.Context, rawURL, clientIP string) (P
 	p.Allowed = decision.Allowed
 	p.Reason = decision.Reason
 	p.FeedID = decision.FeedID
+	p.Passkey, p.DryRun = rule.RequirePasskey, rule.DryRun
+	// Same reason text the live feed records for this request.
+	if !p.Allowed && rule.DryRun && decision.Reason != "policy_invalid" && decision.Reason != "invalid_client_ip" {
+		p.Allowed = true
+		p.Reason = "would_deny_" + decision.Reason
+		return p, nil
+	}
 	if p.Allowed {
 		if p.Public {
 			p.Reason = "public"

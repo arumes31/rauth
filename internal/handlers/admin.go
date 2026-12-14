@@ -102,6 +102,8 @@ func (h *AdminHandler) Dashboard(c *echo.Context) error {
 		"bypass_uri_hdr":   h.Cfg.AuthBypassURIHeader,
 		"admin_has_2fa":    adminHas2FA,
 		"bypass_unlock_m":  bypassUnlockMinutes(c),
+		"policy_v2_ready":  policySchemaV2Ready(c),
+		"window_zone":      core.DefaultWindowZone(),
 	}
 	for k, v := range h.overviewData(c) {
 		data[k] = v

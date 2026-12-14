@@ -17,6 +17,11 @@ import (
 	"sync"
 )
 
+// MaxWorkerPolicySchema is the newest policy document this node can enforce.
+// Schema 2 adds the passkey, time-window and dry-run rule fields; publishers
+// still emit schema 1 while no rule uses them so older nodes keep working.
+const MaxWorkerPolicySchema = 2
+
 // WorkerPolicyDocument contains public policy/config metadata only. Profiles are
 // hashes of versioned node-specific security configuration, never secret values.
 // The controller must publish its complete rules and every active feed version.
@@ -253,7 +258,7 @@ func (c *WorkerPolicyCompiler) finishManifest(ctx context.Context, identity clus
 		return nil, clusterpolicy.ErrInvalid
 	}
 	doc := c.document
-	if doc.Schema != 1 || len(doc.NodeProfiles) < 1 || len(doc.NodeProfiles) > 64 || len(doc.Rules) > maxBypassRules || len(doc.Feeds) > MaxIPFeeds {
+	if (doc.Schema != 1 && doc.Schema != MaxWorkerPolicySchema) || len(doc.NodeProfiles) < 1 || len(doc.NodeProfiles) > 64 || len(doc.Rules) > maxBypassRules || len(doc.Feeds) > MaxIPFeeds {
 		return nil, clusterpolicy.ErrInvalid
 	}
 	for id, fingerprint := range doc.NodeProfiles {
@@ -321,6 +326,10 @@ func (c *WorkerPolicyCompiler) finishManifest(ctx context.Context, identity clus
 		normalized, err := NormalizeRulePolicy(input.Policy)
 		if err != nil {
 			return nil, err
+		}
+		// Schema 1 promises old nodes can enforce every rule in full.
+		if (doc.Schema == 1 && normalized.NeedsSchemaV2()) || ValidateRuleAction(r.Action, normalized) != nil {
+			return nil, clusterpolicy.ErrInvalid
 		}
 		// A managed-default bundle must distinguish inherited selection from
 		// an explicit administrator opt-out. Missing declaration is incomplete;

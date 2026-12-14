@@ -1,0 +1,21 @@
+{{/* Passkey, time window and dry run rule settings (worker policy schema 2), shared by the add and edit forms. */}}
+{{define "admin_bypass_v2_fields"}}
+<fieldset class="col-12 mt-3" data-policy-v2 {{if not .policy_v2_ready}}disabled{{end}}>
+ <legend class="fs-6">Sign-in and schedule</legend>
+ {{if not .policy_v2_ready}}
+ <p class="small text-muted"><i class="bi bi-hourglass-split me-1"></i>Disabled until every cluster node reports it supports policy schema 2. Update the older nodes first; rules keep working meanwhile.</p>
+ {{end}}
+ <label class="d-block py-1">
+  <input class="form-check-input me-2" type="checkbox" name="require_passkey" data-v2-passkey> Require a passkey sign-in (Login required rules only)
+ </label>
+ <div class="row g-2 mt-1 align-items-end">
+  <div class="col-sm-4"><label class="form-label small">Allow from<input class="form-control" type="time" name="window_start" data-v2-start></label></div>
+  <div class="col-sm-4"><label class="form-label small">Until (exclusive)<input class="form-control" type="time" name="window_end" data-v2-end></label></div>
+  <div class="col-sm-4"><label class="form-label small">Time zone<input class="form-control mono" type="text" name="window_zone" maxlength="64" placeholder="{{.window_zone}}" spellcheck="false" autocomplete="off" data-v2-zone></label></div>
+ </div>
+ <p class="small text-muted mb-1">Leave both times empty for any time. Outside the window the rule denies, also for signed-in users; 22:00 to 06:00 spans midnight.</p>
+ <label class="d-block py-1">
+  <input class="form-check-input me-2" type="checkbox" name="dry_run" data-v2-dry-run> Dry run: log what the restrictions would deny (live feed reason "would deny ..."), but let the requests through
+ </label>
+</fieldset>
+{{end}}

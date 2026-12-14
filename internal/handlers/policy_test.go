@@ -84,3 +84,67 @@ func TestValidateRestrictedPolicyDoesNotLockOutOtherApplications(t *testing.T) {
 	status, _ := validateWith(t, h, "other.example.com", "/", "127.0.0.1:5000", nil)
 	assert.Equal(t, http.StatusUnauthorized, status, "a restriction on another host must not open private applications")
 }
+
+func TestValidatePasskeyAndDryRunRules(t *testing.T) {
+	setupHandlersTest(t)
+	resetBypassRules(t)
+	cfg := bypassTestConfig()
+	h := &AuthHandler{Cfg: cfg}
+	_, err := core.AddBypassRule("passkey.example.com", "allow", "", "admin", core.RulePolicy{RequirePasskey: true})
+	require.Error(t, err, "a Public rule cannot require a passkey")
+	_, err = core.AddBypassRule("passkey.example.com", "deny", "", "admin", core.RulePolicy{RequirePasskey: true})
+	require.NoError(t, err)
+	_, err = core.AddBypassRule("dry.example.com", "deny", "", "admin", core.RulePolicy{RequirePasskey: true, DryRun: true, CountryMode: core.CountrySelected, AllowedCountries: []string{"AT"}})
+	require.NoError(t, err)
+	seedAccount(t, "alice")
+	cookieFor := func(token, method string) *http.Cookie {
+		fields := map[string]interface{}{"status": "valid", "username": "alice", "ip": "127.0.0.1", "country": "unknown"}
+		if method != "" {
+			fields["auth_method"] = method
+		}
+		core.TokenDB.HSet(core.Ctx, "X-rauth-authtoken="+token, fields)
+		encrypted, err := core.EncryptToken(token, cfg.ServerSecret)
+		require.NoError(t, err)
+		return &http.Cookie{Name: "X-rauth-authtoken", Value: encrypted}
+	}
+	password, legacy, passkey := cookieFor("pk-password", core.AuthMethodPassword), cookieFor("pk-legacy", ""), cookieFor("pk-passkey", core.AuthMethodPasskey)
+
+	status, _ := validateWith(t, h, "passkey.example.com", "/", "127.0.0.1:5000", nil)
+	assert.Equal(t, http.StatusUnauthorized, status, "anonymous requests must sign in")
+	for _, cookie := range []*http.Cookie{password, legacy} {
+		status, headers := validateWith(t, h, "passkey.example.com", "/", "127.0.0.1:5000", cookie)
+		assert.Equal(t, http.StatusForbidden, status)
+		assert.Empty(t, headers.Get("X-RAuth-User"))
+	}
+	status, headers := validateWith(t, h, "passkey.example.com", "/", "127.0.0.1:5000", passkey)
+	assert.Equal(t, http.StatusOK, status)
+	assert.Equal(t, "alice", headers.Get("X-RAuth-User"))
+
+	// Dry run: the country and passkey restrictions only log, the session decides.
+	status, headers = validateWith(t, h, "dry.example.com", "/", "127.0.0.1:5000", password)
+	assert.Equal(t, http.StatusOK, status)
+	assert.Equal(t, "alice", headers.Get("X-RAuth-User"))
+	status, _ = validateWith(t, h, "dry.example.com", "/", "127.0.0.1:5000", nil)
+	assert.Equal(t, http.StatusUnauthorized, status)
+}
+
+func TestBypassPolicyFormV2Fields(t *testing.T) {
+	for _, fields := range []url.Values{
+		{"policy_fields": {"1"}, "require_passkey": {"yes"}},
+		{"policy_fields": {"1"}, "dry_run": {"1"}},
+		{"policy_fields": {"1"}, "window_start": {"08:00"}},
+		{"policy_fields": {"1"}, "window_start": {"08:00"}, "window_end": {"08:00"}},
+		{"policy_fields": {"1"}, "window_start": {"08:00"}, "window_end": {"17:00"}, "window_zone": {"Mars/Base"}},
+	} {
+		c, _ := createTestContext(echo.New(), http.MethodPost, "/", fields)
+		_, err := bypassPolicyForm(c)
+		assert.Error(t, err, fields.Encode())
+	}
+	c, _ := createTestContext(echo.New(), http.MethodPost, "/", url.Values{"policy_fields": {"1"}, "require_passkey": {"on"}, "dry_run": {"on"}, "window_start": {"22:00"}, "window_end": {"06:00"}})
+	p, err := bypassPolicyForm(c)
+	require.NoError(t, err)
+	require.Len(t, p, 1)
+	assert.True(t, p[0].RequirePasskey)
+	assert.True(t, p[0].DryRun)
+	assert.Equal(t, core.DefaultWindowZone(), p[0].WindowZone, "an empty zone is pinned at save time")
+}
