@@ -10,25 +10,40 @@
             <div class="tools">
                 <div class="search">
                     <i class="bi bi-search"></i>
-                    <input type="search" class="form-control" placeholder="Search name or email" data-filter="#usersTable" aria-label="Search users">
+                    <input type="search" class="form-control" placeholder="Search name or email" data-filter="#usersTable" data-filter-param="users_q" aria-label="Search users">
                 </div>
-                <select class="form-select" data-filter-kind="#usersTable" aria-label="Filter users">
+                <select class="form-select" data-filter-kind="#usersTable" data-filter-param="users_kind" aria-label="Filter users">
                     <option value="">All users</option>
                     <option value="admin">Administrators</option>
                     <option value="no2fa">Without 2FA</option>
                     <option value="online">Signed in now</option>
                 </select>
                 <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#createUserModal"><i class="bi bi-person-plus me-1"></i>Add user</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-goto="invites"><i class="bi bi-envelope-plus me-1"></i>Invite</button>
             </div>
         </div>
-        <div class="table-wrap">
+        <form method="POST" action="/rauthmgmt/user/bulk" id="bulkUsersForm" class="bulk-bar" hidden
+              data-confirm="The selected action runs for every selected user except you and the root administrator. Each user is signed out everywhere." data-confirm-title="Apply to selected users?" data-confirm-icon="bi-people" data-confirm-variant="warning" data-confirm-btn="Apply">
+            <input type="hidden" name="csrf" value="{{.csrf}}">
+            <strong><span data-bulk-count>0</span> selected</strong>
+            <select name="action" class="form-select form-select-sm w-auto" aria-label="Bulk action">
+                <option value="revoke_sessions">Revoke sessions</option>
+                <option value="reset_2fa">Reset 2FA and passkeys</option>
+            </select>
+            {{template "admin_stepup_input" .}}
+            <button type="submit" class="btn btn-outline-danger btn-sm">Apply</button>
+        </form>
+        <div class="table-wrap table-sticky">
             <table class="data-table" id="usersTable">
                 <thead>
                     <tr>
-                        <th>User</th>
-                        <th>Role</th>
-                        <th>Two-factor</th>
-                        <th>Sessions</th>
+                        <th class="col-check"><input type="checkbox" class="form-check-input" data-bulk-all aria-label="Select all shown users"></th>
+                        <th data-sort aria-sort="ascending">User</th>
+                        <th data-sort>Role</th>
+                        <th data-sort>Two-factor</th>
+                        <th data-sort>Passkeys</th>
+                        <th data-sort>Last seen</th>
+                        <th data-sort>Sessions</th>
                         <th class="text-end">Actions</th>
                     </tr>
                 </thead>
@@ -36,16 +51,22 @@
                     {{range .users}}
                     <tr data-row data-search="{{.Username}} {{.Email}} {{.Groups}}"
                         data-kind="{{if eq .IsAdmin "1"}}admin{{end}} {{if not .Has2FA}}no2fa{{end}} {{if .Sessions}}online{{end}}">
-                        <td>
+                        <td class="col-check">
+                            {{if and (ne .Username $.root_user) (ne .Username $.username)}}
+                            <input type="checkbox" class="form-check-input" name="username" value="{{.Username}}" form="bulkUsersForm" data-bulk-pick aria-label="Select {{.Username}}">
+                            {{end}}
+                        </td>
+                        <td data-sort-value="{{.Username}}">
                             <div class="cell-user">
                                 <img class="avatar" data-identicon="{{.Username}}" width="34" height="34">
                                 <div class="min-w-0">
                                     <div class="name">{{.Username}}{{if eq .Username $.username}} <span class="chip ms-1">you</span>{{end}}</div>
                                     <div class="cell-sub">{{if .Email}}{{.Email}}{{else}}<span class="text-faint">No email</span>{{end}}</div>
+                                    {{if .GroupList}}<div class="chip-row">{{range .GroupList}}<span class="chip">{{.}}</span>{{end}}</div>{{end}}
                                 </div>
                             </div>
                         </td>
-                        <td>
+                        <td data-sort-value="{{if eq .Username $.root_user}}0{{else if eq .IsAdmin "1"}}1{{else}}2{{end}}">
                             {{if eq .Username $.root_user}}
                             <span class="chip danger" title="This account is protected from deletion"><i class="bi bi-star-fill"></i>Root Administrator</span>
                             {{else if eq .IsAdmin "1"}}
@@ -54,11 +75,16 @@
                             <span class="chip">User</span>
                             {{end}}
                         </td>
-                        <td>
+                        <td data-sort-value="{{if .Has2FA}}1{{else}}0{{end}}">
                             {{if .Has2FA}}<span class="chip ok"><i class="bi bi-check-circle"></i>Enabled</span>
                             {{else}}<span class="chip warn"><i class="bi bi-exclamation-circle"></i>Not set up</span>{{end}}
                         </td>
-                        <td>
+                        <td data-sort-value="{{.Passkeys}}">{{if .Passkeys}}<i class="bi bi-key me-1"></i>{{.Passkeys}}{{else}}<span class="text-faint">0</span>{{end}}</td>
+                        <td data-sort-value="{{.LastSeen}}" class="small text-nowrap">
+                            {{if .LastSeen}}<time data-ts="{{.LastSeen}}"{{if .Stale}} class="text-warning"{{end}}>{{formatTime .LastSeen}}</time>
+                            {{else}}<span class="text-faint">Never</span>{{end}}
+                        </td>
+                        <td data-sort-value="{{.Sessions}}">
                             {{if .Sessions}}
                             <button type="button" class="btn btn-link btn-sm p-0" data-sessions-for="{{.Username}}">{{.Sessions}}{{if $.session_paged}} shown{{else}} active{{end}}</button>
                             {{else}}<span class="text-faint">None</span>{{end}}
@@ -69,6 +95,13 @@
                                     data-has2fa="{{if .Has2FA}}1{{else}}0{{end}}" data-sessions="{{.Sessions}}">
                                 <i class="bi bi-pencil"></i>
                             </button>
+                            {{if and .Has2FA (ne .Username $.username)}}
+                            <button type="button" class="btn-icon" title="Reset 2FA for {{.Username}}" aria-label="Reset 2FA for {{.Username}}"
+                                    data-edit-user data-edit-tab="#editTabSecurity" data-username="{{.Username}}" data-email="{{.Email}}"
+                                    data-has2fa="1" data-sessions="{{.Sessions}}">
+                                <i class="bi bi-shield-x"></i>
+                            </button>
+                            {{end}}
                             {{if and (ne .Username $.root_user) (ne .Username $.username)}}
                             <form method="POST" action="/rauthmgmt/user/delete" data-confirm="This permanently deletes the account for {{.Username}}, ends their sessions and removes their passkeys. This cannot be undone." data-confirm-title="Delete {{.Username}}?" data-confirm-icon="bi-person-x" data-confirm-btn="Delete user">
                                 <input type="hidden" name="csrf" value="{{$.csrf}}">
@@ -81,7 +114,7 @@
                         </td>
                     </tr>
                     {{end}}
-                    <tr data-filter-empty {{if .users}}hidden{{end}}><td colspan="5" class="empty"><i class="bi bi-person-slash"></i>No users match</td></tr>
+                    <tr data-filter-empty {{if .users}}hidden{{end}}><td colspan="8" class="empty"><i class="bi bi-person-slash"></i>No users match</td></tr>
                 </tbody>
             </table>
         </div>

@@ -4,6 +4,7 @@
 //   <select data-filter-kind="#table">  match a word in rows' data-kind
 //   <span data-filter-count="#table">   number of visible rows
 //   <tr data-filter-empty>              shown when nothing matches
+//   data-filter-param="name"            keep the value in the URL query (?name=)
 import { $, $$ } from './dom.js';
 
 function apply(sel) {
@@ -27,10 +28,25 @@ function apply(sel) {
     if (counter) counter.textContent = shown;
 }
 
+// remember writes a filter value into the query string; the hash (the
+// current section) stays as it is.
+function remember(el) {
+    const params = new URLSearchParams(location.search);
+    if (el.value) params.set(el.dataset.filterParam, el.value); else params.delete(el.dataset.filterParam);
+    const query = params.toString();
+    history.replaceState(history.state, '', location.pathname + (query ? '?' + query : '') + location.hash);
+}
+
 export function initFilters() {
+    const params = new URLSearchParams(location.search);
+    const restored = new Set();
     $$('[data-filter], [data-filter-kind]').forEach(el => {
         const sel = el.dataset.filter || el.dataset.filterKind;
-        el.addEventListener('input', () => apply(sel));
-        el.addEventListener('change', () => apply(sel));
+        const onChange = () => { apply(sel); if (el.dataset.filterParam) remember(el); };
+        el.addEventListener('input', onChange);
+        el.addEventListener('change', onChange);
+        const saved = el.dataset.filterParam && params.get(el.dataset.filterParam);
+        if (saved) { el.value = saved; restored.add(sel); }
     });
+    restored.forEach(apply);
 }

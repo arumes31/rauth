@@ -5,6 +5,7 @@ import { initFilters } from './filters.js';
 import { initAsyncForms } from './forms.js';
 import { initPalette } from './palette.js';
 import { initSections } from './sections.js';
+import { initSort } from './sort.js';
 import { initWidgets } from './widgets.js';
 
 export { $, $$, csrfToken, setFieldValue, showModal } from './dom.js';
@@ -16,6 +17,7 @@ export { toast } from './toast.js';
 export function initConsole({ messages, successSection, commands } = {}) {
     initWidgets();
     initFilters();
+    initSort();
     initConfirmForms();
     initAsyncForms();
     initSections({ messages, successSection });

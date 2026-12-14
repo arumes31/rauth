@@ -93,6 +93,16 @@
                     {{if $.cluster_enabled}}<button type="button" class="btn btn-ghost btn-sm" data-goto="policy-sync">Review</button>{{end}}
                 </li>
                 {{end}}
+                {{range .users}}{{if .Dormant}}
+                <li>
+                    <span class="dot todo"><i class="bi bi-hourglass-bottom"></i></span>
+                    <div class="grow">
+                        <div class="fw-semibold">{{.Username}}</div>
+                        <div class="cell-sub">{{if .LastSeen}}No sign-in for over 30 days.{{else}}Has never signed in.{{end}} Consider removing the account if it is no longer needed.</div>
+                    </div>
+                    <button type="button" class="btn btn-ghost btn-sm" data-edit-user data-username="{{.Username}}" data-email="{{.Email}}" data-has2fa="{{if .Has2FA}}1{{else}}0{{end}}" data-sessions="{{.Sessions}}">Open</button>
+                </li>
+                {{end}}{{end}}
                 {{with .stats}}{{if .FailedLogins}}
                 <li>
                     <span class="dot todo"><i class="bi bi-exclamation-octagon"></i></span>
