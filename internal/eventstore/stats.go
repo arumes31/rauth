@@ -73,6 +73,8 @@ func (q StatsQuery) Window(now time.Time) (time.Time, time.Duration, error) {
 type Dimension struct {
 	Key   string `json:"key"`
 	Count uint64 `json:"count"`
+	// Denied counts blocked decisions; set only in the top-N rankings.
+	Denied uint64 `json:"denied,omitempty"`
 }
 type TrafficPoint struct {
 	Time   time.Time `json:"time"`
@@ -262,7 +264,7 @@ type trafficKey struct {
 func dimensions(counts map[string]uint64) []Dimension {
 	out := make([]Dimension, 0, len(counts))
 	for key, count := range counts {
-		out = append(out, Dimension{key, count})
+		out = append(out, Dimension{Key: key, Count: count})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Count == out[j].Count {
@@ -426,7 +428,7 @@ func queryOptionalTop(ctx context.Context, tx pgx.Tx, args []any, condition stri
 	batch := &pgx.Batch{}
 	batch.Queue("SAVEPOINT optional_top")
 	batch.Queue("SET LOCAL statement_timeout='250ms'")
-	batch.Queue(`WITH candidates AS MATERIALIZED(SELECT url,domain,source,reason,feed_id FROM request_events WHERE `+condition+` ORDER BY occurred_at DESC,seq DESC LIMIT 20000),grouped AS(SELECT CASE WHEN grouping(url)=0 THEN 'urls' WHEN grouping(domain)=0 THEN 'domains' WHEN grouping(source)=0 THEN 'ips' WHEN grouping(reason)=0 THEN 'reasons' ELSE 'feeds' END AS dimension,COALESCE(url,domain,source,reason,feed_id,'') AS key,count(*)::bigint AS n FROM candidates GROUP BY GROUPING SETS((url),(domain),(source),(reason),(feed_id))),ranked AS(SELECT *,row_number() OVER(PARTITION BY dimension ORDER BY n DESC,key) AS rank FROM grouped) SELECT dimension,key,n FROM ranked WHERE rank<=20 ORDER BY dimension,n DESC,key`, args...)
+	batch.Queue(`WITH candidates AS MATERIALIZED(SELECT url,domain,source,reason,feed_id,action FROM request_events WHERE `+condition+` ORDER BY occurred_at DESC,seq DESC LIMIT 20000),grouped AS(SELECT CASE WHEN grouping(url)=0 THEN 'urls' WHEN grouping(domain)=0 THEN 'domains' WHEN grouping(source)=0 THEN 'ips' WHEN grouping(reason)=0 THEN 'reasons' ELSE 'feeds' END AS dimension,COALESCE(url,domain,source,reason,feed_id,'') AS key,count(*)::bigint AS n,(count(*) FILTER (WHERE action='blocked'))::bigint AS d FROM candidates GROUP BY GROUPING SETS((url),(domain),(source),(reason),(feed_id))),ranked AS(SELECT *,row_number() OVER(PARTITION BY dimension ORDER BY n DESC,key) AS rank FROM grouped) SELECT dimension,key,n,d FROM ranked WHERE rank<=20 ORDER BY dimension,n DESC,key`, args...)
 	results := tx.SendBatch(ctx, batch)
 	defer func() { _ = results.Close() }()
 	if _, err := results.Exec(); err != nil {
@@ -441,7 +443,7 @@ func queryOptionalTop(ctx context.Context, tx pgx.Tx, args []any, condition stri
 		for rows.Next() {
 			var dimension string
 			var d Dimension
-			if err = rows.Scan(&dimension, &d.Key, &d.Count); err != nil {
+			if err = rows.Scan(&dimension, &d.Key, &d.Count, &d.Denied); err != nil {
 				break
 			}
 			out[dimension] = append(out[dimension], d)

@@ -32,13 +32,13 @@ func TestLocalStatsAggregatesWindowAndFilters(t *testing.T) {
 	if s.Total != 3 || s.RetainedSince == nil || s.BucketSeconds != 60 {
 		t.Fatalf("total=%d retained=%v bucket=%d", s.Total, s.RetainedSince, s.BucketSeconds)
 	}
-	if s.Actions[0] != (Dimension{"authenticated", 2}) || s.Countries[0] != (Dimension{"AT", 2}) {
+	if s.Actions[0] != (Dimension{Key: "authenticated", Count: 2}) || s.Countries[0] != (Dimension{Key: "AT", Count: 2}) {
 		t.Fatalf("actions=%v countries=%v", s.Actions, s.Countries)
 	}
 	if s.Latency.Samples != 2 || s.Latency.Unknown != 1 || s.Latency.P99 == nil {
 		t.Fatalf("latency=%+v", s.Latency)
 	}
-	if got := s.Top["domains"]; len(got) != 2 || got[0] != (Dimension{"a.example", 2}) {
+	if got := s.Top["domains"]; len(got) != 2 || got[0] != (Dimension{Key: "a.example", Count: 2}) || got[1] != (Dimension{Key: "b.example", Count: 1, Denied: 1}) {
 		t.Fatalf("top domains=%v", got)
 	}
 	if got := s.Top["urls"]; got[0].Key != "https://a.example/p" {

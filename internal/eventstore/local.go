@@ -280,15 +280,17 @@ func (l *LocalStats) Statistics(ctx context.Context, q StatsQuery) (StatsSnapsho
 
 func localTop(recent []requestevent.Event, q StatsQuery, start, end time.Time) map[string][]Dimension {
 	counts := map[string]map[string]uint64{"urls": {}, "domains": {}, "ips": {}, "reasons": {}, "feeds": {}}
+	denied := map[string]map[string]uint64{"urls": {}, "domains": {}, "ips": {}, "reasons": {}, "feeds": {}}
 	for _, e := range recent {
 		if !q.matches(e, start, end) {
 			continue
 		}
-		counts["urls"][e.URL]++
-		counts["domains"][eventDomain(e.URL)]++
-		counts["ips"][e.Source]++
-		counts["reasons"][e.Reason]++
-		counts["feeds"][e.FeedID]++
+		for name, key := range map[string]string{"urls": e.URL, "domains": eventDomain(e.URL), "ips": e.Source, "reasons": e.Reason, "feeds": e.FeedID} {
+			counts[name][key]++
+			if e.Action == "blocked" {
+				denied[name][key]++
+			}
+		}
 	}
 	out := map[string][]Dimension{}
 	for name, m := range counts {
@@ -298,6 +300,9 @@ func localTop(recent []requestevent.Event, q StatsQuery, start, end time.Time) m
 		d := dimensions(m)
 		if len(d) > 20 {
 			d = d[:20]
+		}
+		for i := range d {
+			d[i].Denied = denied[name][d[i].Key]
 		}
 		out[name] = d
 	}
