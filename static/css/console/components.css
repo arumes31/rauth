@@ -312,7 +312,7 @@ th[aria-sort="descending"] .th-sort::after { content: " \25BC"; }
 .live-feed-notice, .live-feed-footnote { padding: 0.75rem 1.25rem; }
 .live-feed-notice { border-top: 1px solid var(--rc-line); background: var(--rc-info-soft); }
 .live-feed-footnote { border-top: 1px solid var(--rc-line); }
-.live-feed-table tr[hidden] { display: none; }
+.live-feed-table tr[hidden], .live-feed-repeat[hidden] { display: none; }
 @media (max-width: 767.98px) {
     .live-feed-header, .live-feed-header .tools { flex-wrap: wrap; }
     .live-feed-tools .form-select { flex: 1 1 100%; }

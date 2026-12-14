@@ -54,6 +54,7 @@ export function initLiveFeed() {
             const option = document.createElement('option'); option.value = nodeID; option.textContent = nodeName;
             nodeFilter.append(option);
         }
+        row.dataset.source = source;
         row.dataset.action = actions.has(event.action) ? event.action : 'error';
         row.dataset.search = [url, source, country, label, reason, rule, feed, nodeID, nodeName].join(' ').toLowerCase();
         const cell = (name, text, cls = '') => {
@@ -76,19 +77,30 @@ export function initLiveFeed() {
         }
         cell('URL', url || 'Not provided by a trusted proxy', 'mono small live-feed-url');
         const nodeCell = cell('Processing node', nodeName, 'small'); nodeCell.title = nodeID || nodeName;
-        cell('Source IP', source, 'mono small');
+        const sourceCell = cell('Source IP', source, 'mono small');
+        const repeat = document.createElement('span'); repeat.className = 'chip warn ms-1 live-feed-repeat'; repeat.hidden = true;
+        sourceCell.append(repeat);
         cell('Country', country, 'small');
         const action = cell('Action', '');
         const chip = document.createElement('span'); chip.className = `chip ${kind}`; chip.textContent = label;
         action.append(chip);
-        if (reason) {
-            const detail = document.createElement('div');
-            detail.className = 'small text-muted mt-1';
-            detail.textContent = reason.replaceAll('_', ' ');
-            detail.title = [rule, feed].filter(Boolean).join(' · ');
-            action.append(detail);
-        }
+        const why = cell('Why', reason.replaceAll('_', ' '), 'small text-muted');
+        why.title = [rule, feed].filter(Boolean).join(' · ');
         return row;
+    }
+
+    // Repeat counter per source IP over the rows still shown (newest 300).
+    function updateRepeats() {
+        const counts = new Map();
+        for (const row of rows.children) counts.set(row.dataset.source, (counts.get(row.dataset.source) || 0) + 1);
+        for (const row of rows.children) {
+            const n = counts.get(row.dataset.source) || 0;
+            const chip = row.querySelector('.live-feed-repeat');
+            if (!chip) continue;
+            chip.hidden = n < 2;
+            chip.textContent = `${n}\u00D7`;
+            chip.title = `${n} of the shown decisions came from this IP`;
+        }
     }
 
     function flush() {
@@ -97,6 +109,7 @@ export function initLiveFeed() {
         for (const event of pending) fragment.prepend(rowFor(event));
         pending = []; rows.prepend(fragment);
         while (rows.children.length > 300) rows.lastElementChild.remove();
+        updateRepeats();
         applyFilter();
     }
 
