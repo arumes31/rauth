@@ -435,6 +435,13 @@ func (h *AuthHandler) Login(c *echo.Context) error {
 		return h.initiate2FASession(c, username, authGen)
 	}
 
+	// A passkey is this account's second factor: the password alone must not
+	// open a setup page that would let its holder enroll a factor of their own.
+	if hasPasskey(username) {
+		core.LogAudit("LOGIN_PASSKEY_REQUIRED", username, clientIP, nil)
+		return h.loginPage(c, http.StatusUnauthorized, map[string]interface{}{"error": "This account signs in with a passkey. Use the security key button.", "csrf": c.Get("csrf"), "rd": getRD(c)})
+	}
+
 	// Force 2FA Setup for new users (or users without 2FA)
 	return h.initiate2FASetupSession(c, username, authGen)
 }
@@ -813,7 +820,7 @@ func (h *AuthHandler) CompleteSetup2FA(c *echo.Context) error {
 	// stale setup token can never replace a TOTP enrolled in the meantime or
 	// write into a deleted (or recreated) account.
 	userRecord, err := core.GetUser(username)
-	if err != nil || userRecord.TwoFactor != "" {
+	if err != nil || userRecord.TwoFactor != "" || hasPasskey(username) {
 		_ = core.DeleteAuthArtifact(core.PendingEnrollment, setupToken)
 		_ = core.DeleteAuthArtifact(core.EnrollmentSecret, setupToken)
 		return c.Redirect(http.StatusFound, "/rauthlogin")

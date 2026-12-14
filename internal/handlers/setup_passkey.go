@@ -21,6 +21,12 @@ import (
 // (password proven, no second factor yet) authorizes it, exactly as it
 // authorizes a TOTP enrollment; the challenge is bound to that token.
 
+// hasPasskey reports whether the account already has a passkey, which counts
+// as its second factor.
+func hasPasskey(username string) bool {
+	return len(core.GetStoredCredentials(username)) > 0
+}
+
 func setupBinding(setupToken string) string {
 	sum := sha256.Sum256([]byte("setup-passkey:" + setupToken))
 	return hex.EncodeToString(sum[:])
@@ -34,7 +40,7 @@ func (h *AuthHandler) setupEnrollee(c *echo.Context) (string, string, string, *c
 		return "", "", "", nil, echo.NewHTTPError(http.StatusUnauthorized, "Setup expired, sign in again")
 	}
 	userRecord, err := core.GetUser(username)
-	if err != nil || userRecord.TwoFactor != "" {
+	if err != nil || userRecord.TwoFactor != "" || hasPasskey(username) {
 		return "", "", "", nil, echo.NewHTTPError(http.StatusUnauthorized, "Setup expired, sign in again")
 	}
 	return username, setupToken, authGen, &userRecord, nil
