@@ -60,7 +60,7 @@
                         <div class="input-group">
                             <span class="input-group-text bg-transparent border-end-0 text-muted"><i class="bi bi-key"></i></span>
                             <input type="password" class="form-control border-start-0 border-end-0 ps-0" id="password" name="password" placeholder="••••••••" required autocomplete="current-password"{{if eq (print .errorField) "password"}} aria-invalid="true" aria-describedby="password-error"{{end}}>
-                            <button type="button" id="toggle-password" class="input-group-text bg-transparent text-muted" title="{{t .lang "show_password"}}" aria-label="{{t .lang "show_password"}}" aria-pressed="false"><i class="bi bi-eye"></i></button>
+                            <button type="button" id="toggle-password" class="input-group-text bg-transparent border-start-0 text-muted" title="{{t .lang "show_password"}}" aria-label="{{t .lang "show_password"}}" aria-pressed="false"><i class="bi bi-eye"></i></button>
                         </div>
                         {{if eq (print .errorField) "password"}}
                             <div id="password-error" class="text-danger small mt-1" role="alert">
@@ -91,7 +91,7 @@
             <div class="mt-4 pt-3 border-top border-secondary border-opacity-25 text-center">
                 <div class="footer-info text-muted extra-small d-flex justify-content-center gap-3 flex-wrap">
                     <span><i class="bi bi-shield-check me-1"></i> {{t .lang "secure_session"}}</span>
-                    <span>
+                    <span class="text-nowrap">
                         <button type="button" class="btn btn-link p-0 extra-small text-muted{{if ne (print .lang) "de"}} fw-bold{{end}}" data-lang="en">English</button>
                         ·
                         <button type="button" class="btn btn-link p-0 extra-small text-muted{{if eq (print .lang) "de"}} fw-bold{{end}}" data-lang="de">Deutsch</button>
