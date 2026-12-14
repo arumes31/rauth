@@ -127,9 +127,10 @@ function initBulkUsers() {
     };
     picks.forEach(p => p.addEventListener('change', update));
     // Never act on users the current filter hides.
-    form.addEventListener('submit', () => {
+    form.addEventListener('submit', (e) => {
         picks.forEach(p => { if (p.closest('[data-row]').hidden) p.checked = false; });
         update();
+        if (!picks.some(p => p.checked)) { e.preventDefault(); e.stopImmediatePropagation(); }
     }, true);
     all.addEventListener('change', () => {
         picks.forEach(p => { if (!p.closest('[data-row]').hidden) p.checked = all.checked; });
