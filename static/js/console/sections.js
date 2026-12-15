@@ -45,7 +45,7 @@ export function initSections({ messages = {}, successSection = {} } = {}) {
         if (!initial && successSection[success]) initial = successSection[success];
     }
     // Only known keys are shown, so a crafted link cannot put text on the page.
-    if (error) toast(messages[error] || 'That did not work. Try again.', 'error');
+    if (error) toast((Object.hasOwn(messages, error) && messages[error]) || 'That did not work. Try again.', 'error');
     if (success || error) history.replaceState(null, '', location.pathname + (initial ? '#' + initial : ''));
     render(initial);
 }
