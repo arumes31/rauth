@@ -1,0 +1,43 @@
+name: Bug report
+description: Something doesn't work as documented.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Image tag or commit
+      placeholder: ghcr.io/arumes31/rauth-auth:sha-...
+    validations:
+      required: true
+  - type: dropdown
+    id: proxy
+    attributes:
+      label: Reverse proxy
+      options: [nginx, Nginx Proxy Manager, Caddy, Traefik, Other]
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Deployment
+      options: [Single container (docker compose), HA cluster, From source]
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: "`docker logs rauth-auth-service`. Remove secrets, cookies and IPs you don't want to share."
+      render: text

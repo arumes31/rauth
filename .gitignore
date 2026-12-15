@@ -34,7 +34,8 @@ coverage.html
 .kimi-code/
 plan.md
 graphify-out/
-docs/
+docs/plans/
+docs/superpowers/
 
 .claudeignore
 .env.*
