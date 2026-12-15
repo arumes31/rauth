@@ -99,6 +99,7 @@ func setupSQLRuntimeTest(t *testing.T) *core.Config {
 	require.Nil(t, core.TokenDB)
 	require.Nil(t, core.RateLimitDB)
 	require.Nil(t, core.InviteDB)
+	cfg.LoginPowDifficulty = 0 // tests that need the check turn it back on
 	return cfg
 }
 

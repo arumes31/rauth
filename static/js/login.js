@@ -202,6 +202,29 @@ document.querySelectorAll('[data-lang]').forEach((btn) => {
     }
 })();
 
+// Proof of work: solve the challenge in a worker as soon as the page loads,
+// so it is usually done before the password is typed. A submit that comes
+// first waits for the answer, then sends the form.
+(() => {
+    const challenge = document.querySelector('input[name="pow_challenge"]');
+    const solution = document.querySelector('input[name="pow_solution"]');
+    if (!challenge || !solution || typeof Worker === 'undefined') return;
+    const form = challenge.form;
+    let waiting = false;
+    const worker = new Worker('/static/js/pow-worker.js');
+    worker.onmessage = (e) => {
+        solution.value = e.data;
+        worker.terminate();
+        if (waiting) form.submit();
+    };
+    worker.postMessage(challenge.value);
+    form.addEventListener('submit', (e) => {
+        if (solution.value) return;
+        e.preventDefault();
+        waiting = true;
+    });
+})();
+
 // Busy state: disable the submit button once the form is sent, so a slow
 // link cannot double-submit.
 document.querySelectorAll('form[action^="/rauthlogin"]').forEach((form) => {

@@ -14,8 +14,10 @@ import (
 // Every Config field is explicitly classified. New fields fail profile creation
 // until reviewed, so a new credential cannot accidentally enter a public digest
 // and a new security setting cannot silently evade version coordination.
+// LoginPowDifficulty is operational: each challenge carries its own signed
+// difficulty, so nodes need not agree, and a fingerprint change would 503 workers.
 const policySecurityFields = "AuthStateMode AuthStateAbsoluteMinutes SSOCanonicalOrigin SSOApplicationOrigins CookieDomains TokenValidityMinutes AllowedHosts MetricsAllowedIPs WebAuthnOrigins AllowedCountries MinPasswordLength RequirePasswordUpper RequirePasswordLower RequirePasswordNumber RequirePasswordSpecial SMTPHost SMTPPort SMTPUser SMTPFrom SMTPTLS PublicURL TokenRotationMinutes TrustCloudflareIP TrustXRealIP TrustXForwardedFor TrustedProxies CloudflareIPRanges CloudflareAutoUpdate RateLimitLoginMax RateLimitLoginDecay RateLimitRegistrationMax RateLimitRegistrationDecay RateLimitValidateMax RateLimitValidateDecay RateLimitLoginAccessMax RateLimitLoginAccessDecay RateLimitLoginFailUserMax RateLimitLoginFailUserDecay RateLimitLoginFailIPMax RateLimitLoginFailIPDecay BcryptCost CheckCommonPasswords GeoChangeMode WebAuthnRequireUserVerification CSRFTrustedOrigins AuthBypassRules AuthBypassTailscaleIPs AuthBypassHostHeader AuthBypassURIHeader RequestFeedIPHeader"
-const policyOperationalFields = "ClusterConfigFile ListenAddr ServerSecret RedisHost RedisPort RedisPassword PostgresURL AuthStateKeyFile AuditRetentionDays MaxMindDBPath InitialUser InitialPassword InitialEmail Initial2FASecret MaxMindAccountID MaxMindLicenseKey MaxMindEditionIDs SMTPPass LogLevel AlertWebhookURL AlertBurstThreshold"
+const policyOperationalFields = "ClusterConfigFile ListenAddr ServerSecret RedisHost RedisPort RedisPassword PostgresURL AuthStateKeyFile AuditRetentionDays MaxMindDBPath InitialUser InitialPassword InitialEmail Initial2FASecret MaxMindAccountID MaxMindLicenseKey MaxMindEditionIDs SMTPPass LogLevel AlertWebhookURL AlertBurstThreshold LoginPowDifficulty"
 
 func NodeSecurityFingerprint(cfg *Config) (string, error) {
 	if cfg == nil {

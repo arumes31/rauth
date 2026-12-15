@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"rauth/internal/core"
 	"strings"
+	"time"
 
 	"github.com/labstack/echo/v5"
 	"github.com/pquerna/otp"
@@ -25,7 +26,38 @@ func (h *AuthHandler) loginPage(c *echo.Context, status int, data map[string]int
 		data["rdHost"] = host
 	}
 	data["lang"] = pageLang(c)
+	if h.Cfg.LoginPowDifficulty > 0 && data["display2fa"] != true {
+		data["pow"] = core.NewPowChallenge(h.Cfg.ServerSecret, h.powDifficulty(c.RealIP()), time.Now())
+	}
 	return c.Render(status, "login.html", data)
+}
+
+// powDifficulty raises the base difficulty by one bit for every two failed
+// sign-ins from the client's network, up to four extra bits (16x the work).
+func (h *AuthHandler) powDifficulty(clientIP string) int {
+	fails := core.RateLimitCount("login_fail_ip:" + core.RateLimitIP(clientIP))
+	if fails < 0 {
+		fails = 12 // unreadable counter: assume the worst
+	}
+	return h.Cfg.LoginPowDifficulty + min(fails/2, 4)
+}
+
+// checkLoginPow verifies the proof of work posted with a password sign-in and
+// marks its challenge as used. It returns false when the sign-in must stop.
+func (h *AuthHandler) checkLoginPow(c *echo.Context) bool {
+	if h.Cfg.LoginPowDifficulty <= 0 {
+		return true
+	}
+	nonce, err := core.VerifyPow(h.Cfg.ServerSecret, c.FormValue("pow_challenge"), c.FormValue("pow_solution"), time.Now())
+	if err != nil {
+		slog.Warn("Login proof of work rejected", "ip", c.RealIP(), "error", err)
+		return false
+	}
+	if !core.CheckRateLimit("pow_used:"+nonce, 1, int(core.PowTTL.Seconds())+60) {
+		slog.Warn("Login proof of work replayed", "ip", c.RealIP())
+		return false
+	}
+	return true
 }
 
 // loginTargetHost returns the host a login will return to, but only when the

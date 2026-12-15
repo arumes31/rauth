@@ -396,6 +396,11 @@ func (h *AuthHandler) Login(c *echo.Context) error {
 
 	username := strings.TrimSpace(c.FormValue("username"))
 
+	// Proof of work: costs a bot CPU per password guess, before any lookup.
+	if !h.checkLoginPow(c) {
+		return h.loginPage(c, http.StatusBadRequest, map[string]interface{}{"error": "The browser security check did not finish. Wait a moment and try again.", "username": username})
+	}
+
 	// Read the generation before the credentials and carry it through the
 	// pending token into the session: a password reset or 2FA reset that
 	// commits in between leaves everything this login issues stale (see

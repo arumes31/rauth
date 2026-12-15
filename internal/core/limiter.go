@@ -75,6 +75,27 @@ func ResetRateLimit(key string) {
 	RateLimitDB.Del(Ctx, "rate_limit:"+key)
 }
 
+// RateLimitCount returns the current count of a rate-limit key, or -1 when
+// it cannot be read.
+func RateLimitCount(key string) int {
+	fullKey := "rate_limit:" + key
+	if securityCounters != nil {
+		count, err := securityCounters.Count(Ctx, fullKey)
+		if err != nil {
+			return -1
+		}
+		return int(count)
+	}
+	count, err := RateLimitDB.Get(Ctx, fullKey).Int()
+	if err == redis.Nil {
+		return 0
+	}
+	if err != nil {
+		return -1
+	}
+	return count
+}
+
 func IsRateLimitExceeded(key string, maxAttempts int) bool {
 	fullKey := "rate_limit:" + key
 	if securityCounters != nil {
