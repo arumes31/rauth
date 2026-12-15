@@ -217,9 +217,20 @@ document.querySelectorAll('[data-lang]').forEach((btn) => {
         worker.terminate();
         if (waiting) form.submit();
     };
+    // A worker that cannot load must not leave the button spinning: send the
+    // form and let the server answer with a fresh challenge.
+    worker.onerror = () => {
+        worker.terminate();
+        if (waiting) form.submit();
+        waiting = null; // failed: let later submits through unsolved
+    };
     worker.postMessage(challenge.value);
+    // Back/forward cache restores a spent challenge; fetch a fresh page.
+    window.addEventListener('pageshow', (e) => {
+        if (e.persisted) location.reload();
+    });
     form.addEventListener('submit', (e) => {
-        if (solution.value) return;
+        if (solution.value || waiting === null) return;
         e.preventDefault();
         waiting = true;
     });

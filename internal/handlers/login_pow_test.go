@@ -38,14 +38,27 @@ func TestLoginRequiresProofOfWork(t *testing.T) {
 
 	require.Equal(t, http.StatusBadRequest, post(nil), "missing proof must be refused")
 
-	challenge := core.NewPowChallenge(cfg.ServerSecret, 4, time.Now())
-	solution := ""
-	for i := 0; solution == ""; i++ {
-		sum := sha256.Sum256([]byte(challenge + ":" + strconv.Itoa(i)))
-		if bits.LeadingZeros8(sum[0]) >= 4 {
-			solution = strconv.Itoa(i)
+	solve := func(challenge string, need int) string {
+		for i := 0; ; i++ {
+			sum := sha256.Sum256([]byte(challenge + ":" + strconv.Itoa(i)))
+			if bits.LeadingZeros8(sum[0]) >= need {
+				return strconv.Itoa(i)
+			}
 		}
 	}
+	easy := core.NewPowChallenge(cfg.ServerSecret, 3, time.Now())
+	easySol := easy
+	for i := 0; ; i++ { // a counter that meets 3 bits but not 4
+		sum := sha256.Sum256([]byte(easy + ":" + strconv.Itoa(i)))
+		if z := bits.LeadingZeros8(sum[0]); z == 3 {
+			easySol = strconv.Itoa(i)
+			break
+		}
+	}
+	require.Equal(t, http.StatusBadRequest, post(url.Values{"pow_challenge": {easy}, "pow_solution": {easySol}}), "an easier stockpiled challenge must be refused")
+
+	challenge := core.NewPowChallenge(cfg.ServerSecret, 4, time.Now())
+	solution := solve(challenge, 4)
 	proof := url.Values{"pow_challenge": {challenge}, "pow_solution": {solution}}
 	require.Equal(t, http.StatusOK, post(proof), "solved proof must pass")
 	require.Equal(t, http.StatusBadRequest, post(proof), "a proof is single use")

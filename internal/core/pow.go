@@ -43,28 +43,28 @@ func NewPowChallenge(secret string, difficulty int, now time.Time) string {
 }
 
 // VerifyPow checks the signature, expiry and work of a solved challenge and
-// returns its nonce, which the caller must mark as used.
-func VerifyPow(secret, challenge, solution string, now time.Time) (string, error) {
+// returns its nonce, which the caller must mark as used, and its difficulty.
+func VerifyPow(secret, challenge, solution string, now time.Time) (string, int, error) {
 	parts := strings.Split(challenge, ".")
 	if len(parts) != 4 || len(solution) == 0 || len(solution) > 20 {
-		return "", errPow
+		return "", 0, errPow
 	}
 	body := parts[0] + "." + parts[1] + "." + parts[2]
 	if !hmac.Equal([]byte(parts[3]), []byte(powMAC(secret, body))) {
-		return "", errPow
+		return "", 0, errPow
 	}
 	difficulty, err1 := strconv.Atoi(parts[0])
 	expiry, err2 := strconv.ParseInt(parts[1], 10, 64)
 	if err1 != nil || err2 != nil || now.Unix() > expiry {
-		return "", errPow
+		return "", 0, errPow
 	}
 	if _, err := strconv.ParseUint(solution, 10, 64); err != nil {
-		return "", errPow
+		return "", 0, errPow
 	}
 	if powZeroBits(sha256.Sum256([]byte(challenge+":"+solution))) < difficulty {
-		return "", errPow
+		return "", 0, errPow
 	}
-	return parts[2], nil
+	return parts[2], difficulty, nil
 }
 
 func powZeroBits(h [32]byte) int {

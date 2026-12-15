@@ -3,6 +3,7 @@ package handlers
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"html/template"
 	"image/png"
 	"log/slog"
@@ -33,13 +34,14 @@ func (h *AuthHandler) loginPage(c *echo.Context, status int, data map[string]int
 }
 
 // powDifficulty raises the base difficulty by one bit for every two failed
-// sign-ins from the client's network, up to four extra bits (16x the work).
+// sign-ins from the client's network, up to two extra bits (4x the work), so
+// a shared NAT with a few typos stays usable on phones.
 func (h *AuthHandler) powDifficulty(clientIP string) int {
 	fails := core.RateLimitCount("login_fail_ip:" + core.RateLimitIP(clientIP))
 	if fails < 0 {
 		fails = 12 // unreadable counter: assume the worst
 	}
-	return h.Cfg.LoginPowDifficulty + min(fails/2, 4)
+	return h.Cfg.LoginPowDifficulty + min(fails/2, 2)
 }
 
 // checkLoginPow verifies the proof of work posted with a password sign-in and
@@ -48,7 +50,11 @@ func (h *AuthHandler) checkLoginPow(c *echo.Context) bool {
 	if h.Cfg.LoginPowDifficulty <= 0 {
 		return true
 	}
-	nonce, err := core.VerifyPow(h.Cfg.ServerSecret, c.FormValue("pow_challenge"), c.FormValue("pow_solution"), time.Now())
+	nonce, difficulty, err := core.VerifyPow(h.Cfg.ServerSecret, c.FormValue("pow_challenge"), c.FormValue("pow_solution"), time.Now())
+	// An easy challenge fetched earlier must not dodge the current difficulty.
+	if err == nil && difficulty < h.powDifficulty(c.RealIP()) {
+		err = errors.New("challenge easier than current difficulty")
+	}
 	if err != nil {
 		slog.Warn("Login proof of work rejected", "ip", c.RealIP(), "error", err)
 		return false
