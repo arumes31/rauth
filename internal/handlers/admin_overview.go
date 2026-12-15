@@ -139,33 +139,39 @@ func (h *AdminHandler) overviewData(c *echo.Context) map[string]any {
 func (h *AdminHandler) Remind2FA(c *echo.Context) error {
 	target := strings.TrimSpace(c.FormValue("username"))
 	if err := core.ValidateUsername(target); err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "Username is required")
+		return remindError(c, "reminder_no_user")
 	}
 	if h.Cfg.SMTPHost == "" {
-		return echo.NewHTTPError(http.StatusServiceUnavailable, "Email is not configured (SMTP_HOST is empty)")
+		return remindError(c, "reminder_no_smtp")
 	}
 	u, err := core.GetUser(target)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusNotFound, "User not found")
+		return remindError(c, "reminder_no_user")
 	}
 	if u.TwoFactor != "" {
-		return echo.NewHTTPError(http.StatusBadRequest, "This user already has two-factor authentication")
+		return remindError(c, "reminder_has_2fa")
 	}
 	if u.Email == "" {
-		return echo.NewHTTPError(http.StatusBadRequest, "This user has no email address")
+		return remindError(c, "reminder_no_email")
 	}
 	admin := c.Get("username").(string)
 	// One reminder per user per hour, and a cap per admin, so the button cannot spam inboxes.
 	if !core.CheckRateLimit("remind_2fa:"+target, 1, 3600) || !core.CheckRateLimit("remind_2fa_admin:"+admin, 20, 3600) {
-		return echo.NewHTTPError(http.StatusTooManyRequests, "A reminder was sent recently. Try again later.")
+		return remindError(c, "reminder_recent")
 	}
 	if err := core.Send2FASetupReminder(u.Email, target); err != nil {
 		slog.Error("Failed to send 2FA reminder", "user", target, "error", err)
 		core.ResetRateLimit("remind_2fa:" + target) // a failed send must not block a retry for an hour
-		return echo.NewHTTPError(http.StatusBadGateway, "The reminder email could not be sent")
+		return remindError(c, "reminder_failed")
 	}
 	core.LogAudit("ADMIN_REMIND_2FA", admin, c.RealIP(), map[string]interface{}{"target": target})
 	return c.Redirect(http.StatusFound, "/rauthmgmt?success=2fa_reminder_sent")
+}
+
+// remindError sends the admin back to the overview with a message, instead of
+// a bare error page: the reminder button is a plain form post.
+func remindError(c *echo.Context, key string) error {
+	return c.Redirect(http.StatusFound, "/rauthmgmt?error="+key+"#overview")
 }
 
 // AbsChange is the size of Change, for "down N points" wording.

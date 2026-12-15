@@ -37,11 +37,15 @@ export function initSections({ messages = {}, successSection = {} } = {}) {
     window.addEventListener('popstate', () => render(location.hash.slice(1)));
 
     let initial = /^#[a-z0-9-]+$/.test(location.hash) ? location.hash.slice(1) : '';
-    const success = new URLSearchParams(location.search).get('success');
+    const params = new URLSearchParams(location.search);
+    const success = params.get('success');
+    const error = params.get('error');
     if (success) {
         toast(messages[success] || 'Done.');
         if (!initial && successSection[success]) initial = successSection[success];
-        history.replaceState(null, '', location.pathname + (initial ? '#' + initial : ''));
     }
+    // Only known keys are shown, so a crafted link cannot put text on the page.
+    if (error) toast((Object.hasOwn(messages, error) && messages[error]) || 'That did not work. Try again.', 'error');
+    if (success || error) history.replaceState(null, '', location.pathname + (initial ? '#' + initial : ''));
     render(initial);
 }
