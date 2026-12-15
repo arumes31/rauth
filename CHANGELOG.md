@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Policy: require-passkey rules, time windows, dry run, and a schema v2 gate for cluster workers.
 - Audit log: filter chips, shareable links, CSV copy, before/after values, and a hash chain.
 - Profile: security score, sign-in email opt-out and sign-out everywhere.
+- Login: an invisible proof-of-work check on password sign-in (`LOGIN_POW_DIFFICULTY`) that makes each guessed password cost a bot CPU time.
 
 ### Changed
 - README reworked into a short landing page; the full reference moved to [`docs/`](docs/README.md).

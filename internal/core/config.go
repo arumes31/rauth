@@ -68,6 +68,9 @@ type Config struct {
 	// 5 minutes, by webhook and/or e-mail to administrators.
 	AlertWebhookURL     string
 	AlertBurstThreshold int
+	// LoginPowDifficulty is the base proof-of-work difficulty (leading zero
+	// bits) for password sign-in; 0 turns the check off.
+	LoginPowDifficulty int
 	// URLs
 	PublicURL            string
 	TokenRotationMinutes int
@@ -193,6 +196,7 @@ func LoadConfig() *Config {
 		// Burst alerts
 		AlertWebhookURL:     strings.TrimSpace(getEnv("ALERT_WEBHOOK_URL", "")),
 		AlertBurstThreshold: getEnvInt("ALERT_BURST_THRESHOLD", 30),
+		LoginPowDifficulty:  getEnvInt("LOGIN_POW_DIFFICULTY", 16),
 		// URLs
 		PublicURL:            getEnv("PUBLIC_URL", "http://localhost:5980"),
 		TokenRotationMinutes: getEnvInt("TOKEN_ROTATION_MINUTES", 0),
