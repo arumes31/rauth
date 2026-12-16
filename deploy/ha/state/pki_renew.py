@@ -300,9 +300,11 @@ def add_ca_key_ids(directory):
         if new is None:
             continue
         backup = crt.with_name(crt.name + ".before-key-ids")
-        with open(backup, "xb") as f:
-            f.write(old)
-            os.fsync(f.fileno())
+        # A backup left by an interrupted run is reused only if it is this exact file.
+        if not (backup.exists() and backup.read_bytes() == old):
+            with open(backup, "xb") as f:
+                f.write(old)
+                os.fsync(f.fileno())
         # Rewrite in place: keeps inode, owner and mode for bind mounts and host-guard witnesses.
         with open(crt, "r+b") as f:
             f.write(new.public_bytes(serialization.Encoding.PEM))
@@ -894,6 +896,9 @@ def main():
     os.umask(0o077)
     cfg = load_json(args.config)
     if args.mode == "ca-key-ids":  # one-off operator step on the CA master
+        if "issuer" not in cfg:
+            print("ca-key-ids runs only on the CA master (config has no issuer section)", file=sys.stderr)
+            return 2
         print(json.dumps({"ca_key_ids": add_ca_key_ids(cfg["issuer"]["authority_dir"])}))
         return 0
     if args.mode == "check":

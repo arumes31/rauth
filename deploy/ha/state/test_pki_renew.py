@@ -136,6 +136,7 @@ class PolicyTests(unittest.TestCase):
             crt.write_bytes(pem(ca))
             Path(d, "sql.key").write_bytes(keypem(cakey))
             inode = crt.stat().st_ino
+            Path(d, "sql.crt.before-key-ids").write_bytes(pem(ca))  # left by an interrupted run
             self.assertEqual(pki_renew.add_ca_key_ids(d), ["sql.crt"])
             self.assertEqual(crt.stat().st_ino, inode)
             self.assertEqual(Path(d, "sql.crt.before-key-ids").read_bytes(), pem(ca))
