@@ -38,6 +38,8 @@ The initial DCS configuration requires strict synchronous replication to one sta
 
 The trixie base ships OpenSSL 3.5, so PostgreSQL offers the hybrid key exchange `X25519MLKEM768` first (`ssl_groups = X25519MLKEM768:X25519:prime256v1`); clients without it fall back to X25519. `render.py` puts the setting into the DCS parameters for new clusters. In an existing cluster, PostgreSQL on the bookworm image (OpenSSL 3.0) refuses to **start** with this group (`could not set group names specified in ssl_groups`); on a reload it keeps its old TLS settings and keeps serving. So roll every member to the trixie image first, without the setting, then add it once to the DCS config (`PATCH /config`); Patroni reloads each member and the new group applies without a restart. Before any member goes back to bookworm, remove the setting from the DCS config.
 
+The trixie image runs Patroni on Python 3.13, whose `ssl` defaults and urllib3 switch on `VERIFY_X509_STRICT`. That rejects the cluster's leaves, which carry no Authority Key Identifier, so Patroni could not reach etcd or the REST API. `rauth_x509_compat.py` (loaded by a `.pth` file in the Patroni venv) masks only that flag; chain, expiry and peer checks are unchanged, and the image build asserts it. Remove it once the PKI reissues leaves with key identifiers.
+
 Moving the base from bookworm (glibc 2.36) to trixie (glibc 2.41) changes the libc collation version. Before the rollout, compare the sort order of the indexed text values under both images; after the last node, run `REINDEX ... CONCURRENTLY` on text indexes and `ALTER DATABASE ... REFRESH COLLATION VERSION` for every database.
 
 ## Backups and acceptance
