@@ -143,6 +143,7 @@ class ManifestTests(unittest.TestCase):
                 )
                 params = dcs["postgresql"]["parameters"]
                 self.assertEqual(params["synchronous_commit"], "on")
+                self.assertTrue(params["ssl_groups"].startswith("X25519MLKEM768:"))
                 self.assertEqual(params["fsync"], "on")
                 self.assertEqual(pg["restapi"]["verify_client"], "required")
                 self.assertIn(

@@ -258,6 +258,8 @@ def render(manifest, name):
         params = {
             "ssl": "on",
             "ssl_min_protocol_version": "TLSv1.3",
+            # Hybrid post-quantum key exchange first; needs the trixie image (OpenSSL 3.5).
+            "ssl_groups": "X25519MLKEM768:X25519:prime256v1",
             "ssl_cert_file": "/etc/rauth-pki/sql-server.crt",
             "ssl_key_file": "/etc/rauth-pki/sql-server.key",
             "ssl_ca_file": "/etc/rauth-pki/sql-ca.crt",
