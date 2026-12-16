@@ -97,6 +97,53 @@ class PolicyTests(unittest.TestCase):
         self.assertTrue(pki_renew.signed_by(new, self.cas["sql"][0]))
         self.assertEqual((pki_renew.expiry(new) - NOW).days, 90)
 
+    def test_renewal_adds_missing_key_identifiers_once(self):
+        ca, cakey = self.cas["sql"]
+        bare, _ = make_leaf(self.cas["sql"], "nl-sql-server", ["100.124.226.67"])
+        csr, key = self.csr(bare)
+        new = x509.load_pem_x509_certificate(self.issue("nl", bare, csr).encode())
+        ski = new.extensions.get_extension_for_class(x509.SubjectKeyIdentifier).value
+        aki = new.extensions.get_extension_for_class(x509.AuthorityKeyIdentifier).value
+        self.assertEqual(ski, x509.SubjectKeyIdentifier.from_public_key(key.public_key()))
+        self.assertEqual(aki, x509.AuthorityKeyIdentifier.from_issuer_public_key(ca.public_key()))
+        # Renewing a leaf that already has them refreshes the SKI and adds no duplicate.
+        csr2, key2 = self.csr(new)
+        again = x509.load_pem_x509_certificate(self.issue("nl", new, csr2).encode())
+        types = [type(e.value) for e in again.extensions]
+        self.assertEqual(types.count(x509.SubjectKeyIdentifier), 1)
+        self.assertEqual(types.count(x509.AuthorityKeyIdentifier), 1)
+        self.assertEqual(again.extensions.get_extension_for_class(x509.SubjectKeyIdentifier).value,
+                         x509.SubjectKeyIdentifier.from_public_key(key2.public_key()))
+
+    def test_ca_resign_keeps_old_leaves_valid(self):
+        ca, cakey = make_ca("rest")
+        leaf, _ = make_leaf((ca, cakey), "nl-rest-server", ["100.124.226.67"])
+        new = pki_renew.with_subject_key_id(ca, cakey)
+        self.assertEqual((new.subject, new.issuer), (ca.subject, ca.issuer))
+        self.assertEqual(pki_renew.spki(new.public_key()), pki_renew.spki(ca.public_key()))
+        self.assertEqual((pki_renew.start_of(new), pki_renew.expiry(new)), (pki_renew.start_of(ca), pki_renew.expiry(ca)))
+        self.assertEqual(new.extensions.get_extension_for_class(x509.SubjectKeyIdentifier).value,
+                         x509.SubjectKeyIdentifier.from_public_key(cakey.public_key()))
+        self.assertTrue(pki_renew.signed_by(leaf, new))
+        self.assertIsNone(pki_renew.with_subject_key_id(new, cakey))
+        with self.assertRaises(ValueError):
+            pki_renew.with_subject_key_id(ca, ec.generate_private_key(ec.SECP256R1()))
+
+    def test_add_ca_key_ids_rewrites_in_place_with_backup(self):
+        with tempfile.TemporaryDirectory() as d:
+            ca, cakey = make_ca("sql")
+            crt = Path(d, "sql.crt")
+            crt.write_bytes(pem(ca))
+            Path(d, "sql.key").write_bytes(keypem(cakey))
+            inode = crt.stat().st_ino
+            self.assertEqual(pki_renew.add_ca_key_ids(d), ["sql.crt"])
+            self.assertEqual(crt.stat().st_ino, inode)
+            self.assertEqual(Path(d, "sql.crt.before-key-ids").read_bytes(), pem(ca))
+            new = x509.load_pem_x509_certificate(crt.read_bytes())
+            new.extensions.get_extension_for_class(x509.SubjectKeyIdentifier)
+            self.assertEqual(pki_renew.add_ca_key_ids(d), [])
+            pki_renew.Authority(d)  # the issuer still loads the pair
+
     def test_refusals(self):
         good, goodkey = make_leaf(self.cas["sql"], "nl-sql-server", ["100.124.226.67"], [SCOPE + ".sql.rauth.internal"])
         cases = {

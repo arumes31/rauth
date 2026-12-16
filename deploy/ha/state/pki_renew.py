@@ -256,8 +256,60 @@ def check_and_issue(authority, policy, node, current_pem, csr_pem, now=None, lea
         elif isinstance(value, x509.AuthorityKeyIdentifier):
             value = x509.AuthorityKeyIdentifier.from_issuer_public_key(ca.public_key())
         builder = builder.add_extension(value, ext.critical)
+    # Strict X.509 (Python 3.13, OpenSSL x509_strict) needs both key identifiers; older leaves lack them.
+    present = {type(ext.value) for ext in current.extensions}
+    if x509.SubjectKeyIdentifier not in present:
+        builder = builder.add_extension(x509.SubjectKeyIdentifier.from_public_key(public), False)
+    if x509.AuthorityKeyIdentifier not in present:
+        builder = builder.add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca.public_key()), False)
     return builder.sign(ca_key, hashes.SHA256()).public_bytes(serialization.Encoding.PEM).decode()
 
+
+def with_subject_key_id(ca, key):
+    """Re-sign a CA certificate with the same key, subject and validity plus a Subject Key Identifier.
+
+    Leaves signed by the old certificate stay valid under the new one (same issuer name and key), so
+    trust bundles can be replaced node by node. Returns None when the CA already has the identifier."""
+    if any(isinstance(ext.value, x509.SubjectKeyIdentifier) for ext in ca.extensions):
+        return None
+    if ca.issuer != ca.subject or spki(ca.public_key()) != spki(key.public_key()) or not signed_by(ca, ca):
+        raise ValueError("not a self-signed CA for this key")
+    builder = (
+        x509.CertificateBuilder()
+        .subject_name(ca.subject)
+        .issuer_name(ca.issuer)
+        .public_key(ca.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(start_of(ca))
+        .not_valid_after(expiry(ca))
+    )
+    for ext in ca.extensions:
+        builder = builder.add_extension(ext.value, ext.critical)
+    builder = builder.add_extension(x509.SubjectKeyIdentifier.from_public_key(ca.public_key()), False)
+    algorithm = None if isinstance(key, ed25519.Ed25519PrivateKey) else hashes.SHA256()
+    return builder.sign(key, algorithm)
+
+
+def add_ca_key_ids(directory):
+    """Give every CA certificate in an authority directory a Subject Key Identifier, in place."""
+    changed = []
+    for crt in sorted(Path(directory).glob("*.crt")):
+        old = read_private(crt)
+        ca = x509.load_pem_x509_certificate(old)
+        new = with_subject_key_id(ca, serialization.load_pem_private_key(read_private(crt.with_suffix(".key")), None))
+        if new is None:
+            continue
+        backup = crt.with_name(crt.name + ".before-key-ids")
+        with open(backup, "xb") as f:
+            f.write(old)
+            os.fsync(f.fileno())
+        # Rewrite in place: keeps inode, owner and mode for bind mounts and host-guard witnesses.
+        with open(crt, "r+b") as f:
+            f.write(new.public_bytes(serialization.Encoding.PEM))
+            f.truncate()
+            os.fsync(f.fileno())
+        changed.append(crt.name)
+    return changed
 
 def uris(cert):
     try:
@@ -836,11 +888,14 @@ class Agent:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("run", "check"))
+    parser.add_argument("mode", choices=("run", "check", "ca-key-ids"))
     parser.add_argument("--config", required=True)
     args = parser.parse_args()
     os.umask(0o077)
     cfg = load_json(args.config)
+    if args.mode == "ca-key-ids":  # one-off operator step on the CA master
+        print(json.dumps({"ca_key_ids": add_ca_key_ids(cfg["issuer"]["authority_dir"])}))
+        return 0
     if args.mode == "check":
         print(json.dumps({"node": cfg["agent"]["node"], "days_left": round(Agent(cfg["agent"]).days_left(), 1)}))
         return 0
