@@ -13,7 +13,12 @@
 
 </div>
 
-<img src="./assets/readme/screenshots/overview.png" width="100%" alt="RAuth admin console overview on a demo instance: counts of users, active sessions, two-factor coverage, failed sign-ins and public access rules, a Needs attention list, and recent audit activity">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset=".github/assets/demo-tour-still.webp">
+  <img src=".github/assets/demo-tour.webp" width="100%" alt="Four demo screenshots: overview, live feed, public access rules and users">
+</picture>
+
+<sub>Walkthrough assembled from the project’s existing demo screenshots.</sub>
 
 RAuth is a self-hosted forward-auth gate written in Go. For each request, nginx, Caddy or Traefik sends a short subrequest to RAuth. RAuth checks the session cookie and answers `200` to let the request through or `401` to send the visitor to its login page. Your apps need no auth code of their own.
 
@@ -79,6 +84,8 @@ git clone https://github.com/arumes31/rauth.git && cd rauth
 cp example.env .env   # set SERVER_SECRET, COOKIE_DOMAIN, PUBLIC_URL, MAXMIND_*, INITIAL_* (clear INITIAL_2FA_SECRET unless you set a real one), REDIS_PASSWORD, POSTGRES_PASSWORD
 docker compose -f docker-compose.ghcr.yml up -d
 ```
+
+If the image cannot write `./geoip-data`, see [the Docker permissions step](#installation).
 
 Then route `auth.example.com` to RAuth as a plain reverse proxy, open `https://auth.example.com/rauthmgmt`, sign in with `INITIAL_USER` / `INITIAL_PASSWORD`, add a passkey or TOTP, and [protect your apps](docs/proxy-integration.md).
 
