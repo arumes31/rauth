@@ -1070,12 +1070,14 @@ class Supervisor:
 
     def step_down(self):
         # Right after etcd restarts the cluster probe can fail briefly; retry before giving up.
-        for attempt in range(10):
+        # shortcut: one probe can still take its 60 s docker timeout; the deadline caps retries, not that call.
+        deadline = self.now() + 30
+        while True:
             try:
                 me, members = self.cluster()
                 break
             except (Fault, ValueError, KeyError, TypeError):
-                if attempt == 9:
+                if self.now() >= deadline:
                     raise Fault("cluster_unavailable_for_step_down")
                 self.wait(3)
         if not any(m["name"] == me and m["role"] == "leader" for m in members):
