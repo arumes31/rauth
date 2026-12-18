@@ -254,15 +254,24 @@ def check_and_issue(authority, policy, node, current_pem, csr_pem, now=None, lea
         if isinstance(value, x509.SubjectKeyIdentifier):
             value = x509.SubjectKeyIdentifier.from_public_key(public)
         elif isinstance(value, x509.AuthorityKeyIdentifier):
-            value = x509.AuthorityKeyIdentifier.from_issuer_public_key(ca.public_key())
+            value = issuer_akid(ca)
         builder = builder.add_extension(value, ext.critical)
     # Strict X.509 (Python 3.13, OpenSSL x509_strict) needs both key identifiers; older leaves lack them.
     present = {type(ext.value) for ext in current.extensions}
     if x509.SubjectKeyIdentifier not in present:
         builder = builder.add_extension(x509.SubjectKeyIdentifier.from_public_key(public), False)
     if x509.AuthorityKeyIdentifier not in present:
-        builder = builder.add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca.public_key()), False)
+        builder = builder.add_extension(issuer_akid(ca), False)
     return builder.sign(ca_key, hashes.SHA256()).public_bytes(serialization.Encoding.PEM).decode()
+
+
+def issuer_akid(ca):
+    """The AKI must repeat the CA's own SKI when it has one; otherwise derive it from the key."""
+    try:
+        ski = ca.extensions.get_extension_for_class(x509.SubjectKeyIdentifier).value
+    except x509.ExtensionNotFound:
+        return x509.AuthorityKeyIdentifier.from_issuer_public_key(ca.public_key())
+    return x509.AuthorityKeyIdentifier.from_issuer_subject_key_identifier(ski)
 
 
 def with_subject_key_id(ca, key):
@@ -291,27 +300,29 @@ def with_subject_key_id(ca, key):
 
 
 def add_ca_key_ids(directory):
-    """Give every CA certificate in an authority directory a Subject Key Identifier, in place."""
-    changed = []
+    """Give every CA certificate in an authority directory a Subject Key Identifier, in place.
+
+    Every CA is checked before any file is written. A run cut short is repeated as is: a live file
+    that no longer parses is taken from its complete .before-key-ids backup."""
+    plan = []
     for crt in sorted(Path(directory).glob("*.crt")):
-        old = read_private(crt)
-        ca = x509.load_pem_x509_certificate(old)
-        new = with_subject_key_id(ca, serialization.load_pem_private_key(read_private(crt.with_suffix(".key")), None))
-        if new is None:
-            continue
         backup = crt.with_name(crt.name + ".before-key-ids")
-        # A backup left by an interrupted run is reused only if it is this exact file.
-        if not (backup.exists() and backup.read_bytes() == old):
-            with open(backup, "xb") as f:
-                f.write(old)
-                os.fsync(f.fileno())
-        # Rewrite in place: keeps inode, owner and mode for bind mounts and host-guard witnesses.
-        with open(crt, "r+b") as f:
-            f.write(new.public_bytes(serialization.Encoding.PEM))
-            f.truncate()
-            os.fsync(f.fileno())
-        changed.append(crt.name)
-    return changed
+        old = read_private(crt)
+        try:
+            ca = x509.load_pem_x509_certificate(old)
+        except ValueError:
+            if not backup.exists():
+                raise
+            old = read_private(backup)
+            ca = x509.load_pem_x509_certificate(old)
+        new = with_subject_key_id(ca, serialization.load_pem_private_key(read_private(crt.with_suffix(".key")), None))
+        if new is not None:
+            plan.append((crt, backup, old, new.public_bytes(serialization.Encoding.PEM)))
+    for crt, backup, old, new in plan:
+        atomic_write(backup, old)  # durable before the live file is touched
+        rewrite_in_place(crt, new)
+    return [crt.name for crt, *_ in plan]
+
 
 def uris(cert):
     try:

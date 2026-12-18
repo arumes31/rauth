@@ -137,6 +137,7 @@ class PolicyTests(unittest.TestCase):
             Path(d, "sql.key").write_bytes(keypem(cakey))
             inode = crt.stat().st_ino
             Path(d, "sql.crt.before-key-ids").write_bytes(pem(ca))  # left by an interrupted run
+            crt.write_bytes(pem(ca)[:200])  # live file cut short mid-rewrite
             self.assertEqual(pki_renew.add_ca_key_ids(d), ["sql.crt"])
             self.assertEqual(crt.stat().st_ino, inode)
             self.assertEqual(Path(d, "sql.crt.before-key-ids").read_bytes(), pem(ca))
@@ -144,6 +145,16 @@ class PolicyTests(unittest.TestCase):
             new.extensions.get_extension_for_class(x509.SubjectKeyIdentifier)
             self.assertEqual(pki_renew.add_ca_key_ids(d), [])
             pki_renew.Authority(d)  # the issuer still loads the pair
+
+    def test_leaf_aki_repeats_existing_ca_ski(self):
+        ca, cakey = make_ca("sql")
+        odd = x509.SubjectKeyIdentifier(b"\x00\x11\x22\x33")
+        builder = x509.CertificateBuilder().subject_name(ca.subject).issuer_name(ca.subject).public_key(ca.public_key())
+        builder = builder.serial_number(1).not_valid_before(ca.not_valid_before_utc).not_valid_after(ca.not_valid_after_utc)
+        for ext in ca.extensions:
+            builder = builder.add_extension(ext.value, ext.critical)
+        ca2 = builder.add_extension(odd, False).sign(cakey, hashes.SHA256())
+        self.assertEqual(pki_renew.issuer_akid(ca2).key_identifier, odd.digest)
 
     def test_refusals(self):
         good, goodkey = make_leaf(self.cas["sql"], "nl-sql-server", ["100.124.226.67"], [SCOPE + ".sql.rauth.internal"])
