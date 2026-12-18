@@ -1069,7 +1069,15 @@ class Supervisor:
         raise Fault("cluster_not_healthy_after_restart")
 
     def step_down(self):
-        me, members = self.cluster()
+        # Right after etcd restarts the cluster probe can fail briefly; retry before giving up.
+        for attempt in range(10):
+            try:
+                me, members = self.cluster()
+                break
+            except (Fault, ValueError, KeyError, TypeError):
+                if attempt == 9:
+                    raise Fault("cluster_unavailable_for_step_down")
+                self.wait(3)
         if not any(m["name"] == me and m["role"] == "leader" for m in members):
             return
         # The health gate tolerates brief lag; the candidate must be at zero.
