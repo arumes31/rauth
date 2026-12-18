@@ -571,6 +571,30 @@ class RenewalTests(unittest.TestCase):
         self.assertEqual(self.switchovers, [("/switchover", "state-a", "b")])
         self.assertEqual(self.written, [(5, "ok")])
 
+    def test_step_down_retries_a_failed_cluster_probe(self):
+        self.roles = {"state-a": "leader", "b": "sync_standby", "c": "replica"}
+        real, calls = self.actor.cluster, []
+
+        def flaky():
+            calls.append(1)
+            if len(calls) == 1:
+                raise supervise.Fault("patroni_unavailable")
+            return real()
+
+        self.actor.cluster = flaky
+        self.actor.step_down()
+        self.assertEqual(self.switchovers, [("/switchover", "state-a", "b")])
+
+    def test_step_down_gives_up_after_its_deadline(self):
+        def down():
+            self.clock[0] += 10
+            raise supervise.Fault("patroni_unavailable")
+
+        self.actor.cluster = down
+        with self.assertRaises(supervise.Fault):
+            self.actor.step_down()
+        self.assertEqual(self.switchovers, [])
+
     def test_small_replica_lag_passes_gates_but_switchover_waits_for_zero(self):
         self.roles = {"state-a": "leader", "b": "sync_standby", "c": "replica"}
         # Gate and step_down see 4 KiB on both replicas, then b catches up.
