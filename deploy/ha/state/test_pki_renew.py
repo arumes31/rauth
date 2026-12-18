@@ -126,6 +126,7 @@ class PolicyTests(unittest.TestCase):
                          x509.SubjectKeyIdentifier.from_public_key(cakey.public_key()))
         self.assertTrue(pki_renew.signed_by(leaf, new))
         self.assertIsNone(pki_renew.with_subject_key_id(new, cakey))
+        self.assertEqual(new.serial_number, ca.serial_number)
         with self.assertRaises(ValueError):
             pki_renew.with_subject_key_id(ca, ec.generate_private_key(ec.SECP256R1()))
 

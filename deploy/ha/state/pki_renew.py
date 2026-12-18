@@ -288,12 +288,15 @@ def with_subject_key_id(ca, key):
         .subject_name(ca.subject)
         .issuer_name(ca.issuer)
         .public_key(ca.public_key())
-        .serial_number(x509.random_serial_number())
+        .serial_number(ca.serial_number)  # an AKI elsewhere may name issuer+serial
         .not_valid_before(start_of(ca))
         .not_valid_after(expiry(ca))
     )
     for ext in ca.extensions:
-        builder = builder.add_extension(ext.value, ext.critical)
+        value = ext.value
+        if isinstance(value, x509.AuthorityKeyIdentifier):  # self-signed: must match the new SKI
+            value = x509.AuthorityKeyIdentifier.from_issuer_public_key(ca.public_key())
+        builder = builder.add_extension(value, ext.critical)
     builder = builder.add_extension(x509.SubjectKeyIdentifier.from_public_key(ca.public_key()), False)
     algorithm = None if isinstance(key, ed25519.Ed25519PrivateKey) else hashes.SHA256()
     return builder.sign(key, algorithm)
