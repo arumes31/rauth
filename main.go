@@ -114,6 +114,7 @@ func main() {
 			slog.Error("Default IP feed initialization failed; refusing unrestricted public startup", "error", err)
 			os.Exit(1)
 		}
+		core.StartWAFDefaults(core.Ctx)
 
 	}
 	stopSync := func() {}

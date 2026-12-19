@@ -381,7 +381,14 @@ func refreshIPFeed(ctx context.Context, id string, options FeedRefreshOptions, c
 		return err
 	}
 	if err := index.tooWide(); err != nil {
-		return err
+		if !wafFeedPreset(id) {
+			return err
+		}
+		// Preset lists are third-party and may carry bogon supernets; dropping
+		// wide entries can only block fewer clients, never more.
+		if index, normalized, err = parseFeed(withoutWideEntries(normalized), true); err != nil {
+			return err
+		}
 	}
 	if f.EntryCount > 0 && index.count*2 < f.EntryCount && !options.AcceptLargeDrop && (index.count != 0 || !options.AcceptEmpty) {
 		return errors.New("feed lost over half its entries; explicit acceptance required")

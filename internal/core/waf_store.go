@@ -132,6 +132,9 @@ func UpdateWAFConfig(ctx context.Context, by string, change func(*WAFConfig) err
 		if n, err = NormalizeWAFConfig(cur); err != nil {
 			return WAFChangeError{err}
 		}
+		if err := syncWAFFeeds(ctx, tx, n); err != nil {
+			return err
+		}
 		raw, err := json.Marshal(n)
 		if err != nil {
 			return err
@@ -156,7 +159,9 @@ func EvaluateWAFForContext(ctx context.Context, req WAFRequest) WAFVerdict {
 		return WAFVerdict{}
 	}
 	if snapshot, ok := PolicySnapshotFromContext(ctx); ok {
+		req.feeds = &snapshot.feeds
 		return snapshot.waf.evaluate(req)
 	}
+	req.feeds = activeFeeds.Load()
 	return activeWAF.Load().evaluate(req)
 }

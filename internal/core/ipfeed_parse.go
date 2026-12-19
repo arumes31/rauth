@@ -35,8 +35,9 @@ func parseFeed(body []byte, allowEmpty bool) (*compiledIPFeed, []byte, error) {
 	for scanner.Scan() {
 		line++
 		value := strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "\ufeff"))
-		if before, _, ok := strings.Cut(value, "#"); ok {
-			value = strings.TrimSpace(before)
+		// "#" and ";" start comments (Spamhaus uses "prefix ; SBL id").
+		if i := strings.IndexAny(value, "#;"); i >= 0 {
+			value = strings.TrimSpace(value[:i])
 		}
 		if value == "" {
 			continue

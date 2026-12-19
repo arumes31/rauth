@@ -2,6 +2,8 @@ package core
 
 import (
 	"encoding/json"
+
+	"github.com/google/uuid"
 	"errors"
 	"fmt"
 	"net"
@@ -46,6 +48,8 @@ type WAFMatch struct {
 	UserAgentEmpty    bool     `json:"user_agent_empty,omitempty"`
 	HeadersMissing    []string `json:"headers_missing,omitempty"`
 	HostIsIP          bool     `json:"host_is_ip,omitempty"`
+	// Feeds are IP feed IDs; the client address must be listed in one.
+	Feeds []string `json:"feeds,omitempty"`
 }
 
 // WAFRule is one global rule. Hosts limits it to those hosts (exact or
@@ -81,7 +85,7 @@ func BuiltinWAFRules() []WAFRule {
 	rule := func(id, name string, m WAFMatch) WAFRule {
 		return WAFRule{ID: id, Name: name, Builtin: true, Mode: WAFModeEnforce, Action: WAFActionChallenge, Match: m}
 	}
-	return []WAFRule{
+	rules := []WAFRule{
 		rule("scanner-paths", "Scanner trap paths (.env, .git, wp-admin, phpMyAdmin …)", WAFMatch{PathPrefixes: []string{
 			"/.env", "/.git", "/.svn", "/.hg", "/.aws", "/.ssh", "/.ds_store", "/.htaccess", "/.htpasswd",
 			"/wp-admin", "/wp-login.php", "/wp-content", "/wp-includes", "/xmlrpc.php", "/phpmyadmin", "/pma",
@@ -99,6 +103,7 @@ func BuiltinWAFRules() []WAFRule {
 		rule("fake-browser", "Browser User-Agent without browser headers", WAFMatch{UserAgentContains: []string{"mozilla/"}, HeadersMissing: []string{"Accept-Language"}}),
 		rule("host-is-ip", "Host header is a bare IP address", WAFMatch{HostIsIP: true}),
 	}
+	return append(rules, builtinWAFFeedRules()...)
 }
 
 // DefaultWAFConfig is the policy before an administrator saves one.
@@ -108,7 +113,7 @@ func DefaultWAFConfig() WAFConfig {
 
 func (m WAFMatch) empty() bool {
 	return len(m.PathPrefixes) == 0 && len(m.Extensions) == 0 && len(m.URIContains) == 0 && len(m.Methods) == 0 &&
-		len(m.UserAgentContains) == 0 && !m.UserAgentEmpty && len(m.HeadersMissing) == 0 && !m.HostIsIP
+		len(m.UserAgentContains) == 0 && !m.UserAgentEmpty && len(m.HeadersMissing) == 0 && !m.HostIsIP && len(m.Feeds) == 0
 }
 
 func normalizeWAFValues(field string, values []string, norm func(string) (string, error)) ([]string, error) {
@@ -183,6 +188,15 @@ func normalizeWAFMatch(m WAFMatch) (WAFMatch, error) {
 			}
 		}
 		return http.CanonicalHeaderKey(v), nil
+	}); err != nil {
+		return m, err
+	}
+	if m.Feeds, err = normalizeWAFValues("feeds", m.Feeds, func(v string) (string, error) {
+		id, err := uuid.Parse(v)
+		if err != nil {
+			return "", errors.New("a feed is an IP feed id")
+		}
+		return id.String(), nil
 	}); err != nil {
 		return m, err
 	}
@@ -283,6 +297,8 @@ type WAFRequest struct {
 	Method    string // empty when the proxy does not send X-Forwarded-Method
 	UserAgent string
 	Header    http.Header
+	ClientIP  netip.Addr
+	feeds     *feedSnapshot // set by EvaluateWAFForContext
 }
 
 // WAFRequestFrom reads a forward-auth subrequest. Host and URI come from the
@@ -458,6 +474,9 @@ func (m WAFMatch) matches(req WAFRequest, reqPath string, uris []string) bool {
 		return false
 	}
 	if len(m.HeadersMissing) > 0 && !slices.ContainsFunc(m.HeadersMissing, func(h string) bool { return strings.TrimSpace(req.Header.Get(h)) == "" }) {
+		return false
+	}
+	if len(m.Feeds) > 0 && !wafFeedMatch(req.feeds, m.Feeds, req.ClientIP) {
 		return false
 	}
 	if m.HostIsIP {

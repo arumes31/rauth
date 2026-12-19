@@ -37,6 +37,7 @@
      {{if .Match.UserAgentEmpty}}User-Agent missing. {{end}}
      {{with .Match.HeadersMissing}}Missing header: {{range .}}<code class="me-1">{{.}}</code>{{end}} {{end}}
      {{if .Match.HostIsIP}}Host is an IP address. {{end}}
+     {{range .Match.Feeds}}{{with index $.waf_feeds .}}<span class="me-2">Client listed in <strong>{{.Name}}</strong>: {{if .Ready}}{{.EntryCount}} entries{{else if .Enabled}}downloading{{else}}not downloaded while off{{end}}{{with .LastError}} · <span class="text-danger">{{.}}</span>{{end}}</span>{{else}}<span class="me-2">Client listed in a feed that is not installed yet</span>{{end}}{{end}}
      {{with .Hosts}}· Only on {{range .}}<code class="me-1">{{.}}</code>{{end}}{{end}}
     </div>
     {{if $edit}}

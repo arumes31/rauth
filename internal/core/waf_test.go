@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"net/http"
+	"net/netip"
 	"strings"
 	"testing"
 )
@@ -47,6 +48,9 @@ func TestBuiltinWAFRulesAreValidAndDisabled(t *testing.T) {
 		t.Fatalf("default config: %+v", c)
 	}
 	for _, r := range c.Rules {
+		if len(r.Match.Feeds) > 0 { // feed rules are checked in TestWAFFeedRules
+			continue
+		}
 		if r.Enabled || !r.Builtin || r.Action != WAFActionChallenge || r.Mode != WAFModeEnforce {
 			t.Errorf("template %s must ship disabled, enforce, challenge: %+v", r.ID, r)
 		}
@@ -248,5 +252,49 @@ func TestWAFHostsAndSkips(t *testing.T) {
 	cfg := &Config{CloudflareIPRanges: []string{"198.18.0.0/15"}}
 	if !WAFExempt(cfg, "198.18.4.4") {
 		t.Error("configured Cloudflare ranges must be exempt")
+	}
+}
+
+func TestWAFFeedRules(t *testing.T) {
+	on := map[string]bool{}
+	for _, r := range BuiltinWAFRules() {
+		if len(r.Match.Feeds) > 0 {
+			on[r.ID] = r.Enabled
+		}
+	}
+	if !on["feed-spamhaus-drop"] || !on["feed-firehol-l1"] || on["feed-feodo"] || on["feed-ipsum-3"] || on["feed-tor-exits"] {
+		t.Fatalf("default feed states wrong: %v", on)
+	}
+	index, _, err := parseFeed([]byte("; Spamhaus DROP\n1.10.16.0/20 ; SBL256894\n2001:db8::/32 ; SBL1\n"), false)
+	if err != nil || index.count != 2 {
+		t.Fatalf("semicolon comments: %v", err)
+	}
+	_, normalized, err := parseFeed([]byte("224.0.0.0/3\n0.0.0.0/8\n203.0.113.0/24\n::/8\n"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(withoutWideEntries(normalized)); got != "0.0.0.0/8\n203.0.113.0/24" {
+		t.Fatalf("wide entries kept: %q", got)
+	}
+	w := enabledWAF(t)
+	feedID := wafFeedRules[0].feeds[0].ID()
+	snap := &feedSnapshot{indexes: map[string]*compiledIPFeed{feedID: index}}
+	req := wafReq("/")
+	req.feeds = snap
+	req.ClientIP = netip.MustParseAddr("1.10.16.5")
+	if v := w.evaluate(req); !v.Enforce || v.Rule != "feed-spamhaus-drop" || v.Action != WAFActionDeny {
+		t.Fatalf("listed client not denied: %+v", v)
+	}
+	req.ClientIP = netip.MustParseAddr("198.51.100.1")
+	if v := w.evaluate(req); v.Enforce {
+		t.Fatalf("unlisted client matched: %+v", v)
+	}
+	req.feeds = &feedSnapshot{indexes: map[string]*compiledIPFeed{}}
+	req.ClientIP = netip.MustParseAddr("1.10.16.5")
+	if v := w.evaluate(req); v.Enforce {
+		t.Fatal("a feed that is not loaded must not match")
+	}
+	if !wafFeedPreset(feedID) || wafFeedPreset(DefaultIPFeedID) {
+		t.Fatal("preset detection")
 	}
 }

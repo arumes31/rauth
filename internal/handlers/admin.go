@@ -104,6 +104,7 @@ func (h *AdminHandler) Dashboard(c *echo.Context) error {
 		"bypass_rules":        rules,
 		"policy_countries":    core.PolicyCountries(),
 		"ip_feeds":            feeds,
+		"waf_feeds":           wafFeedIndex(feeds),
 		"waf":                 waf,
 		"waf_killed":          h.Cfg.WAFDisabled,
 		"waf_v3_ready":        policySchemaReady(c, 3),

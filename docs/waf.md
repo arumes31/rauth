@@ -39,6 +39,22 @@ A host can turn single rules off (script extensions on a PHP app), turn the WAF 
 - **Latency:** `rauth_waf_eval_seconds` records each evaluation; one over 2 ms is logged and counted as `slow`.
 - **Cluster:** the WAF policy travels in the signed worker policy as schema 3. Changes stay locked until every node reports schema 3 support.
 
+## IP reputation feeds
+
+Built-in feed rules match the client address against public lists. Each list is an IP feed that RAuth downloads on the controller and ships to workers in the signed policy. A list is downloaded only while its rule is enabled, and a list that is not downloaded yet never matches.
+
+| Rule | List | Default | Action |
+|---|---|---|---|
+| `feed-spamhaus-drop` | Spamhaus DROP (IPv4 and IPv6) | on | deny |
+| `feed-firehol-l1` | FireHOL level 1 | on | deny |
+| `feed-feodo` | abuse.ch Feodo Tracker | off | deny |
+| `feed-ipsum-3` | IPsum level 3 (on 3+ lists) | off | challenge |
+| `feed-tor-exits` | Tor exit nodes | off | challenge |
+
+FireHOL level 1 includes private and bogon ranges; private, Tailscale and proxy addresses are exempt from the WAF anyway, and entries wider than /8 (IPv4) or /16 (IPv6) are dropped from preset lists. Switch any feed rule to log mode first to see what it would block. For datacenter and cloud ranges, see the ASN score.
+
+The default policy, with the two default-on feeds, is stored once every cluster node supports policy schema 3, so workers enforce the same feeds as the controller.
+
 ## Proxy and upgrade notes
 
 - **SSO app hosts.** If an app host forwards only exact RAuth routes, add `/_rauth/challenge`, `/_rauth/challenge.js` and `/_rauth/pow-worker.js` next to `/_rauth/start`, `/_rauth/authorize`, `/_rauth/callback` and `/_rauth/logout`. The WAF skips exactly these routes (case-sensitive) and nothing else under `/_rauth/`.

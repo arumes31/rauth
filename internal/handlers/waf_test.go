@@ -21,6 +21,7 @@ func wafTestConfig(t *testing.T, enable map[string]string) *core.Config {
 	cfg.WAFChallengePassMinutes = 60
 	t.Cleanup(func() {
 		_, _ = core.PG.Exec(core.Ctx, "DELETE FROM waf_settings")
+		_, _ = core.PG.Exec(core.Ctx, "DELETE FROM ip_feeds WHERE name LIKE 'WAF: %'")
 		_ = core.ReloadWAF(core.Ctx)
 	})
 	w := core.DefaultWAFConfig()
@@ -159,4 +160,27 @@ func TestWAFDenyAndChallengeReturnTarget(t *testing.T) {
 	for in, want := range map[string]string{"https://app.example.com/x?a=1&b=2": "https://app.example.com/x?a=1&b=2", "https://evil.example/": "/", "https://app.example.com/\\x": "/", "/x?y=1": "/x?y=1", "//evil.example": "/", "/\\evil": "/", "": "/", "/\t/evil.example": "/", "/a\\..\\b": "/", "/x\x01": "/", "/_rauth/start?rd=%2Fapp": "/_rauth/start?rd=%2Fapp"} {
 		require.Equal(t, want, h.wafReturn(in), in)
 	}
+}
+
+func TestWAFSaveSyncsPresetFeeds(t *testing.T) {
+	wafTestConfig(t, nil)
+	enabled := map[string]bool{}
+	rows, err := core.PG.Query(core.Ctx, "SELECT name, enabled FROM ip_feeds WHERE name LIKE 'WAF: %'")
+	require.NoError(t, err)
+	for rows.Next() {
+		var name string
+		var on bool
+		require.NoError(t, rows.Scan(&name, &on))
+		enabled[name] = on
+	}
+	require.NoError(t, rows.Err())
+	require.Len(t, enabled, 6)
+	require.True(t, enabled["WAF: Spamhaus DROP IPv4"] && enabled["WAF: Spamhaus DROP IPv6"] && enabled["WAF: FireHOL level 1"])
+	require.False(t, enabled["WAF: Tor exit nodes"] || enabled["WAF: IPsum level 3"] || enabled["WAF: Feodo Tracker"])
+
+	_, err = core.UpdateWAFConfig(core.Ctx, "test", func(c *core.WAFConfig) error { c.Enabled = false; return nil })
+	require.NoError(t, err)
+	var on int
+	require.NoError(t, core.PG.QueryRow(core.Ctx, "SELECT count(*) FROM ip_feeds WHERE name LIKE 'WAF: %' AND enabled").Scan(&on))
+	require.Zero(t, on, "switching the WAF off stops its downloads")
 }

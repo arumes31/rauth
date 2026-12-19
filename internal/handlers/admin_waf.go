@@ -163,3 +163,12 @@ func policySchemaReady(c *echo.Context, schema int) bool {
 	ready, err := core.PolicySchemaReady(c.Request().Context(), schema)
 	return err == nil && ready
 }
+
+// wafFeedIndex maps feed IDs to feeds for the WAF rule list.
+func wafFeedIndex(feeds []core.IPFeed) map[string]core.IPFeed {
+	out := make(map[string]core.IPFeed, len(feeds))
+	for _, f := range feeds {
+		out[f.ID] = f
+	}
+	return out
+}
