@@ -3,6 +3,7 @@ package handlers
 import (
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"rauth/internal/core"
 	"strings"
@@ -37,6 +38,7 @@ func (h *AuthHandler) wafDecision(c *echo.Context, clientIP string) error {
 		return errWAFContinue
 	}
 	wreq := core.WAFRequestFrom(h.Cfg, req)
+	wreq.ClientIP, _ = netip.ParseAddr(clientIP)
 	if wreq.Host == "" || core.WAFSkipsPath(wreq.URI) {
 		return errWAFContinue
 	}

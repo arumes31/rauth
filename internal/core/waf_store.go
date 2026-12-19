@@ -34,7 +34,7 @@ func WAFActive(ctx context.Context) bool {
 func SetWAFKillSwitch(off bool) { wafKilled.Store(off) }
 
 // ErrPolicySchemaV3 blocks WAF changes until every node can enforce them.
-var ErrPolicySchemaV3 = errors.New("WAF settings are disabled until every cluster node reports it supports policy schema 3")
+var ErrPolicySchemaV3 = errors.New("WAF settings are disabled until every cluster node reports it supports policy schema 4")
 
 // PolicySchemaReady reports whether every cluster node can enforce the given
 // policy schema. Nil (single node, no cluster) means the local node can.
@@ -115,7 +115,7 @@ func SaveWAFConfig(ctx context.Context, c WAFConfig, by string) (WAFConfig, erro
 // policy lock in one transaction, so concurrent edits cannot drop each other.
 func UpdateWAFConfig(ctx context.Context, by string, change func(*WAFConfig) error) (WAFConfig, error) {
 	if PolicySchemaReady != nil {
-		ready, err := PolicySchemaReady(ctx, 3)
+		ready, err := PolicySchemaReady(ctx, WAFPolicySchema)
 		if err != nil || !ready {
 			return WAFConfig{}, ErrPolicySchemaV3
 		}
@@ -131,6 +131,9 @@ func UpdateWAFConfig(ctx context.Context, by string, change func(*WAFConfig) err
 		}
 		if n, err = NormalizeWAFConfig(cur); err != nil {
 			return WAFChangeError{err}
+		}
+		if err := syncWAFFeeds(ctx, tx, n); err != nil {
+			return err
 		}
 		raw, err := json.Marshal(n)
 		if err != nil {
@@ -156,7 +159,9 @@ func EvaluateWAFForContext(ctx context.Context, req WAFRequest) WAFVerdict {
 		return WAFVerdict{}
 	}
 	if snapshot, ok := PolicySnapshotFromContext(ctx); ok {
+		req.feeds = &snapshot.feeds
 		return snapshot.waf.evaluate(req)
 	}
+	req.feeds = activeFeeds.Load()
 	return activeWAF.Load().evaluate(req)
 }

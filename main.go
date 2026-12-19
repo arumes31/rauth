@@ -189,6 +189,11 @@ func main() {
 			os.Exit(1)
 		}
 	}
+	// After the schema gate is wired and receipts are reported, so the default
+	// WAF policy is never published before every node supports it.
+	if nodeMaterial == nil || nodeMaterial.Config().Role == clusterconfig.Control {
+		core.StartWAFDefaults(core.Ctx)
+	}
 
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, os.Interrupt, syscall.SIGTERM)

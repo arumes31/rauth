@@ -174,6 +174,9 @@ func UpdateIPFeed(ctx context.Context, id, name, source string, minutes int, ena
 		if source == "" {
 			source = old.SourceURL
 		}
+		if wafFeedPreset(id) && (enabled != old.Enabled || source != old.SourceURL) {
+			return errWAFPresetFeed
+		}
 		if old.IsDefault() && (!enabled || source != DefaultIPFeedURL) {
 			return errors.New("the built-in default feed must remain enabled at its configured source")
 		}
@@ -216,6 +219,9 @@ func DeleteIPFeed(ctx context.Context, id string) error {
 	id = parsed.String()
 	if id == DefaultIPFeedID {
 		return errors.New("the built-in default feed cannot be deleted")
+	}
+	if wafFeedPreset(id) {
+		return errWAFPresetFeed
 	}
 	return policyMutation(ctx, func(tx pgx.Tx) error {
 		var used bool
@@ -381,7 +387,14 @@ func refreshIPFeed(ctx context.Context, id string, options FeedRefreshOptions, c
 		return err
 	}
 	if err := index.tooWide(); err != nil {
-		return err
+		if !wafFeedPreset(id) {
+			return err
+		}
+		// Preset lists are third-party and may carry bogon supernets; dropping
+		// wide entries can only block fewer clients, never more.
+		if index, normalized, err = parseFeed(withoutWideEntries(normalized), options.AcceptEmpty || (f.Version > 0 && f.EntryCount == 0)); err != nil {
+			return err
+		}
 	}
 	if f.EntryCount > 0 && index.count*2 < f.EntryCount && !options.AcceptLargeDrop && (index.count != 0 || !options.AcceptEmpty) {
 		return errors.New("feed lost over half its entries; explicit acceptance required")

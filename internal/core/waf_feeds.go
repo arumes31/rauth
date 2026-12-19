@@ -1,0 +1,201 @@
+package core
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/netip"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// WAFPolicySchema is the worker policy schema the WAF needs: the default
+// policy carries feed conditions (schema 4), so WAF saves wait for it.
+const WAFPolicySchema = 4
+
+// usesFeeds reports an enabled rule with a feed condition; nil-safe.
+func (c *WAFConfig) usesFeeds() bool {
+	return c != nil && slices.ContainsFunc(c.Rules, func(r WAFRule) bool { return len(r.Match.Feeds) > 0 })
+}
+
+// WAFFeedPreset is a public IP list a built-in WAF rule matches clients against.
+// Its IP feed row is created and switched with the rule.
+type WAFFeedPreset struct {
+	Name           string
+	URL            string
+	RefreshMinutes int
+}
+
+// ID is stable per URL, so every node and release agrees on it.
+func (p WAFFeedPreset) ID() string { return uuid.NewSHA1(uuid.NameSpaceURL, []byte(p.URL)).String() }
+
+// wafFeedRules are the R3 feed templates. Spamhaus DROP and FireHOL level 1
+// list hijacked, bogon and criminal networks and are on by default; the rest
+// are opt-in. Lists with ordinary users behind them (Tor, IPsum) challenge.
+var wafFeedRules = []struct {
+	id, name, action string
+	on               bool
+	feeds            []WAFFeedPreset
+}{
+	{"feed-spamhaus-drop", "Spamhaus DROP (hijacked networks)", WAFActionDeny, true, []WAFFeedPreset{
+		{"WAF: Spamhaus DROP IPv4", "https://www.spamhaus.org/drop/drop.txt", 720},
+		{"WAF: Spamhaus DROP IPv6", "https://www.spamhaus.org/drop/dropv6.txt", 720},
+	}},
+	{"feed-firehol-l1", "FireHOL level 1 (attacks, malware, bogons)", WAFActionDeny, true, []WAFFeedPreset{
+		{"WAF: FireHOL level 1", "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset", 360},
+	}},
+	{"feed-feodo", "abuse.ch Feodo Tracker (botnet C2)", WAFActionDeny, false, []WAFFeedPreset{
+		{"WAF: Feodo Tracker", "https://feodotracker.abuse.ch/downloads/ipblocklist.txt", 60},
+	}},
+	{"feed-ipsum-3", "IPsum level 3 (on 3+ blocklists)", WAFActionChallenge, false, []WAFFeedPreset{
+		{"WAF: IPsum level 3", "https://raw.githubusercontent.com/stamparm/ipsum/master/levels/3.txt", 1440},
+	}},
+	{"feed-tor-exits", "Tor exit nodes", WAFActionChallenge, false, []WAFFeedPreset{
+		{"WAF: Tor exit nodes", "https://check.torproject.org/torbulkexitlist", 60},
+	}},
+}
+
+func builtinWAFFeedRules() []WAFRule {
+	out := make([]WAFRule, 0, len(wafFeedRules))
+	for _, f := range wafFeedRules {
+		ids := make([]string, len(f.feeds))
+		for i, p := range f.feeds {
+			ids[i] = p.ID()
+		}
+		out = append(out, WAFRule{ID: f.id, Name: f.name, Builtin: true, Enabled: f.on, Mode: WAFModeEnforce, Action: f.action, Match: WAFMatch{Feeds: ids}})
+	}
+	return out
+}
+
+// A bypass rule using a preset keeps it downloading: switching the WAF off must
+// not leave that rule pointing at a missing feed.
+var errWAFPresetFeed = errors.New("this list belongs to a WAF feed rule; switch the rule in the WAF section instead")
+
+// wafFeedPreset reports whether id is a preset feed; refresh then drops
+// entries wider than the safety limit (FireHOL lists 224.0.0.0/3) instead of
+// refusing the whole list.
+func wafFeedPreset(id string) bool {
+	for _, f := range wafFeedRules {
+		if slices.ContainsFunc(f.feeds, func(p WAFFeedPreset) bool { return p.ID() == id }) {
+			return true
+		}
+	}
+	return false
+}
+
+// syncWAFFeeds creates the preset feed rows and switches each one on only
+// while a rule using it is on, so disabled lists are not downloaded.
+func syncWAFFeeds(ctx context.Context, tx pgx.Tx, c WAFConfig) error {
+	// Preset rows count toward the feed limit; refuse before inserting any.
+	var missing, total int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM ip_feeds").Scan(&total); err != nil {
+		return err
+	}
+	for _, f := range wafFeedRules {
+		for _, p := range f.feeds {
+			var exists bool
+			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM ip_feeds WHERE id=$1)", p.ID()).Scan(&exists); err != nil {
+				return err
+			}
+			if !exists {
+				missing++
+			}
+		}
+	}
+	if total+missing > MaxIPFeeds {
+		return WAFChangeError{fmt.Errorf("the WAF feed rules need %d IP feed slots; remove custom feeds to stay within %d", missing, MaxIPFeeds)}
+	}
+	for _, f := range wafFeedRules {
+		on := c.Enabled && slices.ContainsFunc(c.Rules, func(r WAFRule) bool { return r.ID == f.id && r.Enabled })
+		for _, p := range f.feeds {
+			_, err := tx.Exec(ctx, `INSERT INTO ip_feeds(id,name,source_url,refresh_minutes,enabled,created_by,created_at,updated_by,updated_at)
+VALUES($1,$2,$3,$4,$5,'system',extract(epoch from now())::bigint,'system',extract(epoch from now())::bigint)
+ON CONFLICT(id) DO UPDATE SET enabled=EXCLUDED.enabled OR EXISTS(SELECT 1 FROM bypass_rule_feeds b WHERE b.feed_id=ip_feeds.id)
+WHERE ip_feeds.enabled IS DISTINCT FROM (EXCLUDED.enabled OR EXISTS(SELECT 1 FROM bypass_rule_feeds b WHERE b.feed_id=ip_feeds.id))`, p.ID(), p.Name, p.URL, p.RefreshMinutes, on)
+			if err != nil {
+				return fmt.Errorf("WAF feed %s: %w", p.Name, err)
+			}
+		}
+	}
+	var entries int64
+	if err := tx.QueryRow(ctx, "SELECT coalesce(sum(entry_count),0) FROM ip_feeds WHERE enabled").Scan(&entries); err != nil {
+		return err
+	}
+	if entries > MaxWorkerFeedPrefixes {
+		return WAFChangeError{fmt.Errorf("enabled IP feeds would hold %d prefixes, over the %d limit; switch a feed off first", entries, MaxWorkerFeedPrefixes)}
+	}
+	return nil
+}
+
+// EnsureWAFDefaults stores the WAF policy (the defaults when none is stored)
+// and syncs the preset feed rows, so default-on feed rules reach workers and
+// templates added by an upgrade get their feeds. It waits for policy schema 3.
+func EnsureWAFDefaults(ctx context.Context) (done bool, err error) {
+	if PolicySchemaReady != nil {
+		if ready, err := PolicySchemaReady(ctx, WAFPolicySchema); err != nil || !ready {
+			return false, err
+		}
+	}
+	_, err = UpdateWAFConfig(ctx, "system", func(*WAFConfig) error { return nil })
+	return err == nil, err
+}
+
+// StartWAFDefaults retries EnsureWAFDefaults until it has stored the policy.
+func StartWAFDefaults(ctx context.Context) {
+	go func() {
+		for {
+			done, err := EnsureWAFDefaults(ctx)
+			if err != nil {
+				slog.Warn("WAF default policy not stored yet", "error", err)
+			}
+			if done {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(30 * time.Second):
+			}
+		}
+	}()
+}
+
+// withoutWideEntries drops prefixes wider than the feed safety limit from a
+// normalized feed body.
+func withoutWideEntries(normalized []byte) []byte {
+	var kept [][]byte
+	for line := range bytes.SplitSeq(normalized, []byte("\n")) {
+		p, err := netip.ParsePrefix(strings.TrimSpace(string(line)))
+		if err != nil {
+			continue
+		}
+		minBits := 16
+		if p.Addr().Is4() {
+			minBits = 8
+		}
+		if p.Bits() >= minBits {
+			kept = append(kept, line)
+		}
+	}
+	return bytes.Join(kept, []byte("\n"))
+}
+
+// wafFeedMatch reports whether the client is listed in any of the feeds. A
+// feed that is not loaded yet does not match: the WAF fails open.
+func wafFeedMatch(feeds *feedSnapshot, ids []string, client netip.Addr) bool {
+	if feeds == nil || !client.IsValid() {
+		return false
+	}
+	for _, id := range ids {
+		if index, ok := feeds.indexes[id]; ok && index.contains(client) {
+			return true
+		}
+	}
+	return false
+}
