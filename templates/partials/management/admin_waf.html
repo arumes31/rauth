@@ -2,7 +2,7 @@
 <section data-panel="waf" data-title="WAF" hidden>
  <p class="section-intro">The WAF checks every request to a gated host before sign-in: paths, methods, URL markers and headers. Private networks, Tailscale, trusted proxies and Cloudflare edges are never acted on. Start new rules in <strong>log</strong> mode and watch the <a href="#live-feed" data-nav="live-feed">Live Feed</a> before enforcing them.</p>
  {{if .waf_killed}}<div class="callout warn mb-4"><i class="bi bi-power"></i><div><strong>WAF_DISABLED is set on this node:</strong> no WAF rule runs here, whatever the settings below say.</div></div>{{end}}
- {{if not .waf_v3_ready}}<div class="callout warn mb-4"><i class="bi bi-hdd-network"></i><div>WAF changes are locked until every cluster node reports it supports policy schema 3.</div></div>{{end}}
+ {{if not .waf_v3_ready}}<div class="callout warn mb-4"><i class="bi bi-hdd-network"></i><div>WAF changes are locked until every cluster node reports it supports policy schema 4.</div></div>{{end}}
  {{if not .bypass_unlock_m}}
  <div class="callout warn mb-4"><i class="bi bi-lock-fill"></i><div>Unlock <a href="#bypass" data-nav="bypass">Public Access management</a> to change the WAF. Changes require your current 2FA code or password.</div></div>
  {{end}}
@@ -37,7 +37,7 @@
      {{if .Match.UserAgentEmpty}}User-Agent missing. {{end}}
      {{with .Match.HeadersMissing}}Missing header: {{range .}}<code class="me-1">{{.}}</code>{{end}} {{end}}
      {{if .Match.HostIsIP}}Host is an IP address. {{end}}
-     {{range .Match.Feeds}}{{with index $.waf_feeds .}}<span class="me-2">Client listed in <strong>{{.Name}}</strong>: {{if .Ready}}{{.EntryCount}} entries{{else if .Enabled}}downloading{{else}}not downloaded while off{{end}}{{with .LastError}} · <span class="text-danger">{{.}}</span>{{end}}</span>{{else}}<span class="me-2">Client listed in a feed that is not installed yet</span>{{end}}{{end}}
+     {{range .Match.Feeds}}{{$f := index $.waf_feeds .}}{{if $f}}<span class="me-2">Client listed in <strong>{{$f.Name}}</strong>: {{if $f.Ready}}{{$f.EntryCount}} entries{{else if $f.Enabled}}downloading{{else}}not downloaded while off{{end}}{{with $f.LastError}} · <span class="text-danger">{{.}}</span>{{end}}</span>{{else if $.waf_feeds_failed}}<span class="me-2">Feed status unavailable</span>{{else}}<span class="me-2">Client listed in a feed that is not installed yet</span>{{end}}{{end}}
      {{with .Hosts}}· Only on {{range .}}<code class="me-1">{{.}}</code>{{end}}{{end}}
     </div>
     {{if $edit}}

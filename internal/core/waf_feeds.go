@@ -15,6 +15,15 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// WAFPolicySchema is the worker policy schema the WAF needs: the default
+// policy carries feed conditions (schema 4), so WAF saves wait for it.
+const WAFPolicySchema = 4
+
+// usesFeeds reports an enabled rule with a feed condition; nil-safe.
+func (c *WAFConfig) usesFeeds() bool {
+	return c != nil && slices.ContainsFunc(c.Rules, func(r WAFRule) bool { return len(r.Match.Feeds) > 0 })
+}
+
 // WAFFeedPreset is a public IP list a built-in WAF rule matches clients against.
 // Its IP feed row is created and switched with the rule.
 type WAFFeedPreset struct {
@@ -114,6 +123,13 @@ WHERE ip_feeds.enabled IS DISTINCT FROM (EXCLUDED.enabled OR EXISTS(SELECT 1 FRO
 			}
 		}
 	}
+	var entries int64
+	if err := tx.QueryRow(ctx, "SELECT coalesce(sum(entry_count),0) FROM ip_feeds WHERE enabled").Scan(&entries); err != nil {
+		return err
+	}
+	if entries > MaxWorkerFeedPrefixes {
+		return WAFChangeError{fmt.Errorf("enabled IP feeds would hold %d prefixes, over the %d limit; switch a feed off first", entries, MaxWorkerFeedPrefixes)}
+	}
 	return nil
 }
 
@@ -122,7 +138,7 @@ WHERE ip_feeds.enabled IS DISTINCT FROM (EXCLUDED.enabled OR EXISTS(SELECT 1 FRO
 // templates added by an upgrade get their feeds. It waits for policy schema 3.
 func EnsureWAFDefaults(ctx context.Context) (done bool, err error) {
 	if PolicySchemaReady != nil {
-		if ready, err := PolicySchemaReady(ctx, 3); err != nil || !ready {
+		if ready, err := PolicySchemaReady(ctx, WAFPolicySchema); err != nil || !ready {
 			return false, err
 		}
 	}

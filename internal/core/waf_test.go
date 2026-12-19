@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"context"
 	"net/http"
 	"net/netip"
@@ -296,5 +297,19 @@ func TestWAFFeedRules(t *testing.T) {
 	}
 	if !wafFeedPreset(feedID) || wafFeedPreset(DefaultIPFeedID) {
 		t.Fatal("preset detection")
+	}
+}
+
+func TestWAFCapsCountCustomRulesOnly(t *testing.T) {
+	c := DefaultWAFConfig()
+	for i := range maxWAFRules {
+		c.Rules = append(c.Rules, WAFRule{ID: fmt.Sprintf("custom-%d", i), Name: "R", Mode: WAFModeLog, Action: WAFActionDeny, Match: WAFMatch{Methods: []string{"TRACE"}}})
+	}
+	if _, err := NormalizeWAFConfig(c); err != nil {
+		t.Fatalf("64 custom rules plus templates must stay valid: %v", err)
+	}
+	var w *WAFConfig
+	if w.usesFeeds() || !c.usesFeeds() {
+		t.Fatal("usesFeeds")
 	}
 }

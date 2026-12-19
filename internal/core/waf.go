@@ -218,7 +218,9 @@ func normalizeWAFHost(h string) (string, error) {
 // NormalizeWAFConfig validates a config and returns it in canonical form, so
 // the publisher and every worker agree on its bytes.
 func NormalizeWAFConfig(c WAFConfig) (WAFConfig, error) {
-	if len(c.Rules) > maxWAFRules {
+	// Built-in templates are merged into stored policies and cannot be deleted,
+	// so only custom rules count toward the rule and size limits.
+	if custom := slices.DeleteFunc(slices.Clone(c.Rules), func(r WAFRule) bool { return r.Builtin }); len(custom) > maxWAFRules {
 		return c, fmt.Errorf("at most %d WAF rules", maxWAFRules)
 	}
 	if len(c.Hosts) > maxWAFHosts {
@@ -281,7 +283,9 @@ func NormalizeWAFConfig(c WAFConfig) (WAFConfig, error) {
 		c.Rules = []WAFRule{}
 	}
 	// The policy travels in the signed bundle, which has a hard size limit.
-	if raw, err := json.Marshal(c); err != nil || len(raw) > maxWAFPolicyBytes {
+	sized := c
+	sized.Rules = slices.DeleteFunc(slices.Clone(c.Rules), func(r WAFRule) bool { return r.Builtin })
+	if raw, err := json.Marshal(sized); err != nil || len(raw) > maxWAFPolicyBytes {
 		return c, fmt.Errorf("the WAF policy is larger than %d KiB; remove values or rules", maxWAFPolicyBytes/1024)
 	}
 	if len(c.Hosts) == 0 {

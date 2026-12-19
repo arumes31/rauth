@@ -21,7 +21,7 @@ import (
 // Schema 2 adds the passkey, time-window and dry-run rule fields; schema 3 adds
 // the WAF policy. Publishers emit the lowest schema the content needs so older
 // nodes keep working.
-const MaxWorkerPolicySchema = 3
+const MaxWorkerPolicySchema = 4 // 2: v2 rule fields, 3: WAF, 4: WAF feed conditions
 
 // WorkerPolicyDocument contains public policy/config metadata only. Profiles are
 // hashes of versioned node-specific security configuration, never secret values.
@@ -261,7 +261,7 @@ func (c *WorkerPolicyCompiler) finishManifest(ctx context.Context, identity clus
 		return nil, clusterpolicy.ErrInvalid
 	}
 	doc := c.document
-	if doc.Schema < 1 || doc.Schema > MaxWorkerPolicySchema || (doc.WAF != nil && doc.Schema < 3) || len(doc.NodeProfiles) < 1 || len(doc.NodeProfiles) > 64 || len(doc.Rules) > maxBypassRules || len(doc.Feeds) > MaxIPFeeds {
+	if doc.Schema < 1 || doc.Schema > MaxWorkerPolicySchema || (doc.WAF != nil && doc.Schema < 3) || (doc.WAF.usesFeeds() && doc.Schema < 4) || len(doc.NodeProfiles) < 1 || len(doc.NodeProfiles) > 64 || len(doc.Rules) > maxBypassRules || len(doc.Feeds) > MaxIPFeeds {
 		return nil, clusterpolicy.ErrInvalid
 	}
 	for id, fingerprint := range doc.NodeProfiles {

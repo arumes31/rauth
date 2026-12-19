@@ -37,11 +37,11 @@ A host can turn single rules off (script extensions on a PHP app), turn the WAF 
 - **Never acted on:** private and Tailscale networks, trusted proxies, Cloudflare edges, `AUTH_BYPASS_TAILSCALE_IPS` sources, and requests from a peer that is not a trusted proxy. A proxy or Cloudflare address as the client means IP resolution failed; acting on it would block everyone.
 - **Not on RAuth's own pages:** the login and management host is not behind the auth check, and `/_rauth/` paths are skipped, so a rule cannot lock administrators out.
 - **Latency:** `rauth_waf_eval_seconds` records each evaluation; one over 2 ms is logged and counted as `slow`.
-- **Cluster:** the WAF policy travels in the signed worker policy as schema 3. Changes stay locked until every node reports schema 3 support.
+- **Cluster:** the WAF policy travels in the signed worker policy (schema 3; schema 4 once a rule uses a feed). Changes stay locked until every node reports schema 4 support.
 
 ## IP reputation feeds
 
-Built-in feed rules match the client address against public lists. Each list is an IP feed that RAuth downloads on the controller and ships to workers in the signed policy. A list is downloaded only while its rule is enabled, and a list that is not downloaded yet never matches.
+Built-in feed rules match the client address against public lists. Each list is an IP feed that RAuth downloads on the controller and ships to workers in the signed policy. A list is downloaded only while its rule is enabled (or while a Public Access rule also blocks with it), and a list that is not downloaded yet never matches.
 
 | Rule | List | Default | Action |
 |---|---|---|---|
@@ -53,13 +53,13 @@ Built-in feed rules match the client address against public lists. Each list is 
 
 FireHOL level 1 includes private and bogon ranges; private, Tailscale and proxy addresses are exempt from the WAF anyway, and entries wider than /8 (IPv4) or /16 (IPv6) are dropped from preset lists. Switch any feed rule to log mode first to see what it would block. For datacenter and cloud ranges, see the ASN score.
 
-The default policy, with the two default-on feeds, is stored once every cluster node supports policy schema 3, so workers enforce the same feeds as the controller.
+The default policy, with the two default-on feeds, is stored once every cluster node supports policy schema 4, so workers enforce the same feeds as the controller.
 
 ## Proxy and upgrade notes
 
 - **SSO app hosts.** If an app host forwards only exact RAuth routes, add `/_rauth/challenge`, `/_rauth/challenge.js` and `/_rauth/pow-worker.js` next to `/_rauth/start`, `/_rauth/authorize`, `/_rauth/callback` and `/_rauth/logout`. The WAF skips exactly these routes (case-sensitive) and nothing else under `/_rauth/`.
 - **Challenge needs a login redirect on 401.** nginx/NPM `auth_request` with `error_page 401` works. A proxy that passes the 401 straight to the browser (for example Traefik ForwardAuth without an error middleware) shows the 401 instead of the challenge; use the deny action there.
-- **Cluster.** Saving WAF settings is locked until every node runs a release that understands policy schema 3. Once an enabled WAF is published, a worker on an older release rejects the bundle: switch the WAF off in the console (it is then not published and the bundle drops back to the lower schema) before rolling a worker back. The controller's policy source role needs `SELECT` on `waf_settings` where grants are given table by table:
+- **Cluster.** Saving WAF settings is locked until every node runs a release that understands policy schema 4. Once an enabled WAF is published, a worker on an older release rejects the bundle: switch the WAF off in the console (it is then not published and the bundle drops back to the lower schema) before rolling a worker back. The controller's policy source role needs `SELECT` on `waf_settings` where grants are given table by table:
 
   ```sql
   GRANT SELECT ON waf_settings TO <policy source role>;
