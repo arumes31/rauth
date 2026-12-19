@@ -108,6 +108,11 @@ func (h *AuthHandler) wafFailure(c *echo.Context, verdict core.WAFVerdict, err e
 // wafScore adds the verdict's points and bans at the ban threshold (done). At
 // the challenge threshold an otherwise clean request is challenged.
 func (h *AuthHandler) wafScore(c *echo.Context, clientIP string, score core.WAFScore, verdict *core.WAFVerdict) (bool, error) {
+	for _, id := range verdict.Scored {
+		// Static traits such as a datacenter network count once per window.
+		core.AddWAFScore(clientIP, core.WAFPointsDatacenter, "rule:"+id)
+		core.WAFDecisionsTotal.WithLabelValues(id, "score").Inc()
+	}
 	var current float64
 	switch {
 	case verdict.Enforce && verdict.Action == core.WAFActionDeny:

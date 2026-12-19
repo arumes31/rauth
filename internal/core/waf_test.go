@@ -264,7 +264,7 @@ func TestWAFFeedRules(t *testing.T) {
 			on[r.ID] = r.Enabled
 		}
 	}
-	if !on["feed-spamhaus-drop"] || !on["feed-firehol-l1"] || on["feed-feodo"] || on["feed-ipsum-3"] || on["feed-tor-exits"] {
+	if !on["feed-spamhaus-drop"] || !on["feed-firehol-l1"] || !on["feed-datacenter"] || on["feed-feodo"] || on["feed-ipsum-3"] || on["feed-tor-exits"] {
 		t.Fatalf("default feed states wrong: %v", on)
 	}
 	index, _, err := parseFeed([]byte("; Spamhaus DROP\n1.10.16.0/20 ; SBL256894\n2001:db8::/32 ; SBL1\n"), false)
@@ -361,5 +361,20 @@ func TestWAFScorePruneKeepsHighScores(t *testing.T) {
 	wafScores.Unlock()
 	if !kept || n > wafScoreMaxIPs*3/4 {
 		t.Fatalf("prune kept %d entries, offender kept %v", n, kept)
+	}
+}
+
+
+func TestWAFScoreActionCollectsWithoutEnforcing(t *testing.T) {
+	c := DefaultWAFConfig()
+	c.Rules = append(c.Rules, WAFRule{ID: "dc", Name: "dc", Enabled: true, Mode: WAFModeEnforce, Action: WAFActionScore, Match: WAFMatch{Methods: []string{"GET"}}})
+	w, err := compileWAF(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := wafReq("/")
+	req.Method = "GET"
+	if v := w.evaluate(req); v.Enforce || len(v.Scored) != 1 || v.Scored[0] != "dc" {
+		t.Fatalf("score rule: %+v", v)
 	}
 }

@@ -50,6 +50,10 @@ var wafFeedRules = []struct {
 	{"feed-firehol-l1", "FireHOL level 1 (attacks, malware, bogons)", WAFActionDeny, true, []WAFFeedPreset{
 		{"WAF: FireHOL level 1", "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset", 360},
 	}},
+	{"feed-datacenter", "Datacenter and hosting networks (X4BNet), score only", WAFActionScore, true, []WAFFeedPreset{
+		{"WAF: Datacenter IPv4 (X4BNet)", "https://raw.githubusercontent.com/X4BNet/lists_vpn/main/output/datacenter/ipv4.txt", 1440},
+		{"WAF: Datacenter IPv6 (X4BNet)", "https://raw.githubusercontent.com/X4BNet/lists_vpn/main/output/datacenter/ipv6.txt", 1440},
+	}},
 	{"feed-feodo", "abuse.ch Feodo Tracker (botnet C2)", WAFActionDeny, false, []WAFFeedPreset{
 		{"WAF: Feodo Tracker", "https://feodotracker.abuse.ch/downloads/ipblocklist.txt", 60},
 	}},

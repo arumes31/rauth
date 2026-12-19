@@ -174,8 +174,8 @@ func TestWAFSaveSyncsPresetFeeds(t *testing.T) {
 		enabled[name] = on
 	}
 	require.NoError(t, rows.Err())
-	require.Len(t, enabled, 6)
-	require.True(t, enabled["WAF: Spamhaus DROP IPv4"] && enabled["WAF: Spamhaus DROP IPv6"] && enabled["WAF: FireHOL level 1"])
+	require.Len(t, enabled, 8)
+	require.True(t, enabled["WAF: Spamhaus DROP IPv4"] && enabled["WAF: Spamhaus DROP IPv6"] && enabled["WAF: FireHOL level 1"] && enabled["WAF: Datacenter IPv4 (X4BNet)"])
 	require.False(t, enabled["WAF: Tor exit nodes"] || enabled["WAF: IPsum level 3"] || enabled["WAF: Feodo Tracker"])
 
 	_, err = core.UpdateWAFConfig(core.Ctx, "test", func(c *core.WAFConfig) error { c.Enabled = false; return nil })

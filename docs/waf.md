@@ -47,11 +47,12 @@ Built-in feed rules match the client address against public lists. Each list is 
 |---|---|---|---|
 | `feed-spamhaus-drop` | Spamhaus DROP (IPv4 and IPv6) | on | deny |
 | `feed-firehol-l1` | FireHOL level 1 | on | deny |
+| `feed-datacenter` | X4BNet datacenter and hosting ranges (IPv4, IPv6) | on | score only (+5 once per window) |
 | `feed-feodo` | abuse.ch Feodo Tracker | off | deny |
 | `feed-ipsum-3` | IPsum level 3 (on 3+ lists) | off | challenge |
 | `feed-tor-exits` | Tor exit nodes | off | challenge |
 
-FireHOL level 1 includes private and bogon ranges; private, Tailscale and proxy addresses are exempt from the WAF anyway, and entries wider than /8 (IPv4) or /16 (IPv6) are dropped from preset lists. Switch any feed rule to log mode first to see what it would block. For datacenter and cloud ranges, see the ASN score.
+FireHOL level 1 includes private and bogon ranges; private, Tailscale and proxy addresses are exempt from the WAF anyway, and entries wider than /8 (IPv4) or /16 (IPv6) are dropped from preset lists. Switch any feed rule to log mode first to see what it would block. Datacenter and cloud ranges only add score points (R4): one hosting address alone is never challenged, but it reaches the challenge threshold sooner when it also trips other rules. A rule with the **score only** action adds points without blocking.
 
 The default policy, with the two default-on feeds, is stored once every cluster node supports policy schema 4, so workers enforce the same feeds as the controller.
 

@@ -22,6 +22,8 @@ const (
 
 	WAFActionChallenge = "challenge"
 	WAFActionDeny      = "deny"
+	// WAFActionScore only adds threat-score points (schema 5).
+	WAFActionScore = "score"
 )
 
 // WAF limits keep the signed policy small and matching cheap.
@@ -245,7 +247,7 @@ func NormalizeWAFConfig(c WAFConfig) (WAFConfig, error) {
 		if r.Mode != WAFModeLog && r.Mode != WAFModeEnforce {
 			return c, fmt.Errorf("WAF rule %s: invalid mode", r.ID)
 		}
-		if r.Action != WAFActionChallenge && r.Action != WAFActionDeny {
+		if r.Action != WAFActionChallenge && r.Action != WAFActionDeny && r.Action != WAFActionScore {
 			return c, fmt.Errorf("WAF rule %s: invalid action", r.ID)
 		}
 		hosts, err := normalizeWAFValues("hosts", r.Hosts, normalizeWAFHost)
@@ -345,6 +347,7 @@ type WAFVerdict struct {
 	Enforce    bool
 	FailClosed bool
 	Logged     []string // log-mode rules that matched
+	Scored     []string // enforced score-only rules that matched
 }
 
 func wafHostMatches(pattern, host string) bool {
@@ -571,6 +574,10 @@ func (w *compiledWAF) evaluate(req WAFRequest) WAFVerdict {
 		}
 		if r.Mode == WAFModeLog {
 			v.Logged = append(v.Logged, r.ID)
+			continue
+		}
+		if r.Action == WAFActionScore {
+			v.Scored = append(v.Scored, r.ID)
 			continue
 		}
 		v.Rule, v.Action, v.Enforce = r.ID, r.Action, true
