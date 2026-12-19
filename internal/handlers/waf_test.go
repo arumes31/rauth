@@ -273,4 +273,12 @@ func TestWAFTrapIgnoresExemptClients(t *testing.T) {
 	require.NoError(t, h.WAFTrap(c))
 	require.Equal(t, http.StatusNotFound, rec.Code)
 	require.Zero(t, core.WAFScoreOf("192.168.1.20"))
+
+	c, rec = createTestContext(echo.New(), http.MethodGet, WAFTrapPath+"admin", nil)
+	c.Request().RemoteAddr = "203.0.113.153:5555"
+	c.Request().Header.Set("Sec-Fetch-Site", "cross-site")
+	c.Request().Header.Set("Sec-Fetch-Dest", "image")
+	require.NoError(t, h.WAFTrap(c))
+	require.Equal(t, http.StatusNotFound, rec.Code)
+	require.Zero(t, core.WAFScoreOf("203.0.113.153"), "a forged cross-site visit never scores")
 }

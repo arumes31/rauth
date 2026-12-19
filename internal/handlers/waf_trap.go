@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
@@ -54,10 +53,15 @@ func releaseTarpit(bucket string) {
 // bounded per node and per client, so a tarpit can never exhaust the server.
 func (h *AuthHandler) WAFTrap(c *echo.Context) error {
 	ip := c.RealIP()
-	if core.WAFExempt(h.Cfg, ip) || h.Cfg.IsTailscaleBypassSource(ip, c.Request().RemoteAddr) {
+	req := c.Request()
+	// A browser fetching the link as an image or from another site (a forged
+	// visit on someone else's behalf) is not a crawler: never score it.
+	site, dest := req.Header.Get("Sec-Fetch-Site"), req.Header.Get("Sec-Fetch-Dest")
+	forged := (site != "" && site != "same-origin" && site != "none") || (dest != "" && dest != "document")
+	if forged || !h.Cfg.IsTrustedProxyPeer(req.RemoteAddr) || core.WAFExempt(h.Cfg, ip) || h.Cfg.IsTailscaleBypassSource(ip, req.RemoteAddr) {
 		return c.NoContent(http.StatusNotFound)
 	}
-	score := core.WAFScoreFor(c.Request().Context(), strings.ToLower(c.Request().Host))
+	score := core.WAFScoreFor(req.Context(), req.Host)
 	if !core.WAFActive(c.Request().Context()) {
 		return c.NoContent(http.StatusNotFound)
 	}
@@ -67,7 +71,8 @@ func (h *AuthHandler) WAFTrap(c *echo.Context) error {
 			return c.NoContent(http.StatusNotFound)
 		}
 		core.WAFDecisionsTotal.WithLabelValues("trap", "score").Inc()
-		if core.AddWAFScore(ip, core.WAFPointsTrap, "trap") >= float64(score.BanAt) {
+		// No trait: every visit counts, not once per window.
+		if core.AddWAFScore(ip, core.WAFPointsTrap, "")+0.5 >= float64(score.BanAt) {
 			_, _ = core.BanWAFClient(ip, "trap")
 		}
 	}
