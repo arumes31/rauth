@@ -64,12 +64,23 @@ func readWAFConfig(ctx context.Context, q interface {
 	return mergeBuiltinWAFRules(c), true, nil
 }
 
+// score is nil-safe: no settings means scoring off.
+func (c WAFConfig) score() WAFScore {
+	if c.Score == nil {
+		return WAFScore{}
+	}
+	return *c.Score
+}
+
 // mergeBuiltinWAFRules keeps templates added in newer releases visible: a
 // stored config gains any missing built-in rule, disabled.
 func mergeBuiltinWAFRules(c WAFConfig) WAFConfig {
 	have := map[string]bool{}
 	for _, r := range c.Rules {
 		have[r.ID] = true
+	}
+	if c.Score == nil {
+		c.Score = new(DefaultWAFScore())
 	}
 	for _, r := range BuiltinWAFRules() {
 		if !have[r.ID] {
@@ -158,9 +169,9 @@ func WAFScoreFor(ctx context.Context) WAFScore {
 		return WAFScore{}
 	}
 	if snapshot, ok := PolicySnapshotFromContext(ctx); ok {
-		return snapshot.waf.cfg.Score
+		return snapshot.waf.cfg.score()
 	}
-	return activeWAF.Load().cfg.Score
+	return activeWAF.Load().cfg.score()
 }
 
 // EvaluateWAFForContext evaluates the request against the signed snapshot's

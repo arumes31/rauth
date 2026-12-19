@@ -2,7 +2,7 @@
 <section data-panel="waf" data-title="WAF" hidden>
  <p class="section-intro">The WAF checks every request to a gated host before sign-in: paths, methods, URL markers and headers. Private networks, Tailscale, trusted proxies and Cloudflare edges are never acted on. Start new rules in <strong>log</strong> mode and watch the <a href="#live-feed" data-nav="live-feed">Live Feed</a> before enforcing them.</p>
  {{if .waf_killed}}<div class="callout warn mb-4"><i class="bi bi-power"></i><div><strong>WAF_DISABLED is set on this node:</strong> no WAF rule runs here, whatever the settings below say.</div></div>{{end}}
- {{if not .waf_v3_ready}}<div class="callout warn mb-4"><i class="bi bi-hdd-network"></i><div>WAF changes are locked until every cluster node reports it supports policy schema 4.</div></div>{{end}}
+ {{if not .waf_v3_ready}}<div class="callout warn mb-4"><i class="bi bi-hdd-network"></i><div>WAF changes are locked until every cluster node reports it supports policy schema 5.</div></div>{{end}}
  {{if not .bypass_unlock_m}}
  <div class="callout warn mb-4"><i class="bi bi-lock-fill"></i><div>Unlock <a href="#bypass" data-nav="bypass">Public Access management</a> to change the WAF. Changes require your current 2FA code or password.</div></div>
  {{end}}

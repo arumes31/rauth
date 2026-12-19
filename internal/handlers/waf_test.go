@@ -224,3 +224,15 @@ func TestWAFScoreBansAndUnban(t *testing.T) {
 	code, _ = wafValidate(t, h, client, "/")
 	require.NotEqual(t, http.StatusForbidden, code, "unban lifts it at once on this node")
 }
+
+func TestWAFNonSolvingClientIsNotBanned(t *testing.T) {
+	cfg := wafTestConfig(t, map[string]string{"scanner-paths": core.WAFActionChallenge})
+	cfg.TrustXRealIP = true
+	h := &AuthHandler{Cfg: cfg}
+	const client = "203.0.113.151"
+	t.Cleanup(func() { core.UnbanWAFClient(client) })
+	for range 12 { // an API client polling a challenged path
+		code, _ := wafValidate(t, h, client, "/.env")
+		require.Equal(t, http.StatusUnauthorized, code, "challenged, never banned")
+	}
+}

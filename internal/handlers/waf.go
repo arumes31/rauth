@@ -117,7 +117,9 @@ func (h *AuthHandler) wafScore(c *echo.Context, clientIP string, score core.WAFS
 		if passed, err := core.WAFPassed(clientIP); err == nil && passed {
 			current = core.WAFScoreOf(clientIP)
 		} else {
-			current = core.AddWAFScore(clientIP, core.WAFPointsChallengeRule, "")
+			// Once per rule and window: a client that cannot solve (an API, a
+			// polling app) or a page firing many subrequests must not reach a ban.
+			current = core.AddWAFScore(clientIP, core.WAFPointsChallengeRule, "challenge:"+verdict.Rule)
 		}
 	default:
 		current = core.WAFScoreOf(clientIP)

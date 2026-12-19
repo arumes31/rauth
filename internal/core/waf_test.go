@@ -335,12 +335,31 @@ func TestWAFScoreDecayAndTraits(t *testing.T) {
 		t.Fatal("IPv6 scores per /64")
 	}
 	c := DefaultWAFConfig()
-	c.Score = WAFScore{Enabled: true, ChallengeAt: 30, BanAt: 10}
+	c.Score = &WAFScore{Enabled: true, ChallengeAt: 30, BanAt: 10}
 	if _, err := NormalizeWAFConfig(c); err == nil {
 		t.Fatal("challenge threshold above ban accepted")
 	}
-	c.Score = WAFScore{}
-	if n, err := NormalizeWAFConfig(c); err != nil || n.Score != DefaultWAFScore() {
+	c.Score = nil
+	if n, err := NormalizeWAFConfig(c); err != nil || *n.Score != DefaultWAFScore() {
 		t.Fatalf("missing score settings get defaults: %+v %v", n.Score, err)
+	}
+}
+
+
+func TestWAFScorePruneKeepsHighScores(t *testing.T) {
+	wafScores.Lock()
+	saved := wafScores.m
+	wafScores.m = map[string]*wafScoreEntry{}
+	now := time.Now()
+	for i := range wafScoreMaxIPs {
+		wafScores.m[fmt.Sprintf("k%d", i)] = &wafScoreEntry{score: 2, at: now}
+	}
+	wafScores.m["offender"] = &wafScoreEntry{score: 29, at: now}
+	pruneWAFScores(now)
+	n, kept := len(wafScores.m), wafScores.m["offender"] != nil
+	wafScores.m = saved
+	wafScores.Unlock()
+	if !kept || n > wafScoreMaxIPs*3/4 {
+		t.Fatalf("prune kept %d entries, offender kept %v", n, kept)
 	}
 }

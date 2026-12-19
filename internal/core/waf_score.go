@@ -1,7 +1,9 @@
 package core
 
 import (
+	"cmp"
 	"log/slog"
+	"slices"
 	"math"
 	"sync"
 	"time"
@@ -110,7 +112,8 @@ func WAFScoreOf(ip string) float64 {
 	return 0
 }
 
-// pruneWAFScores drops faded entries; if that is not enough, it starts over.
+// pruneWAFScores drops faded entries, then the lowest scores, keeping three
+// quarters of the cap: a flood of fresh networks cannot wipe real offenders.
 // The caller holds the lock.
 func pruneWAFScores(now time.Time) {
 	for k, e := range wafScores.m {
@@ -118,8 +121,15 @@ func pruneWAFScores(now time.Time) {
 			delete(wafScores.m, k)
 		}
 	}
-	if len(wafScores.m) >= wafScoreMaxIPs {
-		wafScores.m = map[string]*wafScoreEntry{}
+	if excess := len(wafScores.m) - wafScoreMaxIPs*3/4; excess > 0 {
+		keys := make([]string, 0, len(wafScores.m))
+		for k := range wafScores.m {
+			keys = append(keys, k)
+		}
+		slices.SortFunc(keys, func(a, b string) int { return cmp.Compare(decayed(wafScores.m[a], now), decayed(wafScores.m[b], now)) })
+		for _, k := range keys[:excess] {
+			delete(wafScores.m, k)
+		}
 	}
 }
 
@@ -151,6 +161,15 @@ func WAFBanned(ip string) (bool, error) {
 // ladder (1 h, 24 h, 7 d) and resets its score.
 func BanWAFClient(ip, reason string) (time.Duration, error) {
 	bucket := RateLimitIP(ip)
+	// Another node or request already banned it: a second strike would claim a
+	// longer ban than the existing key's expiry gives.
+	if RateLimitCount("waf_ban:"+bucket) > 0 {
+		wafScores.Lock()
+		delete(wafScores.m, bucket)
+		wafScores.bans[bucket] = wafBanCacheEntry{banned: true, until: wafNow().Add(wafBanCacheTTL)}
+		wafScores.Unlock()
+		return 0, nil
+	}
 	strike, err := incrAndExpire("rate_limit:waf_strikes:"+bucket, int(wafStrikeTTL.Seconds()))
 	if err != nil {
 		return 0, err

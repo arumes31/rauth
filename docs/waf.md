@@ -62,6 +62,9 @@ Each client network (IPv4 address or IPv6 /64) earns points on the node that see
 - At **10** points (configurable) every request from that network is challenged.
 - At **30** points the network is banned on every node: 1 hour, then 24 hours, then 7 days for repeat bans within 7 days. Bans are shared through the security counters; a counter outage skips the ban check (fail open).
 - The WAF section lists bans this node issued and has an unban form that works for any node's ban. Other nodes notice an unban within 15 seconds.
+- A challenge rule scores once per rule per window, so API clients and pages that cannot solve the challenge are challenged but not banned. Deny rules score every hit: one scanner behind a shared NAT or IPv6 /64 can get the whole network banned.
+- Scoring is on by default, including for WAF policies stored before it existed. Switch it off in the WAF section if you only want rule actions.
+- Score settings ship as policy schema 5; WAF changes stay locked until every node supports it.
 
 ## Proxy and upgrade notes
 

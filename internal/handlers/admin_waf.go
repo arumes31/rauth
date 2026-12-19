@@ -184,7 +184,7 @@ func (h *AdminHandler) WAFScoreSave(c *echo.Context) error {
 	}
 	enabled := c.FormValue("enabled") == "on"
 	return h.saveWAF(c, "WAF_SCORE_UPDATE", map[string]any{"enabled": enabled, "challenge_at": challenge, "ban_at": ban}, func(cfg *core.WAFConfig) error {
-		cfg.Score = core.WAFScore{Enabled: enabled, ChallengeAt: challenge, BanAt: ban}
+		cfg.Score = &core.WAFScore{Enabled: enabled, ChallengeAt: challenge, BanAt: ban}
 		return nil
 	})
 }

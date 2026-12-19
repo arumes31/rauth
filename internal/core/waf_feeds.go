@@ -17,7 +17,7 @@ import (
 
 // WAFPolicySchema is the worker policy schema the WAF needs: the default
 // policy carries feed conditions (schema 4), so WAF saves wait for it.
-const WAFPolicySchema = 4
+const WAFPolicySchema = 5 // 4: feed conditions, 5: score settings
 
 // usesFeeds reports an enabled rule with a feed condition; nil-safe.
 func (c *WAFConfig) usesFeeds() bool {
