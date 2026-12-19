@@ -78,6 +78,11 @@ func (h *AuthHandler) SSOStart(c *echo.Context) error {
 	if !authstate.SSOLocalReturn(returnURI) {
 		return ssoFailure(authstate.ErrSSOInvalid)
 	}
+	// The NPM return header is not repeated after the challenge, so the
+	// return target travels in rd.
+	if redirected, err := h.wafChallengeRedirect(c, "/_rauth/start?rd="+url.QueryEscape(returnURI)); redirected {
+		return err
+	}
 	exceeded, _, err := core.ReserveRateLimitAttempt("sso_start:"+core.RateLimitIP(c.RealIP()), 30, 300)
 	if err != nil {
 		return ssoFailure(err)

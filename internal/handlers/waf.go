@@ -1,0 +1,146 @@
+package handlers
+
+import (
+	"log/slog"
+	"net/http"
+	"net/url"
+	"rauth/internal/core"
+	"strings"
+	"time"
+
+	"github.com/labstack/echo/v5"
+)
+
+// WAFChallengePath serves the WAF proof-of-work page. It sits under /_rauth/
+// so it is reachable on every app host that already routes the SSO handoff,
+// and on the rauth host itself.
+const WAFChallengePath = "/_rauth/challenge"
+
+// wafPowSecret separates WAF challenges from login challenges.
+func (h *AuthHandler) wafPowSecret() string { return "waf:" + h.Cfg.ServerSecret }
+
+// applyWAF runs the WAF for a forward-auth subrequest. done reports that the
+// WAF answered the request; otherwise normal authorization continues.
+func (h *AuthHandler) applyWAF(c *echo.Context, clientIP string) (done bool, err error) {
+	resp := h.wafDecision(c, clientIP)
+	return resp != errWAFContinue, resp
+}
+
+// errWAFContinue marks "no WAF response" so a nil from a written response is
+// never mistaken for it.
+var errWAFContinue = challengeError("continue")
+
+func (h *AuthHandler) wafDecision(c *echo.Context, clientIP string) error {
+	req := c.Request()
+	// Forwarded host, URI and method are only meaningful from the proxy.
+	if !h.Cfg.IsTrustedProxyPeer(req.RemoteAddr) || core.WAFExempt(h.Cfg, clientIP) || h.Cfg.IsTailscaleBypassSource(clientIP, req.RemoteAddr) {
+		return errWAFContinue
+	}
+	wreq := core.WAFRequestFrom(h.Cfg, req)
+	if wreq.Host == "" || strings.HasPrefix(wreq.URI, "/_rauth/") {
+		return errWAFContinue
+	}
+	verdict, err := core.EvaluateWAF(req.Context(), wreq)
+	if err != nil {
+		return h.wafFailure(c, verdict, err)
+	}
+	for _, id := range verdict.Logged {
+		core.WAFDecisionsTotal.WithLabelValues(id, "log").Inc()
+		setWouldDeny(c, "waf_"+id)
+	}
+	if !verdict.Enforce {
+		return errWAFContinue
+	}
+	if verdict.Action == core.WAFActionDeny {
+		core.WAFDecisionsTotal.WithLabelValues(verdict.Rule, "deny").Inc()
+		return denyRequestPolicy(c, "waf_"+verdict.Rule)
+	}
+	passed, err := core.WAFPassed(clientIP)
+	if err != nil {
+		return h.wafFailure(c, verdict, err)
+	}
+	if passed {
+		core.WAFDecisionsTotal.WithLabelValues(verdict.Rule, "passed").Inc()
+		return errWAFContinue
+	}
+	if err := core.MarkWAFChallenge(clientIP); err != nil {
+		return h.wafFailure(c, verdict, err)
+	}
+	core.WAFDecisionsTotal.WithLabelValues(verdict.Rule, "challenge").Inc()
+	c.Set("policy_reason", "waf_challenge_"+verdict.Rule)
+	for _, name := range []string{"X-RAuth-User", "X-RAuth-Groups", "X-RAuth-Anonymous"} {
+		c.Response().Header().Set(name, "")
+	}
+	c.Response().Header().Set("X-RAuth-Admin", "0")
+	c.Response().Header().Set("X-RAuth-Challenge", "1")
+	// 401 sends the browser through the proxy's login redirect, where the
+	// login page and the SSO start hand it to the challenge first.
+	return c.NoContent(http.StatusUnauthorized)
+}
+
+// wafFailure applies the host's fail mode when the WAF itself cannot decide.
+func (h *AuthHandler) wafFailure(c *echo.Context, verdict core.WAFVerdict, err error) error {
+	core.WAFDecisionsTotal.WithLabelValues(verdict.Rule, "error").Inc()
+	if verdict.FailClosed {
+		slog.Error("WAF unavailable, failing closed for host", "error", err)
+		return denyRequestPolicy(c, "waf_unavailable")
+	}
+	slog.Warn("WAF unavailable, failing open", "error", err)
+	return errWAFContinue
+}
+
+// wafChallengeRedirect sends a client with an outstanding challenge to the
+// challenge page, returning here afterwards. It reports whether it redirected.
+func (h *AuthHandler) wafChallengeRedirect(c *echo.Context, back string) (bool, error) {
+	if !core.WAFChallengePending(c.RealIP()) {
+		return false, nil
+	}
+	return true, c.Redirect(http.StatusFound, WAFChallengePath+"?rd="+url.QueryEscape(back))
+}
+
+// wafReturn accepts only a local path, never another origin.
+func wafReturn(rd string) string {
+	if !strings.HasPrefix(rd, "/") || strings.HasPrefix(rd, "//") || strings.HasPrefix(rd, "/\\") || strings.ContainsAny(rd, "\r\n") {
+		return "/"
+	}
+	return rd
+}
+
+// WAFChallenge shows (GET) and checks (POST) the WAF proof-of-work challenge.
+func (h *AuthHandler) WAFChallenge(c *echo.Context) error {
+	ip := c.RealIP()
+	rd := wafReturn(c.QueryParam("rd"))
+	if exceeded, _, err := core.ReserveRateLimitAttempt("waf_challenge:"+core.RateLimitIP(ip), 60, 600); err == nil && exceeded {
+		return echo.NewHTTPError(http.StatusTooManyRequests, "Too many attempts; retry later")
+	}
+	if c.Request().Method == http.MethodPost {
+		nonce, difficulty, err := core.VerifyPow(h.wafPowSecret(), c.FormValue("pow_challenge"), c.FormValue("pow_solution"), time.Now())
+		if err == nil && difficulty < h.Cfg.WAFChallengeDifficulty {
+			err = errChallengeTooEasy
+		}
+		if err == nil && !core.CheckRateLimit("waf_pow_used:"+nonce, 1, int(core.PowTTL.Seconds())+60) {
+			err = errChallengeReplayed
+		}
+		if err == nil {
+			if err = core.GrantWAFPass(ip, time.Duration(h.Cfg.WAFChallengePassMinutes)*time.Minute); err == nil {
+				core.WAFDecisionsTotal.WithLabelValues("", "solved").Inc()
+				return c.Redirect(http.StatusSeeOther, rd)
+			}
+		}
+		slog.Warn("WAF challenge rejected", "ip", ip, "error", err)
+	}
+	return c.Render(http.StatusOK, "waf_challenge.html", map[string]any{
+		"csrf": c.Get("csrf"),
+		"pow":  core.NewPowChallenge(h.wafPowSecret(), h.Cfg.WAFChallengeDifficulty, time.Now()),
+		"rd":   rd,
+	})
+}
+
+type challengeError string
+
+func (e challengeError) Error() string { return string(e) }
+
+const (
+	errChallengeTooEasy  challengeError = "challenge easier than required"
+	errChallengeReplayed challengeError = "challenge replayed"
+)

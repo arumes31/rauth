@@ -96,6 +96,9 @@ func main() {
 		}
 	}
 
+	// The WAF kill switch applies on every role, workers included.
+	core.SetWAFKillSwitch(cfg.WAFDisabled)
+
 	// Startup Initialization
 	var cluster *clusterRuntime
 	if nodeMaterial != nil {
@@ -146,9 +149,11 @@ func main() {
 	if cluster != nil && cluster.policyState != nil {
 		policyStatus = cluster.policyState.overview
 		core.PolicySchemaV2Ready = cluster.policyState.schemaV2Ready
+		core.PolicySchemaReady = cluster.policyState.schemaReady
 	} else if cluster != nil {
 		// Admin writes are relayed to the controller; never open the gate here.
 		core.PolicySchemaV2Ready = func(context.Context) (bool, error) { return false, nil }
+		core.PolicySchemaReady = func(context.Context, int) (bool, error) { return false, nil }
 	}
 	var requestEvents handlers.RequestEventSource
 	if cluster != nil && cluster.events != nil {
@@ -606,6 +611,8 @@ func setupRoutesWithStats(e *echo.Echo, cfg *core.Config, worker bool, readStatu
 	e.GET("/", authHandler.Root)
 	e.GET("/rauthvalidate", authHandler.Validate)
 	e.GET("/_rauth/start", authHandler.SSOStart)
+	e.GET(handlers.WAFChallengePath, authHandler.WAFChallenge)
+	e.POST(handlers.WAFChallengePath, authHandler.WAFChallenge)
 	e.GET("/_rauth/authorize", authHandler.SSOAuthorize)
 	e.GET("/_rauth/callback", authHandler.SSOCallback)
 	e.GET("/_rauth/logout", authHandler.SSOLogoutPage)
@@ -719,6 +726,12 @@ func setupRoutesWithStats(e *echo.Echo, cfg *core.Config, worker bool, readStatu
 		admin.POST("/bypass/delete", adminHandler.DeleteBypassRule)
 		admin.POST("/bypass/restore", adminHandler.RestoreBypassRule)
 		admin.POST("/ip-feeds/add", adminHandler.AddIPFeed)
+		admin.POST("/waf/settings", adminHandler.WAFSettings)
+		admin.POST("/waf/rule", adminHandler.WAFRuleUpdate)
+		admin.POST("/waf/rule/add", adminHandler.WAFRuleAdd)
+		admin.POST("/waf/rule/delete", adminHandler.WAFRuleDelete)
+		admin.POST("/waf/host", adminHandler.WAFHostSave)
+		admin.POST("/waf/host/delete", adminHandler.WAFHostDelete)
 		admin.POST("/ip-feeds/update", adminHandler.UpdateIPFeed)
 		admin.POST("/ip-feeds/delete", adminHandler.DeleteIPFeed)
 		admin.POST("/ip-feeds/refresh", adminHandler.RefreshIPFeed)

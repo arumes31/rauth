@@ -1,0 +1,169 @@
+package handlers
+
+import (
+	"errors"
+	"net/http"
+	"rauth/internal/core"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/labstack/echo/v5"
+)
+
+// splitList reads a comma- or newline-separated admin field.
+func splitList(raw string) []string {
+	return strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || r == '\n' || r == '\r' })
+}
+
+var wafSlug = regexp.MustCompile(`[^a-z0-9]+`)
+
+func wafCustomID(name string, rules []core.WAFRule) string {
+	base := strings.Trim(wafSlug.ReplaceAllString(strings.ToLower(name), "-"), "-")
+	if len(base) > 40 {
+		base = strings.Trim(base[:40], "-")
+	}
+	if base == "" {
+		base = "rule"
+	}
+	id := "custom-" + base
+	for n := 2; slices.ContainsFunc(rules, func(r core.WAFRule) bool { return r.ID == id }); n++ {
+		id = "custom-" + base + "-" + string(rune('0'+n%10))
+		if n > 9 {
+			break
+		}
+	}
+	return id
+}
+
+// saveWAF applies change to the current config, stores it and audits it.
+func (h *AdminHandler) saveWAF(c *echo.Context, event string, detail map[string]any, change func(*core.WAFConfig) error) error {
+	if err := requireBypassUnlock(c); err != nil {
+		return err
+	}
+	cfg, err := core.CurrentWAFConfig(c.Request().Context())
+	if err != nil {
+		return adminFormError(err)
+	}
+	if err := change(&cfg); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	}
+	if _, err := core.SaveWAFConfig(c.Request().Context(), cfg, c.Get("username").(string)); err != nil {
+		if errors.Is(err, core.ErrPolicySchemaV3) {
+			return echo.NewHTTPError(http.StatusConflict, err.Error())
+		}
+		return adminFormError(err)
+	}
+	core.LogAudit(event, c.Get("username").(string), c.RealIP(), detail)
+	return c.Redirect(http.StatusSeeOther, "/rauthmgmt?success=waf_saved#waf")
+}
+
+func findWAFRule(cfg *core.WAFConfig, id string) (*core.WAFRule, error) {
+	for i := range cfg.Rules {
+		if cfg.Rules[i].ID == id {
+			return &cfg.Rules[i], nil
+		}
+	}
+	return nil, errors.New("unknown WAF rule")
+}
+
+// WAFSettings turns the whole WAF on or off.
+func (h *AdminHandler) WAFSettings(c *echo.Context) error {
+	on := c.FormValue("enabled") == "on"
+	return h.saveWAF(c, "ADMIN_WAF_SETTINGS", map[string]any{"enabled": on}, func(cfg *core.WAFConfig) error {
+		cfg.Enabled = on
+		return nil
+	})
+}
+
+// WAFRuleUpdate changes a rule's state, mode, action and host scope.
+func (h *AdminHandler) WAFRuleUpdate(c *echo.Context) error {
+	id := c.FormValue("rule_id")
+	return h.saveWAF(c, "ADMIN_WAF_RULE_UPDATE", map[string]any{"rule": id}, func(cfg *core.WAFConfig) error {
+		r, err := findWAFRule(cfg, id)
+		if err != nil {
+			return err
+		}
+		r.Enabled = c.FormValue("enabled") == "on"
+		r.Mode = c.FormValue("mode")
+		r.Action = c.FormValue("action")
+		r.Hosts = splitList(c.FormValue("hosts"))
+		return nil
+	})
+}
+
+// WAFRuleAdd creates a custom rule from the condition fields.
+func (h *AdminHandler) WAFRuleAdd(c *echo.Context) error {
+	name := strings.TrimSpace(c.FormValue("name"))
+	var id string
+	return h.saveWAF(c, "ADMIN_WAF_RULE_ADD", map[string]any{"name": name}, func(cfg *core.WAFConfig) error {
+		id = wafCustomID(name, cfg.Rules)
+		cfg.Rules = append(cfg.Rules, core.WAFRule{
+			ID: id, Name: name, Enabled: true, Mode: c.FormValue("mode"), Action: c.FormValue("action"),
+			Hosts: splitList(c.FormValue("hosts")),
+			Match: core.WAFMatch{
+				PathPrefixes:      splitList(c.FormValue("path_prefixes")),
+				Extensions:        splitList(c.FormValue("extensions")),
+				URIContains:       splitList(c.FormValue("uri_contains")),
+				Methods:           splitList(c.FormValue("methods")),
+				UserAgentContains: splitList(c.FormValue("user_agent_contains")),
+				UserAgentEmpty:    c.FormValue("user_agent_empty") == "on",
+				HeadersMissing:    splitList(c.FormValue("headers_missing")),
+				HostIsIP:          c.FormValue("host_is_ip") == "on",
+			},
+		})
+		return nil
+	})
+}
+
+// WAFRuleDelete removes a custom rule; templates can only be disabled.
+func (h *AdminHandler) WAFRuleDelete(c *echo.Context) error {
+	id := c.FormValue("rule_id")
+	return h.saveWAF(c, "ADMIN_WAF_RULE_DELETE", map[string]any{"rule": id}, func(cfg *core.WAFConfig) error {
+		r, err := findWAFRule(cfg, id)
+		if err != nil {
+			return err
+		}
+		if r.Builtin {
+			return errors.New("built-in rules can be disabled but not deleted")
+		}
+		cfg.Rules = slices.DeleteFunc(cfg.Rules, func(x core.WAFRule) bool { return x.ID == id })
+		for i := range cfg.Hosts {
+			cfg.Hosts[i].DisabledRules = slices.DeleteFunc(cfg.Hosts[i].DisabledRules, func(x string) bool { return x == id })
+		}
+		return nil
+	})
+}
+
+// WAFHostSave creates or replaces one host's WAF settings.
+func (h *AdminHandler) WAFHostSave(c *echo.Context) error {
+	host := strings.ToLower(strings.TrimSpace(c.FormValue("host")))
+	setting := core.WAFHost{
+		Host:          host,
+		Disabled:      c.FormValue("disabled") == "on",
+		FailClosed:    c.FormValue("fail_closed") == "on",
+		DisabledRules: c.Request().Form["disabled_rules"],
+	}
+	return h.saveWAF(c, "ADMIN_WAF_HOST_SAVE", map[string]any{"host": host}, func(cfg *core.WAFConfig) error {
+		cfg.Hosts = slices.DeleteFunc(cfg.Hosts, func(x core.WAFHost) bool { return x.Host == host })
+		cfg.Hosts = append(cfg.Hosts, setting)
+		return nil
+	})
+}
+
+// WAFHostDelete returns a host to the global rules.
+func (h *AdminHandler) WAFHostDelete(c *echo.Context) error {
+	host := strings.ToLower(strings.TrimSpace(c.FormValue("host")))
+	return h.saveWAF(c, "ADMIN_WAF_HOST_DELETE", map[string]any{"host": host}, func(cfg *core.WAFConfig) error {
+		cfg.Hosts = slices.DeleteFunc(cfg.Hosts, func(x core.WAFHost) bool { return x.Host == host })
+		return nil
+	})
+}
+
+func policySchemaReady(c *echo.Context, schema int) bool {
+	if core.PolicySchemaReady == nil {
+		return true
+	}
+	ready, err := core.PolicySchemaReady(c.Request().Context(), schema)
+	return err == nil && ready
+}

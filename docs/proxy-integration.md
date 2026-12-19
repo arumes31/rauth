@@ -22,6 +22,8 @@ location = /rauth-verify {
     # Needed for auth bypass rules (see "Public Access / Auth Bypass Rules")
     proxy_set_header X-Forwarded-Host $host;
     proxy_set_header X-Forwarded-Uri $request_uri;
+    # Needed for WAF method rules (see docs/waf.md)
+    proxy_set_header X-Forwarded-Method $request_method;
 }
 
 # 2. Protect your application

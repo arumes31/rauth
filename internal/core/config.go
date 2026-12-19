@@ -71,6 +71,12 @@ type Config struct {
 	// LoginPowDifficulty is the base proof-of-work difficulty (leading zero
 	// bits) for password sign-in; 0 turns the check off.
 	LoginPowDifficulty int
+	// WAFDisabled is the operator kill switch: no WAF rule runs (WAF_DISABLED).
+	WAFDisabled bool
+	// WAFChallengePassMinutes is how long a solved WAF challenge lets an IP through.
+	WAFChallengePassMinutes int
+	// WAFChallengeDifficulty is the WAF challenge proof-of-work difficulty in bits.
+	WAFChallengeDifficulty int
 	// URLs
 	PublicURL            string
 	TokenRotationMinutes int
@@ -197,6 +203,9 @@ func LoadConfig() *Config {
 		AlertWebhookURL:     strings.TrimSpace(getEnv("ALERT_WEBHOOK_URL", "")),
 		AlertBurstThreshold: getEnvInt("ALERT_BURST_THRESHOLD", 30),
 		LoginPowDifficulty:  getEnvInt("LOGIN_POW_DIFFICULTY", 16),
+		WAFDisabled:             getEnvBool("WAF_DISABLED", false),
+		WAFChallengePassMinutes: min(max(getEnvInt("WAF_CHALLENGE_PASS_MINUTES", 60), 5), 1440),
+		WAFChallengeDifficulty:  min(max(getEnvInt("WAF_CHALLENGE_DIFFICULTY", 18), 8), 24),
 		// URLs
 		PublicURL:            getEnv("PUBLIC_URL", "http://localhost:5980"),
 		TokenRotationMinutes: getEnvInt("TOKEN_ROTATION_MINUTES", 0),

@@ -1,0 +1,470 @@
+package core
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// WAF rule modes and actions. A rule in log mode only records its match.
+const (
+	WAFModeLog     = "log"
+	WAFModeEnforce = "enforce"
+
+	WAFActionChallenge = "challenge"
+	WAFActionDeny      = "deny"
+)
+
+// WAF limits keep the signed policy small and matching cheap.
+const (
+	maxWAFRules         = 64
+	maxWAFHosts         = 128
+	maxWAFValues        = 64
+	maxWAFValueLength   = 128
+	maxWAFNameLength    = 120
+	wafMethodHeader     = "X-Forwarded-Method"
+	maxWAFInspectLength = 8192
+)
+
+var wafRuleID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
+
+// WAFMatch conditions are ANDed; the values inside one condition are ORed.
+// Empty conditions are ignored. A rule needs at least one condition.
+type WAFMatch struct {
+	PathPrefixes      []string `json:"path_prefixes,omitempty"`
+	Extensions        []string `json:"extensions,omitempty"`
+	URIContains       []string `json:"uri_contains,omitempty"`
+	Methods           []string `json:"methods,omitempty"`
+	UserAgentContains []string `json:"user_agent_contains,omitempty"`
+	UserAgentEmpty    bool     `json:"user_agent_empty,omitempty"`
+	HeadersMissing    []string `json:"headers_missing,omitempty"`
+	HostIsIP          bool     `json:"host_is_ip,omitempty"`
+}
+
+// WAFRule is one global rule. Hosts limits it to those hosts (exact or
+// "*.example.com"); empty means every gated host.
+type WAFRule struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Builtin bool     `json:"builtin,omitempty"`
+	Enabled bool     `json:"enabled"`
+	Mode    string   `json:"mode"`
+	Action  string   `json:"action"`
+	Hosts   []string `json:"hosts,omitempty"`
+	Match   WAFMatch `json:"match"`
+}
+
+// WAFHost adjusts the global rules for one host.
+type WAFHost struct {
+	Host          string   `json:"host"`
+	Disabled      bool     `json:"disabled,omitempty"`
+	DisabledRules []string `json:"disabled_rules,omitempty"`
+	FailClosed    bool     `json:"fail_closed,omitempty"`
+}
+
+// WAFConfig is the cluster-wide WAF policy. Enabled is the kill switch.
+type WAFConfig struct {
+	Enabled bool      `json:"enabled"`
+	Rules   []WAFRule `json:"rules"`
+	Hosts   []WAFHost `json:"hosts,omitempty"`
+}
+
+// BuiltinWAFRules are templates: shipped disabled, challenging once enabled.
+func BuiltinWAFRules() []WAFRule {
+	rule := func(id, name string, m WAFMatch) WAFRule {
+		return WAFRule{ID: id, Name: name, Builtin: true, Mode: WAFModeEnforce, Action: WAFActionChallenge, Match: m}
+	}
+	return []WAFRule{
+		rule("scanner-paths", "Scanner trap paths (.env, .git, wp-admin, phpMyAdmin …)", WAFMatch{PathPrefixes: []string{
+			"/.env", "/.git", "/.svn", "/.hg", "/.aws", "/.ssh", "/.ds_store", "/.htaccess", "/.htpasswd",
+			"/wp-admin", "/wp-login.php", "/wp-content", "/wp-includes", "/xmlrpc.php", "/phpmyadmin", "/pma",
+			"/cgi-bin", "/actuator", "/server-status", "/vendor/phpunit", "/boaform", "/hnap1", "/config.json",
+		}}),
+		rule("script-extensions", "Script file extensions (.php, .asp, .jsp, .cgi)", WAFMatch{Extensions: []string{".php", ".asp", ".aspx", ".jsp", ".cgi"}}),
+		rule("uri-attacks", "Traversal and injection markers in the URL", WAFMatch{URIContains: []string{
+			"../", "..\\", "/etc/passwd", "${jndi:", "<script", "javascript:", "union select", "' or '1'='1", "%00",
+		}}),
+		rule("unusual-methods", "Unusual HTTP methods (TRACE, TRACK, CONNECT)", WAFMatch{Methods: []string{"TRACE", "TRACK", "CONNECT"}}),
+		rule("scanner-agents", "Known scanner User-Agents", WAFMatch{UserAgentContains: []string{
+			"sqlmap", "nikto", "nuclei", "zgrab", "masscan", "nmap", "dirbuster", "gobuster", "wpscan", "ffuf", "acunetix", "netsparker", "openvas", "whatweb",
+		}}),
+		rule("empty-agent", "Missing User-Agent", WAFMatch{UserAgentEmpty: true}),
+		rule("fake-browser", "Browser User-Agent without browser headers", WAFMatch{UserAgentContains: []string{"mozilla/"}, HeadersMissing: []string{"Accept-Language"}}),
+		rule("host-is-ip", "Host header is a bare IP address", WAFMatch{HostIsIP: true}),
+	}
+}
+
+// DefaultWAFConfig is the policy before an administrator saves one.
+func DefaultWAFConfig() WAFConfig {
+	return WAFConfig{Enabled: true, Rules: BuiltinWAFRules()}
+}
+
+func (m WAFMatch) empty() bool {
+	return len(m.PathPrefixes) == 0 && len(m.Extensions) == 0 && len(m.URIContains) == 0 && len(m.Methods) == 0 &&
+		len(m.UserAgentContains) == 0 && !m.UserAgentEmpty && len(m.HeadersMissing) == 0 && !m.HostIsIP
+}
+
+func normalizeWAFValues(field string, values []string, norm func(string) (string, error)) ([]string, error) {
+	if len(values) > maxWAFValues {
+		return nil, fmt.Errorf("%s: at most %d values", field, maxWAFValues)
+	}
+	out := make([]string, 0, len(values))
+	for _, v := range values {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			continue
+		}
+		if len(v) > maxWAFValueLength {
+			return nil, fmt.Errorf("%s: a value is longer than %d characters", field, maxWAFValueLength)
+		}
+		n, err := norm(v)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", field, err)
+		}
+		if !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
+}
+
+func wafLower(v string) (string, error) { return strings.ToLower(v), nil }
+
+func normalizeWAFMatch(m WAFMatch) (WAFMatch, error) {
+	var err error
+	if m.PathPrefixes, err = normalizeWAFValues("path prefixes", m.PathPrefixes, func(v string) (string, error) {
+		if !strings.HasPrefix(v, "/") {
+			return "", errors.New("a path prefix must start with /")
+		}
+		return strings.ToLower(v), nil
+	}); err != nil {
+		return m, err
+	}
+	if m.Extensions, err = normalizeWAFValues("extensions", m.Extensions, func(v string) (string, error) {
+		v = "." + strings.TrimPrefix(strings.ToLower(v), ".")
+		if strings.ContainsAny(v[1:], "./") || len(v) < 2 {
+			return "", errors.New("an extension is a name like .php")
+		}
+		return v, nil
+	}); err != nil {
+		return m, err
+	}
+	if m.URIContains, err = normalizeWAFValues("URL contains", m.URIContains, wafLower); err != nil {
+		return m, err
+	}
+	if m.Methods, err = normalizeWAFValues("methods", m.Methods, func(v string) (string, error) {
+		v = strings.ToUpper(v)
+		for _, r := range v {
+			if r < 'A' || r > 'Z' {
+				return "", errors.New("a method is letters only")
+			}
+		}
+		return v, nil
+	}); err != nil {
+		return m, err
+	}
+	if m.UserAgentContains, err = normalizeWAFValues("User-Agent contains", m.UserAgentContains, wafLower); err != nil {
+		return m, err
+	}
+	if m.HeadersMissing, err = normalizeWAFValues("missing headers", m.HeadersMissing, func(v string) (string, error) {
+		for _, r := range v {
+			if r != '-' && (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') {
+				return "", errors.New("a header name is letters, digits and dashes")
+			}
+		}
+		return http.CanonicalHeaderKey(v), nil
+	}); err != nil {
+		return m, err
+	}
+	if m.empty() {
+		return m, errors.New("a rule needs at least one condition")
+	}
+	return m, nil
+}
+
+func normalizeWAFHost(h string) (string, error) {
+	h = strings.ToLower(strings.TrimSpace(h))
+	name := strings.TrimPrefix(h, "*.")
+	if !validHostname(name) {
+		return "", fmt.Errorf("invalid host %q", h)
+	}
+	return h, nil
+}
+
+// NormalizeWAFConfig validates a config and returns it in canonical form, so
+// the publisher and every worker agree on its bytes.
+func NormalizeWAFConfig(c WAFConfig) (WAFConfig, error) {
+	if len(c.Rules) > maxWAFRules {
+		return c, fmt.Errorf("at most %d WAF rules", maxWAFRules)
+	}
+	if len(c.Hosts) > maxWAFHosts {
+		return c, fmt.Errorf("at most %d WAF host settings", maxWAFHosts)
+	}
+	ids := map[string]bool{}
+	for i := range c.Rules {
+		r := &c.Rules[i]
+		r.ID = strings.TrimSpace(r.ID)
+		if !wafRuleID.MatchString(r.ID) {
+			return c, fmt.Errorf("invalid WAF rule id %q", r.ID)
+		}
+		if ids[r.ID] {
+			return c, fmt.Errorf("duplicate WAF rule id %q", r.ID)
+		}
+		ids[r.ID] = true
+		r.Name = strings.TrimSpace(r.Name)
+		if r.Name == "" || len(r.Name) > maxWAFNameLength {
+			return c, fmt.Errorf("WAF rule %s needs a name of at most %d characters", r.ID, maxWAFNameLength)
+		}
+		if r.Mode != WAFModeLog && r.Mode != WAFModeEnforce {
+			return c, fmt.Errorf("WAF rule %s: invalid mode", r.ID)
+		}
+		if r.Action != WAFActionChallenge && r.Action != WAFActionDeny {
+			return c, fmt.Errorf("WAF rule %s: invalid action", r.ID)
+		}
+		hosts, err := normalizeWAFValues("hosts", r.Hosts, normalizeWAFHost)
+		if err != nil {
+			return c, fmt.Errorf("WAF rule %s: %w", r.ID, err)
+		}
+		r.Hosts = hosts
+		if r.Match, err = normalizeWAFMatch(r.Match); err != nil {
+			return c, fmt.Errorf("WAF rule %s: %w", r.ID, err)
+		}
+	}
+	seen := map[string]bool{}
+	for i := range c.Hosts {
+		h := &c.Hosts[i]
+		host, err := normalizeWAFHost(h.Host)
+		if err != nil {
+			return c, err
+		}
+		if seen[host] {
+			return c, fmt.Errorf("duplicate WAF host %q", host)
+		}
+		seen[host] = true
+		h.Host = host
+		for _, id := range h.DisabledRules {
+			if !ids[id] {
+				return c, fmt.Errorf("WAF host %s disables unknown rule %q", host, id)
+			}
+		}
+		slices.Sort(h.DisabledRules)
+		h.DisabledRules = slices.Compact(h.DisabledRules)
+		if len(h.DisabledRules) == 0 {
+			h.DisabledRules = nil
+		}
+	}
+	if c.Rules == nil {
+		c.Rules = []WAFRule{}
+	}
+	if len(c.Hosts) == 0 {
+		c.Hosts = nil
+	}
+	return c, nil
+}
+
+// WAFRequest holds the parts of the original request the auth subrequest carries.
+type WAFRequest struct {
+	Host      string
+	URI       string
+	Method    string // empty when the proxy does not send X-Forwarded-Method
+	UserAgent string
+	Header    http.Header
+}
+
+// WAFRequestFrom reads a forward-auth subrequest. Host and URI come from the
+// configured bypass headers, which only a trusted proxy may set.
+func WAFRequestFrom(cfg *Config, r *http.Request) WAFRequest {
+	return WAFRequest{
+		Host:      normalizeRequestHost(r.Header.Get(cfg.AuthBypassHostHeader)),
+		URI:       r.Header.Get(cfg.AuthBypassURIHeader),
+		Method:    strings.ToUpper(strings.TrimSpace(r.Header.Get(wafMethodHeader))),
+		UserAgent: r.Header.Get("User-Agent"),
+		Header:    r.Header,
+	}
+}
+
+// WAFVerdict is the outcome for one request. Rule is empty when nothing matched.
+type WAFVerdict struct {
+	Rule       string
+	Action     string
+	Enforce    bool
+	FailClosed bool
+	Logged     []string // log-mode rules that matched
+}
+
+func wafHostMatches(pattern, host string) bool {
+	if suffix, ok := strings.CutPrefix(pattern, "*."); ok {
+		return strings.HasSuffix(host, "."+suffix)
+	}
+	return pattern == host
+}
+
+// wafURIVariants returns the lowercased raw URI and up to two decoded forms,
+// so single and double percent-encoding cannot hide a marker.
+func wafURIVariants(raw string) []string {
+	if len(raw) > maxWAFInspectLength {
+		raw = raw[:maxWAFInspectLength]
+	}
+	out := []string{strings.ToLower(raw)}
+	cur := raw
+	for range 2 {
+		next, err := url.PathUnescape(strings.ReplaceAll(cur, "+", " "))
+		if err != nil || next == cur {
+			break
+		}
+		cur = next
+		out = append(out, strings.ToLower(cur))
+	}
+	return out
+}
+
+func wafPath(uri string) string {
+	p, _, _ := strings.Cut(uri, "?")
+	p, _, _ = strings.Cut(p, "#")
+	if decoded, err := url.PathUnescape(p); err == nil {
+		p = decoded
+	}
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return strings.ToLower(path.Clean(p))
+}
+
+func containsAny(haystacks []string, needles []string) bool {
+	for _, h := range haystacks {
+		for _, n := range needles {
+			if strings.Contains(h, n) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (m WAFMatch) matches(req WAFRequest, reqPath string, uris []string) bool {
+	if len(m.PathPrefixes) > 0 && !slices.ContainsFunc(m.PathPrefixes, func(p string) bool {
+		// "/.env" covers "/.env", "/.env.bak" and "/.env/x", never "/.environment".
+		rest, ok := strings.CutPrefix(reqPath, strings.TrimSuffix(p, "/"))
+		return ok && (rest == "" || rest[0] == '/' || rest[0] == '.')
+	}) {
+		return false
+	}
+	if len(m.Extensions) > 0 && !slices.Contains(m.Extensions, path.Ext(reqPath)) {
+		return false
+	}
+	if len(m.URIContains) > 0 && !containsAny(uris, m.URIContains) {
+		return false
+	}
+	// An absent method header never matches: the proxy may not send it.
+	if len(m.Methods) > 0 && (req.Method == "" || !slices.Contains(m.Methods, req.Method)) {
+		return false
+	}
+	ua := strings.ToLower(req.UserAgent)
+	if len(m.UserAgentContains) > 0 && !containsAny([]string{ua}, m.UserAgentContains) {
+		return false
+	}
+	if m.UserAgentEmpty && strings.TrimSpace(ua) != "" {
+		return false
+	}
+	if len(m.HeadersMissing) > 0 && !slices.ContainsFunc(m.HeadersMissing, func(h string) bool { return strings.TrimSpace(req.Header.Get(h)) == "" }) {
+		return false
+	}
+	if m.HostIsIP {
+		host := req.Host
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		if _, err := netip.ParseAddr(strings.Trim(host, "[]")); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// compiledWAF is an immutable, validated WAF policy.
+type compiledWAF struct {
+	cfg   WAFConfig
+	hosts map[string]WAFHost
+}
+
+func compileWAF(c WAFConfig) (*compiledWAF, error) {
+	n, err := NormalizeWAFConfig(c)
+	if err != nil {
+		return nil, err
+	}
+	w := &compiledWAF{cfg: n, hosts: map[string]WAFHost{}}
+	for _, h := range n.Hosts {
+		w.hosts[h.Host] = h
+	}
+	return w, nil
+}
+
+func (w *compiledWAF) hostSetting(host string) (WAFHost, bool) {
+	if h, ok := w.hosts[host]; ok {
+		return h, true
+	}
+	for _, h := range w.cfg.Hosts {
+		if strings.HasPrefix(h.Host, "*.") && wafHostMatches(h.Host, host) {
+			return h, true
+		}
+	}
+	return WAFHost{}, false
+}
+
+// evaluate returns the first enforced match, after recording log-mode matches.
+func (w *compiledWAF) evaluate(req WAFRequest) WAFVerdict {
+	var v WAFVerdict
+	if w == nil || !w.cfg.Enabled {
+		return v
+	}
+	setting, _ := w.hostSetting(req.Host)
+	v.FailClosed = setting.FailClosed
+	if setting.Disabled {
+		return v
+	}
+	reqPath := wafPath(req.URI)
+	uris := wafURIVariants(req.URI)
+	for _, r := range w.cfg.Rules {
+		if !r.Enabled || slices.Contains(setting.DisabledRules, r.ID) {
+			continue
+		}
+		if len(r.Hosts) > 0 && !slices.ContainsFunc(r.Hosts, func(p string) bool { return wafHostMatches(p, req.Host) }) {
+			continue
+		}
+		if !r.Match.matches(req, reqPath, uris) {
+			continue
+		}
+		if r.Mode == WAFModeLog {
+			v.Logged = append(v.Logged, r.ID)
+			continue
+		}
+		v.Rule, v.Action, v.Enforce = r.ID, r.Action, true
+		return v
+	}
+	return v
+}
+
+// WAFExempt reports client addresses the WAF must never act on: private and
+// Tailscale networks, trusted proxies and Cloudflare edges. A Cloudflare or
+// proxy address as the client means IP resolution failed; acting on it would
+// block every visitor at once.
+func WAFExempt(cfg *Config, clientIP string) bool {
+	parsed := net.ParseIP(clientIP)
+	if parsed == nil {
+		return true
+	}
+	if privateNetworkLabel(parsed) != "" || IsCloudflareIP(clientIP) {
+		return true
+	}
+	return cfg != nil && cfg.IsTrustedProxyPeer(net.JoinHostPort(clientIP, "0"))
+}

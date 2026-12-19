@@ -1,0 +1,147 @@
+package handlers
+
+import (
+	"crypto/sha256"
+	"math/bits"
+	"net/http"
+	"net/url"
+	"rauth/internal/core"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/labstack/echo/v5"
+	"github.com/stretchr/testify/require"
+)
+
+func wafTestConfig(t *testing.T, enable map[string]string) *core.Config {
+	t.Helper()
+	cfg := setupSQLRuntimeTest(t)
+	cfg.WAFChallengeDifficulty = 8
+	cfg.WAFChallengePassMinutes = 60
+	t.Cleanup(func() {
+		_, _ = core.PG.Exec(core.Ctx, "DELETE FROM waf_settings")
+		_ = core.ReloadWAF(core.Ctx)
+	})
+	w := core.DefaultWAFConfig()
+	for i := range w.Rules {
+		if action, ok := enable[w.Rules[i].ID]; ok {
+			w.Rules[i].Enabled, w.Rules[i].Action = true, action
+		}
+	}
+	_, err := core.SaveWAFConfig(core.Ctx, w, "test")
+	require.NoError(t, err)
+	return cfg
+}
+
+// wafValidate sends a forward-auth subrequest from a trusted proxy for client.
+func wafValidate(t *testing.T, h *AuthHandler, client, uri string) (int, http.Header) {
+	t.Helper()
+	c, rec := createTestContext(echo.New(), http.MethodGet, "/rauthvalidate", nil)
+	c.Request().RemoteAddr = "10.0.0.2:5555"
+	c.Request().Header.Set("X-Real-IP", client)
+	c.Request().Header.Set("X-Forwarded-Host", "app.example.com")
+	c.Request().Header.Set("X-Forwarded-Uri", uri)
+	c.Request().Header.Set("User-Agent", "Mozilla/5.0 Firefox/140.0")
+	c.Request().Header.Set("Accept-Language", "en")
+	require.NoError(t, h.Validate(c))
+	return rec.Code, rec.Header()
+}
+
+func solveWAF(challenge string, need int) string {
+	for i := 0; ; i++ {
+		sum := sha256.Sum256([]byte(challenge + ":" + strconv.Itoa(i)))
+		zero := 0
+		for _, b := range sum {
+			if b != 0 {
+				zero += bits.LeadingZeros8(b)
+				break
+			}
+			zero += 8
+		}
+		if zero >= need {
+			return strconv.Itoa(i)
+		}
+	}
+}
+
+func TestWAFChallengeFlow(t *testing.T) {
+	cfg := wafTestConfig(t, map[string]string{"scanner-paths": core.WAFActionChallenge})
+	cfg.TrustXRealIP = true
+	h := &AuthHandler{Cfg: cfg}
+	const client = "203.0.113.77"
+
+	code, hdr := wafValidate(t, h, client, "/.env")
+	require.Equal(t, http.StatusUnauthorized, code)
+	require.Equal(t, "1", hdr.Get("X-RAuth-Challenge"))
+
+	// A normal page from the same client is not challenged.
+	code, hdr = wafValidate(t, h, client, "/index.html")
+	require.Equal(t, http.StatusUnauthorized, code)
+	require.Empty(t, hdr.Get("X-RAuth-Challenge"))
+
+	// Private clients are exempt.
+	code, hdr = wafValidate(t, h, "192.168.5.5", "/.env")
+	require.Empty(t, hdr.Get("X-RAuth-Challenge"), code)
+
+	// The login page sends the challenged client to the challenge first.
+	e := echo.New()
+	e.Renderer = &mockRenderer{}
+	c, rec := createTestContext(e, http.MethodGet, "/rauthlogin?rd=https%3A%2F%2Fapp.example.com%2F", nil)
+	c.Request().Header.Set("X-Real-IP", client)
+	c.Request().RemoteAddr = "10.0.0.2:5555"
+	require.NoError(t, h.Login(c))
+	require.Equal(t, http.StatusFound, rec.Code)
+	loc := rec.Header().Get("Location")
+	require.True(t, strings.HasPrefix(loc, WAFChallengePath+"?rd="), loc)
+
+	// A wrong answer keeps the challenge; a right one grants the pass.
+	renderer := &mockRenderer{}
+	e.Renderer = renderer
+	c, _ = createTestContext(e, http.MethodGet, loc, nil)
+	c.Request().Header.Set("X-Real-IP", client)
+	c.Request().RemoteAddr = "10.0.0.2:5555"
+	require.NoError(t, h.WAFChallenge(c))
+	challenge := renderer.LastData.(map[string]any)["pow"].(string)
+	rd, _ := url.Parse(loc)
+
+	post := func(solution string) (int, string) {
+		form := url.Values{"pow_challenge": {challenge}, "pow_solution": {solution}}
+		c, rec := createTestContext(e, http.MethodPost, WAFChallengePath+"?"+rd.RawQuery, form)
+		c.Request().Header.Set("X-Real-IP", client)
+		c.Request().RemoteAddr = "10.0.0.2:5555"
+		require.NoError(t, h.WAFChallenge(c))
+		return rec.Code, rec.Header().Get("Location")
+	}
+	code, _ = post("1")
+	require.Equal(t, http.StatusOK, code, "a wrong answer renders the page again")
+	code, back := post(solveWAF(challenge, cfg.WAFChallengeDifficulty))
+	require.Equal(t, http.StatusSeeOther, code)
+	require.Equal(t, "/rauthlogin?rd=https%3A%2F%2Fapp.example.com%2F", back)
+
+	// The pass holds: the trap path now continues to normal sign-in checks.
+	code, hdr = wafValidate(t, h, client, "/.env")
+	require.Equal(t, http.StatusUnauthorized, code)
+	require.Empty(t, hdr.Get("X-RAuth-Challenge"))
+	require.False(t, core.WAFChallengePending(client))
+}
+
+func TestWAFDenyAndChallengeReturnTarget(t *testing.T) {
+	cfg := wafTestConfig(t, map[string]string{"scanner-agents": core.WAFActionDeny})
+	cfg.TrustXRealIP = true
+	h := &AuthHandler{Cfg: cfg}
+	c, rec := createTestContext(echo.New(), http.MethodGet, "/rauthvalidate", nil)
+	c.Request().RemoteAddr = "10.0.0.2:5555"
+	c.Request().Header.Set("X-Real-IP", "203.0.113.78")
+	c.Request().Header.Set("X-Forwarded-Host", "app.example.com")
+	c.Request().Header.Set("X-Forwarded-Uri", "/")
+	c.Request().Header.Set("User-Agent", "sqlmap/1.8")
+	require.NoError(t, h.Validate(c))
+	require.Equal(t, http.StatusForbidden, rec.Code)
+
+	for in, want := range map[string]string{"/x?y=1": "/x?y=1", "//evil.example": "/", "https://evil.example": "/", "/\\evil": "/", "": "/"} {
+		require.Equal(t, want, wafReturn(in), in)
+	}
+	_ = time.Second
+}
