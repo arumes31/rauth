@@ -78,6 +78,7 @@ type WAFConfig struct {
 	Enabled bool      `json:"enabled"`
 	Rules   []WAFRule `json:"rules"`
 	Hosts   []WAFHost `json:"hosts,omitempty"`
+	Score   WAFScore  `json:"score"`
 }
 
 // BuiltinWAFRules are templates: shipped disabled, challenging once enabled.
@@ -108,7 +109,7 @@ func BuiltinWAFRules() []WAFRule {
 
 // DefaultWAFConfig is the policy before an administrator saves one.
 func DefaultWAFConfig() WAFConfig {
-	return WAFConfig{Enabled: true, Rules: BuiltinWAFRules()}
+	return WAFConfig{Enabled: true, Rules: BuiltinWAFRules(), Score: DefaultWAFScore()}
 }
 
 func (m WAFMatch) empty() bool {
@@ -281,6 +282,12 @@ func NormalizeWAFConfig(c WAFConfig) (WAFConfig, error) {
 	}
 	if c.Rules == nil {
 		c.Rules = []WAFRule{}
+	}
+	if c.Score.ChallengeAt == 0 && c.Score.BanAt == 0 {
+		c.Score = DefaultWAFScore() // a policy stored before scoring existed
+	}
+	if c.Score.ChallengeAt < 1 || c.Score.BanAt > 1000 || c.Score.ChallengeAt >= c.Score.BanAt {
+		return c, errors.New("the score thresholds need 1 <= challenge < ban <= 1000")
 	}
 	// The policy travels in the signed bundle, which has a hard size limit.
 	sized := c

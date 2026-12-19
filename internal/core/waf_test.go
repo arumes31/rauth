@@ -1,6 +1,7 @@
 package core
 
 import (
+	"time"
 	"fmt"
 	"context"
 	"net/http"
@@ -311,5 +312,35 @@ func TestWAFCapsCountCustomRulesOnly(t *testing.T) {
 	var w *WAFConfig
 	if w.usesFeeds() || !c.usesFeeds() {
 		t.Fatal("usesFeeds")
+	}
+}
+
+func TestWAFScoreDecayAndTraits(t *testing.T) {
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	wafNow = func() time.Time { return now }
+	t.Cleanup(func() { wafNow = time.Now })
+	ip := "198.51.100.77"
+	if s := AddWAFScore(ip, 10, ""); s != 10 {
+		t.Fatalf("score %v", s)
+	}
+	now = now.Add(10 * time.Minute)
+	if s := WAFScoreOf(ip); s < 4.99 || s > 5.01 {
+		t.Fatalf("score must halve in ten minutes: %v", s)
+	}
+	a := AddWAFScore(ip, WAFPointsDatacenter, "datacenter")
+	if b := AddWAFScore(ip, WAFPointsDatacenter, "datacenter"); b != a {
+		t.Fatal("a trait counts once per window")
+	}
+	if s := AddWAFScore("2001:db8:1:2::1", 3, ""); s != 3 || WAFScoreOf("2001:db8:1:2:ffff::9") != 3 {
+		t.Fatal("IPv6 scores per /64")
+	}
+	c := DefaultWAFConfig()
+	c.Score = WAFScore{Enabled: true, ChallengeAt: 30, BanAt: 10}
+	if _, err := NormalizeWAFConfig(c); err == nil {
+		t.Fatal("challenge threshold above ban accepted")
+	}
+	c.Score = WAFScore{}
+	if n, err := NormalizeWAFConfig(c); err != nil || n.Score != DefaultWAFScore() {
+		t.Fatalf("missing score settings get defaults: %+v %v", n.Score, err)
 	}
 }

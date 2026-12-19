@@ -20,6 +20,27 @@
  </div>
 
  <div class="panel mb-4">
+  <div class="panel-header"><div><h2>Threat score and bans</h2><div class="sub">Each client network (IPv4 address or IPv6 /64) earns points: 5 for a challenge rule, 10 for a deny rule, 5 once for a datacenter network, 20 for a fake crawler, 30 for a trap link. The score halves every 10 minutes and is kept per node. At the challenge threshold every request is challenged; at the ban threshold the network is banned on every node for 1 hour, then 24 hours, then 7 days.</div></div>
+   <div>{{if .waf.Score.Enabled}}<span class="chip ok">On · challenge {{.waf.Score.ChallengeAt}} · ban {{.waf.Score.BanAt}}</span>{{else}}<span class="chip">Off</span>{{end}}</div></div>
+  <div class="panel-body">
+   {{if $edit}}<form method="POST" action="/rauthmgmt/waf/score" class="row g-2 align-items-end mb-3">
+    <input type="hidden" name="csrf" value="{{.csrf}}">
+    <div class="col-auto"><label><input class="form-check-input me-1" type="checkbox" name="enabled" {{if .waf.Score.Enabled}}checked{{end}}> Scoring enabled</label></div>
+    <div class="col-auto"><label class="form-label small" for="waf-challenge-at">Challenge at</label><input class="form-control form-control-sm" type="number" min="1" max="999" id="waf-challenge-at" name="challenge_at" value="{{.waf.Score.ChallengeAt}}"></div>
+    <div class="col-auto"><label class="form-label small" for="waf-ban-at">Ban at</label><input class="form-control form-control-sm" type="number" min="2" max="1000" id="waf-ban-at" name="ban_at" value="{{.waf.Score.BanAt}}"></div>
+    <div class="col-auto"><button class="btn btn-primary btn-sm" type="submit">Save</button></div>
+   </form>{{end}}
+   <h3 class="h6">Active bans issued by this node</h3>
+   {{if .waf_bans}}<ul class="list-unstyled small mb-3">{{range .waf_bans}}<li><code>{{.IP}}</code> until {{.Until.Format "2006-01-02 15:04 MST"}} · strike {{.Strike}}{{with .Reason}} · {{.}}{{end}}</li>{{end}}</ul>{{else}}<p class="small text-muted">None.</p>{{end}}
+   {{if .bypass_unlock_m}}<form method="POST" action="/rauthmgmt/waf/unban" class="row g-2 align-items-end">
+    <input type="hidden" name="csrf" value="{{.csrf}}">
+    <div class="col-auto"><label class="form-label small" for="waf-unban-ip">Unban address (any node's ban)</label><input class="form-control form-control-sm" id="waf-unban-ip" name="ip" placeholder="203.0.113.7" required></div>
+    <div class="col-auto"><button class="btn btn-outline-secondary btn-sm" type="submit">Unban</button></div>
+   </form>{{end}}
+  </div>
+ </div>
+
+ <div class="panel mb-4">
   <div class="panel-header"><div><h2>Rules</h2><div class="sub">The first enforced match decides. Challenge sends the visitor to a short browser check; deny answers 403.</div></div></div>
   <div class="panel-body">
   {{range .waf.Rules}}

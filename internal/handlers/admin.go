@@ -106,6 +106,7 @@ func (h *AdminHandler) Dashboard(c *echo.Context) error {
 		"ip_feeds":            feeds,
 		"waf_feeds":           wafFeedIndex(feeds),
 		"waf_feeds_failed":    feedErr != nil,
+		"waf_bans":            core.RecentWAFBans(),
 		"waf":                 waf,
 		"waf_killed":          h.Cfg.WAFDisabled,
 		"waf_v3_ready":        policySchemaReady(c, core.WAFPolicySchema),

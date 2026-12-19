@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"log/slog"
+	"math"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -42,9 +43,22 @@ func (h *AuthHandler) wafDecision(c *echo.Context, clientIP string) error {
 	if wreq.Host == "" || core.WAFSkipsPath(wreq.URI) {
 		return errWAFContinue
 	}
+	score := core.WAFScoreFor(req.Context())
+	if score.Enabled {
+		// A counter outage skips the ban check: bans fail open.
+		if banned, err := core.WAFBanned(clientIP); err == nil && banned {
+			core.WAFDecisionsTotal.WithLabelValues("score", "ban_hit").Inc()
+			return denyRequestPolicy(c, "waf_banned")
+		}
+	}
 	verdict, err := core.EvaluateWAF(req.Context(), wreq)
 	if err != nil {
 		return h.wafFailure(c, verdict, err)
+	}
+	if score.Enabled {
+		if done, err := h.wafScore(c, clientIP, score, &verdict); done {
+			return err
+		}
 	}
 	for _, id := range verdict.Logged {
 		core.WAFDecisionsTotal.WithLabelValues(id, "log").Inc()
@@ -89,6 +103,35 @@ func (h *AuthHandler) wafFailure(c *echo.Context, verdict core.WAFVerdict, err e
 	}
 	slog.Warn("WAF unavailable, failing open", "error", err)
 	return errWAFContinue
+}
+
+// wafScore adds the verdict's points and bans at the ban threshold (done). At
+// the challenge threshold an otherwise clean request is challenged.
+func (h *AuthHandler) wafScore(c *echo.Context, clientIP string, score core.WAFScore, verdict *core.WAFVerdict) (bool, error) {
+	var current float64
+	switch {
+	case verdict.Enforce && verdict.Action == core.WAFActionDeny:
+		current = core.AddWAFScore(clientIP, core.WAFPointsDenyRule, "")
+	case verdict.Enforce:
+		// A client that solved the challenge is not punished again for it.
+		if passed, err := core.WAFPassed(clientIP); err == nil && passed {
+			current = core.WAFScoreOf(clientIP)
+		} else {
+			current = core.AddWAFScore(clientIP, core.WAFPointsChallengeRule, "")
+		}
+	default:
+		current = core.WAFScoreOf(clientIP)
+	}
+	current = math.Round(current) // seconds of decay must not keep 3 x 10 points under 30
+	if current >= float64(score.BanAt) {
+		if _, err := core.BanWAFClient(clientIP, verdict.Rule); err == nil {
+			return true, denyRequestPolicy(c, "waf_banned")
+		}
+	}
+	if !verdict.Enforce && current >= float64(score.ChallengeAt) {
+		*verdict = core.WAFVerdict{Rule: "score", Action: core.WAFActionChallenge, Enforce: true, FailClosed: verdict.FailClosed, Logged: verdict.Logged}
+	}
+	return false, nil
 }
 
 // wafChallengeRedirect sends a client with an outstanding challenge to the

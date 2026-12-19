@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"net"
 	"errors"
 	"net/http"
 	"rauth/internal/core"
@@ -172,4 +173,32 @@ func wafFeedIndex(feeds []core.IPFeed) map[string]*core.IPFeed {
 		out[feeds[i].ID] = &feeds[i]
 	}
 	return out
+}
+
+// WAFScoreSave changes the score thresholds.
+func (h *AdminHandler) WAFScoreSave(c *echo.Context) error {
+	challenge, err1 := strconv.Atoi(c.FormValue("challenge_at"))
+	ban, err2 := strconv.Atoi(c.FormValue("ban_at"))
+	if err1 != nil || err2 != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "thresholds must be numbers")
+	}
+	enabled := c.FormValue("enabled") == "on"
+	return h.saveWAF(c, "WAF_SCORE_UPDATE", map[string]any{"enabled": enabled, "challenge_at": challenge, "ban_at": ban}, func(cfg *core.WAFConfig) error {
+		cfg.Score = core.WAFScore{Enabled: enabled, ChallengeAt: challenge, BanAt: ban}
+		return nil
+	})
+}
+
+// WAFUnban lifts a WAF ban for an address or IPv6 /64.
+func (h *AdminHandler) WAFUnban(c *echo.Context) error {
+	if err := requireBypassUnlock(c); err != nil {
+		return err
+	}
+	ip := strings.TrimSuffix(strings.TrimSpace(c.FormValue("ip")), "/64")
+	if net.ParseIP(ip) == nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "enter an IP address")
+	}
+	core.UnbanWAFClient(ip)
+	core.LogAudit("WAF_UNBAN", c.Get("username").(string), c.RealIP(), map[string]any{"network": core.RateLimitIP(ip)})
+	return c.Redirect(http.StatusSeeOther, "/rauthmgmt?success=waf_saved#waf")
 }

@@ -152,6 +152,17 @@ ON CONFLICT(singleton) DO UPDATE SET config=EXCLUDED.config,updated_by=EXCLUDED.
 	return n, nil
 }
 
+// WAFScoreFor returns the scoring settings in force; off when the WAF is off.
+func WAFScoreFor(ctx context.Context) WAFScore {
+	if !WAFActive(ctx) {
+		return WAFScore{}
+	}
+	if snapshot, ok := PolicySnapshotFromContext(ctx); ok {
+		return snapshot.waf.cfg.Score
+	}
+	return activeWAF.Load().cfg.Score
+}
+
 // EvaluateWAFForContext evaluates the request against the signed snapshot's
 // WAF on workers, or the local policy otherwise.
 func EvaluateWAFForContext(ctx context.Context, req WAFRequest) WAFVerdict {

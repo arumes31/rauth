@@ -201,3 +201,26 @@ func TestWAFPresetFeedsStayWhileBypassRulesUseThem(t *testing.T) {
 	require.NoError(t, core.PG.QueryRow(core.Ctx, "SELECT enabled FROM ip_feeds WHERE id=$1", id).Scan(&on))
 	require.True(t, on, "a feed a bypass rule uses stays enabled")
 }
+
+func TestWAFScoreBansAndUnban(t *testing.T) {
+	cfg := wafTestConfig(t, map[string]string{"scanner-paths": core.WAFActionDeny})
+	cfg.TrustXRealIP = true
+	h := &AuthHandler{Cfg: cfg}
+	const client = "203.0.113.150"
+	t.Cleanup(func() { core.UnbanWAFClient(client) })
+	for range 2 {
+		code, _ := wafValidate(t, h, client, "/.env")
+		require.Equal(t, http.StatusForbidden, code)
+	}
+	code, _ := wafValidate(t, h, client, "/")
+	require.NotEqual(t, http.StatusForbidden, code, "20 points: not banned yet")
+	code, _ = wafValidate(t, h, client, "/.git/config")
+	require.Equal(t, http.StatusForbidden, code)
+	code, _ = wafValidate(t, h, client, "/")
+	require.Equal(t, http.StatusForbidden, code, "30 points ban the network for clean requests too")
+	require.NotEmpty(t, core.RecentWAFBans())
+
+	core.UnbanWAFClient(client)
+	code, _ = wafValidate(t, h, client, "/")
+	require.NotEqual(t, http.StatusForbidden, code, "unban lifts it at once on this node")
+}

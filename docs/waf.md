@@ -55,6 +55,14 @@ FireHOL level 1 includes private and bogon ranges; private, Tailscale and proxy 
 
 The default policy, with the two default-on feeds, is stored once every cluster node supports policy schema 4, so workers enforce the same feeds as the controller.
 
+## Threat score and bans
+
+Each client network (IPv4 address or IPv6 /64) earns points on the node that sees it: 5 for an enforced challenge rule (not again once it solved the challenge), 10 for a deny rule, 5 once per window for a datacenter network, 20 for a fake search-engine crawler, 30 for a trap link. The score halves every 10 minutes.
+
+- At **10** points (configurable) every request from that network is challenged.
+- At **30** points the network is banned on every node: 1 hour, then 24 hours, then 7 days for repeat bans within 7 days. Bans are shared through the security counters; a counter outage skips the ban check (fail open).
+- The WAF section lists bans this node issued and has an unban form that works for any node's ban. Other nodes notice an unban within 15 seconds.
+
 ## Proxy and upgrade notes
 
 - **SSO app hosts.** If an app host forwards only exact RAuth routes, add `/_rauth/challenge`, `/_rauth/challenge.js` and `/_rauth/pow-worker.js` next to `/_rauth/start`, `/_rauth/authorize`, `/_rauth/callback` and `/_rauth/logout`. The WAF skips exactly these routes (case-sensitive) and nothing else under `/_rauth/`.
