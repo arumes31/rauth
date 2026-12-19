@@ -740,6 +740,8 @@ func setupRoutesWithStats(e *echo.Echo, cfg *core.Config, worker bool, readStatu
 		admin.POST("/waf/rule/delete", adminHandler.WAFRuleDelete)
 		admin.POST("/waf/host", adminHandler.WAFHostSave)
 		admin.POST("/waf/host/delete", adminHandler.WAFHostDelete)
+		admin.POST("/waf/score", adminHandler.WAFScoreSave)
+		admin.POST("/waf/unban", adminHandler.WAFUnban)
 		admin.POST("/ip-feeds/update", adminHandler.UpdateIPFeed)
 		admin.POST("/ip-feeds/delete", adminHandler.DeleteIPFeed)
 		admin.POST("/ip-feeds/refresh", adminHandler.RefreshIPFeed)

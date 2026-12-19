@@ -17,11 +17,26 @@ import (
 
 // WAFPolicySchema is the worker policy schema the WAF needs: the default
 // policy carries feed conditions (schema 4), so WAF saves wait for it.
-const WAFPolicySchema = 4
+const WAFPolicySchema = 5 // 4: feed conditions, 5: score settings
 
-// usesFeeds reports an enabled rule with a feed condition; nil-safe.
+// usesFeeds reports a rule with a feed condition; nil-safe.
 func (c *WAFConfig) usesFeeds() bool {
-	return c != nil && slices.ContainsFunc(c.Rules, func(r WAFRule) bool { return len(r.Match.Feeds) > 0 })
+	return c != nil && slices.ContainsFunc(c.Rules, func(r WAFRule) bool { return len(r.Match.Feeds)+len(r.Match.NotInFeeds) > 0 })
+}
+
+// wafFeedNotListed reports a client listed in none of the feeds. It needs
+// every feed loaded: an unknown answer does not match (fail open).
+func wafFeedNotListed(feeds *feedSnapshot, ids []string, client netip.Addr) bool {
+	if feeds == nil || !client.IsValid() {
+		return false
+	}
+	for _, id := range ids {
+		index, ok := feeds.indexes[id]
+		if !ok || index.contains(client) {
+			return false
+		}
+	}
+	return true
 }
 
 // WAFFeedPreset is a public IP list a built-in WAF rule matches clients against.
@@ -42,23 +57,42 @@ var wafFeedRules = []struct {
 	id, name, action string
 	on               bool
 	feeds            []WAFFeedPreset
+	crawler          string // set: a fake crawler rule (UA claims it, address not listed)
 }{
 	{"feed-spamhaus-drop", "Spamhaus DROP (hijacked networks)", WAFActionDeny, true, []WAFFeedPreset{
 		{"WAF: Spamhaus DROP IPv4", "https://www.spamhaus.org/drop/drop.txt", 720},
 		{"WAF: Spamhaus DROP IPv6", "https://www.spamhaus.org/drop/dropv6.txt", 720},
-	}},
+	}, ""},
 	{"feed-firehol-l1", "FireHOL level 1 (attacks, malware, bogons)", WAFActionDeny, true, []WAFFeedPreset{
 		{"WAF: FireHOL level 1", "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset", 360},
-	}},
+	}, ""},
+	{"feed-datacenter", "Datacenter and hosting networks (X4BNet), score only", WAFActionScore, true, []WAFFeedPreset{
+		{"WAF: Datacenter IPv4 (X4BNet)", "https://raw.githubusercontent.com/X4BNet/lists_vpn/main/output/datacenter/ipv4.txt", 1440},
+		{"WAF: Datacenter IPv6 (X4BNet)", "https://raw.githubusercontent.com/X4BNet/lists_vpn/main/output/datacenter/ipv6.txt", 1440},
+	}, ""},
+	// R8: a User-Agent claiming a search engine from an address outside that
+	// engine's published list is a fake crawler (+20 points).
+	{"fake-googlebot", "Fake Googlebot", WAFActionScore, true, []WAFFeedPreset{
+		{"WAF: Googlebot addresses", "https://developers.google.com/static/search/apis/ipranges/googlebot.json", 360},
+	}, "googlebot"},
+	{"fake-bingbot", "Fake Bingbot", WAFActionScore, true, []WAFFeedPreset{
+		{"WAF: Bingbot addresses", "https://www.bing.com/toolbox/bingbot.json", 360},
+	}, "bingbot"},
+	{"fake-applebot", "Fake Applebot", WAFActionScore, true, []WAFFeedPreset{
+		{"WAF: Applebot addresses", "https://search.developer.apple.com/applebot.json", 360},
+	}, "applebot"},
+	{"fake-duckduckbot", "Fake DuckDuckBot", WAFActionScore, true, []WAFFeedPreset{
+		{"WAF: DuckDuckBot addresses", "https://duckduckgo.com/duckduckbot.json", 360},
+	}, "duckduckbot"},
 	{"feed-feodo", "abuse.ch Feodo Tracker (botnet C2)", WAFActionDeny, false, []WAFFeedPreset{
 		{"WAF: Feodo Tracker", "https://feodotracker.abuse.ch/downloads/ipblocklist.txt", 60},
-	}},
+	}, ""},
 	{"feed-ipsum-3", "IPsum level 3 (on 3+ blocklists)", WAFActionChallenge, false, []WAFFeedPreset{
 		{"WAF: IPsum level 3", "https://raw.githubusercontent.com/stamparm/ipsum/master/levels/3.txt", 1440},
-	}},
+	}, ""},
 	{"feed-tor-exits", "Tor exit nodes", WAFActionChallenge, false, []WAFFeedPreset{
 		{"WAF: Tor exit nodes", "https://check.torproject.org/torbulkexitlist", 60},
-	}},
+	}, ""},
 }
 
 func builtinWAFFeedRules() []WAFRule {
@@ -68,7 +102,15 @@ func builtinWAFFeedRules() []WAFRule {
 		for i, p := range f.feeds {
 			ids[i] = p.ID()
 		}
-		out = append(out, WAFRule{ID: f.id, Name: f.name, Builtin: true, Enabled: f.on, Mode: WAFModeEnforce, Action: f.action, Match: WAFMatch{Feeds: ids}})
+		r := WAFRule{ID: f.id, Name: f.name, Builtin: true, Enabled: f.on, Mode: WAFModeEnforce, Action: f.action, Match: WAFMatch{Feeds: ids}}
+		if f.action == WAFActionScore {
+			r.Points = WAFPointsDatacenter
+		}
+		if f.crawler != "" {
+			r.Points = WAFPointsFakeCrawler
+			r.Match = WAFMatch{UserAgentContains: []string{f.crawler}, NotInFeeds: ids}
+		}
+		out = append(out, r)
 	}
 	return out
 }

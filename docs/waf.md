@@ -47,13 +47,26 @@ Built-in feed rules match the client address against public lists. Each list is 
 |---|---|---|---|
 | `feed-spamhaus-drop` | Spamhaus DROP (IPv4 and IPv6) | on | deny |
 | `feed-firehol-l1` | FireHOL level 1 | on | deny |
+| `feed-datacenter` | X4BNet datacenter and hosting ranges (IPv4, IPv6) | on | score only (+5 once per window) |
+| `fake-googlebot`, `fake-bingbot`, `fake-applebot`, `fake-duckduckbot` | the engine's published crawler address list (JSON) | on | score only (+20): the User-Agent claims the crawler, the address is not in its list |
 | `feed-feodo` | abuse.ch Feodo Tracker | off | deny |
 | `feed-ipsum-3` | IPsum level 3 (on 3+ lists) | off | challenge |
 | `feed-tor-exits` | Tor exit nodes | off | challenge |
 
-FireHOL level 1 includes private and bogon ranges; private, Tailscale and proxy addresses are exempt from the WAF anyway, and entries wider than /8 (IPv4) or /16 (IPv6) are dropped from preset lists. Switch any feed rule to log mode first to see what it would block. For datacenter and cloud ranges, see the ASN score.
+FireHOL level 1 includes private and bogon ranges; private, Tailscale and proxy addresses are exempt from the WAF anyway, and entries wider than /8 (IPv4) or /16 (IPv6) are dropped from preset lists. Switch any feed rule to log mode first to see what it would block. Datacenter and cloud ranges only add score points (R4): one hosting address alone is never challenged, but it reaches the challenge threshold sooner when it also trips other rules. A rule with the **score only** action adds points without blocking.
 
 The default policy, with the two default-on feeds, is stored once every cluster node supports policy schema 4, so workers enforce the same feeds as the controller.
+
+## Threat score and bans
+
+Each client network (IPv4 address or IPv6 /64) earns points on the node that sees it: 5 for an enforced challenge rule (not again once it solved the challenge), 10 for a deny rule, 5 once per window for a datacenter network, 20 for a fake search-engine crawler, 30 for a trap link. The score halves every 10 minutes.
+
+- At **10** points (configurable) every request from that network is challenged.
+- At **30** points the network is banned on every node: 1 hour, then 24 hours, then 7 days for repeat bans within 7 days. Bans are shared through the security counters; a counter outage skips the ban check (fail open).
+- The WAF section lists bans this node issued and has an unban form that works for any node's ban. Other nodes notice an unban within 15 seconds.
+- A challenge rule scores once per rule per window, so API clients and pages that cannot solve the challenge are challenged but not banned. Deny rules score every hit: one scanner behind a shared NAT or IPv6 /64 can get the whole network banned.
+- Scoring is on by default, including for WAF policies stored before it existed. Switch it off in the WAF section if you only want rule actions.
+- Score settings ship as policy schema 5; WAF changes stay locked until every node supports it. A WAF policy saved before scoring existed keeps scoring off until you save the score settings once.
 
 ## Proxy and upgrade notes
 

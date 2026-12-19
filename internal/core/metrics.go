@@ -9,7 +9,7 @@ var (
 	SecondFactorTotal            = promauto.NewCounterVec(prometheus.CounterOpts{Name: "rauth_second_factor_total", Help: "Verified second-factor outcomes"}, []string{"action"})
 	ForwardAuthDecisionsTotal    = promauto.NewCounterVec(prometheus.CounterOpts{Name: "rauth_forward_auth_decisions_total", Help: "Forward-auth decisions processed by this RAuth instance"}, []string{"action"})
 	ForwardAuthProcessingSeconds = promauto.NewHistogram(prometheus.HistogramOpts{Name: "rauth_forward_auth_processing_seconds", Help: "Time spent processing a forward-auth decision in RAuth", Buckets: []float64{.001, .003, .01, .03, .1, .3, 1, 3, 10, 30, 60, 120, 600}})
-	WAFDecisionsTotal            = promauto.NewCounterVec(prometheus.CounterOpts{Name: "rauth_waf_decisions_total", Help: "WAF outcomes by rule (log, challenge, passed, deny, error, slow, skipped)"}, []string{"rule", "outcome"})
+	WAFDecisionsTotal            = promauto.NewCounterVec(prometheus.CounterOpts{Name: "rauth_waf_decisions_total", Help: "WAF outcomes by rule (log, challenge, passed, deny, score match, banned, ban_hit, solved, error, slow)"}, []string{"rule", "outcome"})
 	WAFEvalSeconds               = promauto.NewHistogram(prometheus.HistogramOpts{Name: "rauth_waf_eval_seconds", Help: "Time spent evaluating WAF rules for one request", Buckets: []float64{.00001, .00005, .0001, .0005, .001, .002, .005, .01}})
 
 	LoginSuccessTotal = promauto.NewCounter(prometheus.CounterOpts{

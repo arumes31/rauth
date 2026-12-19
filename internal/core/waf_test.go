@@ -1,12 +1,13 @@
 package core
 
 import (
-	"fmt"
 	"context"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 )
 
 func enabledWAF(t *testing.T, ids ...string) *compiledWAF {
@@ -49,7 +50,7 @@ func TestBuiltinWAFRulesAreValidAndDisabled(t *testing.T) {
 		t.Fatalf("default config: %+v", c)
 	}
 	for _, r := range c.Rules {
-		if len(r.Match.Feeds) > 0 { // feed rules are checked in TestWAFFeedRules
+		if len(r.Match.Feeds)+len(r.Match.NotInFeeds) > 0 { // feed rules are checked in TestWAFFeedRules
 			continue
 		}
 		if r.Enabled || !r.Builtin || r.Action != WAFActionChallenge || r.Mode != WAFModeEnforce {
@@ -215,7 +216,6 @@ func TestWAFExemptAndKillSwitch(t *testing.T) {
 	}
 }
 
-
 func TestWAFHostsAndSkips(t *testing.T) {
 	for raw, want := range map[string]string{"App.Example.com:443": "app.example.com", "[2001:db8::1]:8443": "2001:db8::1", "203.0.113.9": "203.0.113.9", "bad_host": "bad_host", "": ""} {
 		if got := wafHost(raw); got != want {
@@ -263,7 +263,7 @@ func TestWAFFeedRules(t *testing.T) {
 			on[r.ID] = r.Enabled
 		}
 	}
-	if !on["feed-spamhaus-drop"] || !on["feed-firehol-l1"] || on["feed-feodo"] || on["feed-ipsum-3"] || on["feed-tor-exits"] {
+	if !on["feed-spamhaus-drop"] || !on["feed-firehol-l1"] || !on["feed-datacenter"] || on["feed-feodo"] || on["feed-ipsum-3"] || on["feed-tor-exits"] {
 		t.Fatalf("default feed states wrong: %v", on)
 	}
 	index, _, err := parseFeed([]byte("; Spamhaus DROP\n1.10.16.0/20 ; SBL256894\n2001:db8::/32 ; SBL1\n"), false)
@@ -311,5 +311,102 @@ func TestWAFCapsCountCustomRulesOnly(t *testing.T) {
 	var w *WAFConfig
 	if w.usesFeeds() || !c.usesFeeds() {
 		t.Fatal("usesFeeds")
+	}
+}
+
+func TestWAFScoreDecayAndTraits(t *testing.T) {
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	wafNow = func() time.Time { return now }
+	t.Cleanup(func() { wafNow = time.Now })
+	wafScores.Lock()
+	saved := wafScores.m
+	wafScores.m = map[string]*wafScoreEntry{}
+	wafScores.Unlock()
+	t.Cleanup(func() { wafScores.Lock(); wafScores.m = saved; wafScores.Unlock() })
+	ip := "198.51.100.77"
+	if s := AddWAFScore(ip, 10, ""); s != 10 {
+		t.Fatalf("score %v", s)
+	}
+	now = now.Add(10 * time.Minute)
+	if s := WAFScoreOf(ip); s < 4.99 || s > 5.01 {
+		t.Fatalf("score must halve in ten minutes: %v", s)
+	}
+	a := AddWAFScore(ip, WAFPointsDatacenter, "datacenter")
+	if b := AddWAFScore(ip, WAFPointsDatacenter, "datacenter"); b != a {
+		t.Fatal("a trait counts once per window")
+	}
+	if s := AddWAFScore("2001:db8:1:2::1", 3, ""); s != 3 || WAFScoreOf("2001:db8:1:2:ffff::9") != 3 {
+		t.Fatal("IPv6 scores per /64")
+	}
+	c := DefaultWAFConfig()
+	c.Score = &WAFScore{Enabled: true, ChallengeAt: 30, BanAt: 10}
+	if _, err := NormalizeWAFConfig(c); err == nil {
+		t.Fatal("challenge threshold above ban accepted")
+	}
+	c.Score = nil
+	if n, err := NormalizeWAFConfig(c); err != nil || n.Score != nil || n.score().Enabled {
+		t.Fatalf("a policy without score settings keeps scoring off: %+v %v", n.Score, err)
+	}
+}
+
+func TestWAFScorePruneKeepsHighScores(t *testing.T) {
+	wafScores.Lock()
+	saved := wafScores.m
+	wafScores.m = map[string]*wafScoreEntry{}
+	now := time.Now()
+	for i := range wafScoreMaxIPs {
+		wafScores.m[fmt.Sprintf("k%d", i)] = &wafScoreEntry{score: 2, at: now}
+	}
+	wafScores.m["offender"] = &wafScoreEntry{score: 29, at: now}
+	pruneWAFScores(now)
+	n, kept := len(wafScores.m), wafScores.m["offender"] != nil
+	wafScores.m = saved
+	wafScores.Unlock()
+	if !kept || n > wafScoreMaxIPs*3/4 {
+		t.Fatalf("prune kept %d entries, offender kept %v", n, kept)
+	}
+}
+
+func TestWAFScoreActionCollectsWithoutEnforcing(t *testing.T) {
+	c := DefaultWAFConfig()
+	c.Rules = append(c.Rules, WAFRule{ID: "dc", Name: "dc", Enabled: true, Mode: WAFModeEnforce, Action: WAFActionScore, Match: WAFMatch{Methods: []string{"GET"}}})
+	w, err := compileWAF(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := wafReq("/")
+	req.Method = "GET"
+	if v := w.evaluate(req); v.Enforce || len(v.Scored) != 1 || v.Scored[0] != (WAFScoreHit{Rule: "dc", Points: 5}) {
+		t.Fatalf("score rule: %+v", v)
+	}
+}
+
+func TestWAFFakeCrawler(t *testing.T) {
+	index, _, err := parseFeed([]byte(`{"creationTime":"x","prefixes":[{"ipv4Prefix":"66.249.64.0/27"},{"ipv6Prefix":"2001:4860:4801:10::/64"},{"ipv4Prefix":"66.249.65.0/27","ipv6Prefix":"2001:4860:4801:11::/64"}]}`), false)
+	if err != nil || index.count != 4 {
+		t.Fatalf("JSON feed: %v (%d entries)", err, index.count)
+	}
+	w := enabledWAF(t)
+	var googleFeed string
+	for _, f := range wafFeedRules {
+		if f.id == "fake-googlebot" {
+			googleFeed = f.feeds[0].ID()
+		}
+	}
+	req := wafReq("/", "User-Agent", "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)")
+	req.feeds = &feedSnapshot{indexes: map[string]*compiledIPFeed{googleFeed: index}}
+	req.ClientIP = netip.MustParseAddr("203.0.113.5")
+	v := w.evaluate(req)
+	if len(v.Scored) == 0 || v.Scored[0] != (WAFScoreHit{Rule: "fake-googlebot", Points: WAFPointsFakeCrawler}) {
+		t.Fatalf("fake Googlebot not scored: %+v", v)
+	}
+	req.ClientIP = netip.MustParseAddr("66.249.64.10")
+	if v := w.evaluate(req); len(v.Scored) != 0 {
+		t.Fatalf("real Googlebot scored: %+v", v)
+	}
+	req.feeds = &feedSnapshot{indexes: map[string]*compiledIPFeed{}}
+	req.ClientIP = netip.MustParseAddr("203.0.113.5")
+	if v := w.evaluate(req); len(v.Scored) != 0 {
+		t.Fatal("an unloaded crawler list must not flag anyone")
 	}
 }

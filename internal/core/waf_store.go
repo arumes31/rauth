@@ -34,7 +34,7 @@ func WAFActive(ctx context.Context) bool {
 func SetWAFKillSwitch(off bool) { wafKilled.Store(off) }
 
 // ErrPolicySchemaV3 blocks WAF changes until every node can enforce them.
-var ErrPolicySchemaV3 = errors.New("WAF settings are disabled until every cluster node reports it supports policy schema 4")
+var ErrPolicySchemaV3 = errors.New("WAF settings are disabled until every cluster node reports it supports policy schema 5")
 
 // PolicySchemaReady reports whether every cluster node can enforce the given
 // policy schema. Nil (single node, no cluster) means the local node can.
@@ -62,6 +62,14 @@ func readWAFConfig(ctx context.Context, q interface {
 		return WAFConfig{}, false, err
 	}
 	return mergeBuiltinWAFRules(c), true, nil
+}
+
+// score is nil-safe: no settings means scoring off.
+func (c WAFConfig) score() WAFScore {
+	if c.Score == nil {
+		return WAFScore{}
+	}
+	return *c.Score
 }
 
 // mergeBuiltinWAFRules keeps templates added in newer releases visible: a
@@ -150,6 +158,24 @@ ON CONFLICT(singleton) DO UPDATE SET config=EXCLUDED.config,updated_by=EXCLUDED.
 		slog.Error("WAF saved but local reload failed", "error", err)
 	}
 	return n, nil
+}
+
+// WAFScoreFor returns the scoring settings in force for host; off when the
+// WAF is off globally or for that host.
+func WAFScoreFor(ctx context.Context, host string) WAFScore {
+	if !WAFActive(ctx) {
+		return WAFScore{}
+	}
+	if snapshot, ok := PolicySnapshotFromContext(ctx); ok {
+		if h, _ := snapshot.waf.hostSetting(host); h.Disabled {
+			return WAFScore{}
+		}
+		return snapshot.waf.cfg.score()
+	}
+	if h, _ := activeWAF.Load().hostSetting(host); h.Disabled {
+		return WAFScore{}
+	}
+	return activeWAF.Load().cfg.score()
 }
 
 // EvaluateWAFForContext evaluates the request against the signed snapshot's

@@ -118,7 +118,7 @@ func fetchIPFeed(ctx context.Context, client *http.Client, raw string) ([]byte, 
 	if err != nil {
 		return nil, errors.New("invalid feed request")
 	}
-	request.Header.Set("Accept", "text/plain, application/octet-stream;q=0.9")
+	request.Header.Set("Accept", "text/plain, application/json;q=0.9, application/octet-stream;q=0.8")
 	response, err := client.Do(request)
 	if err != nil {
 		return nil, errors.New("feed HTTPS request failed")

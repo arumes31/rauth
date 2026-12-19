@@ -174,8 +174,8 @@ func TestWAFSaveSyncsPresetFeeds(t *testing.T) {
 		enabled[name] = on
 	}
 	require.NoError(t, rows.Err())
-	require.Len(t, enabled, 6)
-	require.True(t, enabled["WAF: Spamhaus DROP IPv4"] && enabled["WAF: Spamhaus DROP IPv6"] && enabled["WAF: FireHOL level 1"])
+	require.Len(t, enabled, 12)
+	require.True(t, enabled["WAF: Spamhaus DROP IPv4"] && enabled["WAF: Spamhaus DROP IPv6"] && enabled["WAF: FireHOL level 1"] && enabled["WAF: Datacenter IPv4 (X4BNet)"])
 	require.False(t, enabled["WAF: Tor exit nodes"] || enabled["WAF: IPsum level 3"] || enabled["WAF: Feodo Tracker"])
 
 	_, err = core.UpdateWAFConfig(core.Ctx, "test", func(c *core.WAFConfig) error { c.Enabled = false; return nil })
@@ -200,4 +200,39 @@ func TestWAFPresetFeedsStayWhileBypassRulesUseThem(t *testing.T) {
 	var on bool
 	require.NoError(t, core.PG.QueryRow(core.Ctx, "SELECT enabled FROM ip_feeds WHERE id=$1", id).Scan(&on))
 	require.True(t, on, "a feed a bypass rule uses stays enabled")
+}
+
+func TestWAFScoreBansAndUnban(t *testing.T) {
+	cfg := wafTestConfig(t, map[string]string{"scanner-paths": core.WAFActionDeny})
+	cfg.TrustXRealIP = true
+	h := &AuthHandler{Cfg: cfg}
+	const client = "203.0.113.150"
+	t.Cleanup(func() { _ = core.UnbanWAFClient(client) })
+	for range 2 {
+		code, _ := wafValidate(t, h, client, "/.env")
+		require.Equal(t, http.StatusForbidden, code)
+	}
+	code, _ := wafValidate(t, h, client, "/")
+	require.NotEqual(t, http.StatusForbidden, code, "20 points: not banned yet")
+	code, _ = wafValidate(t, h, client, "/.git/config")
+	require.Equal(t, http.StatusForbidden, code)
+	code, _ = wafValidate(t, h, client, "/")
+	require.Equal(t, http.StatusForbidden, code, "30 points ban the network for clean requests too")
+	require.NotEmpty(t, core.RecentWAFBans())
+
+	require.NoError(t, core.UnbanWAFClient(client))
+	code, _ = wafValidate(t, h, client, "/")
+	require.NotEqual(t, http.StatusForbidden, code, "unban lifts it at once on this node")
+}
+
+func TestWAFNonSolvingClientIsNotBanned(t *testing.T) {
+	cfg := wafTestConfig(t, map[string]string{"scanner-paths": core.WAFActionChallenge})
+	cfg.TrustXRealIP = true
+	h := &AuthHandler{Cfg: cfg}
+	const client = "203.0.113.151"
+	t.Cleanup(func() { _ = core.UnbanWAFClient(client) })
+	for range 12 { // an API client polling a challenged path
+		code, _ := wafValidate(t, h, client, "/.env")
+		require.Equal(t, http.StatusUnauthorized, code, "challenged, never banned")
+	}
 }
