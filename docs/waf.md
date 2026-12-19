@@ -1,0 +1,51 @@
+# WAF
+
+RAuth includes a basic web application firewall. It runs inside the forward-auth check, so it sees every request to a gated host before sign-in. It checks the request line and headers, never the body: the proxy does not send the body to RAuth.
+
+## What a rule can check
+
+Every filled condition must match; the values inside one condition are alternatives.
+
+| Condition | Matches when |
+|---|---|
+| Path prefixes | The decoded, cleaned path starts with a prefix. `/.env` covers `/.env`, `/.env.bak` and `/.env/x`, not `/.environment`. |
+| Extensions | The path ends with one of the extensions (`.php`). |
+| URL contains | The raw URL, or its once or twice percent-decoded form, contains a value. |
+| Methods | The method is listed. Needs `X-Forwarded-Method` from the proxy; without it the condition never matches. |
+| User-Agent contains / missing | The User-Agent contains a value, or is empty. |
+| Header missing | Any listed request header is absent. |
+| Host is an IP | The Host header is a bare IP address. |
+
+A rule runs in **log** mode (it only records `would_deny_waf_<rule>` in the live feed and the `rauth_waf_decisions_total` metric) or **enforce** mode. Enforced rules either **challenge** or **deny** (403). The first enforced match decides.
+
+## Templates
+
+These ship disabled and challenge once enabled: scanner trap paths (`.env`, `.git`, `wp-admin` …), script extensions, traversal and injection markers in the URL, unusual methods, scanner User-Agents, a missing User-Agent, a browser User-Agent without `Accept-Language`, and an IP address as Host. Templates can be disabled but not deleted; custom rules can be added in the admin console under **WAF**.
+
+## Challenge
+
+A challenged request gets `401` with `X-RAuth-Challenge: 1`. The proxy's normal login redirect sends the browser to the login page or `/_rauth/start`, which forward a challenged client to `/_rauth/challenge` first. The page solves a short proof of work in the browser and returns. A pass is stored per client network (IPv4 address or IPv6 /64) in the shared security counters, so it holds on every cluster node, for `WAF_CHALLENGE_PASS_MINUTES`.
+
+## Host settings
+
+A host can turn single rules off (script extensions on a PHP app), turn the WAF off, or **fail closed**: deny instead of allow when the WAF itself fails.
+
+## Guardrails
+
+- **Kill switch:** the WAF on/off setting in the console, and `WAF_DISABLED=true` per node, which wins over the console.
+- **Fail open by default:** if evaluation panics or the challenge counters are unavailable, the request continues to the normal sign-in checks (it still needs a session unless a public rule applies), unless the host fails closed.
+- **Never acted on:** private and Tailscale networks, trusted proxies, Cloudflare edges, `AUTH_BYPASS_TAILSCALE_IPS` sources, and requests from a peer that is not a trusted proxy. A proxy or Cloudflare address as the client means IP resolution failed; acting on it would block everyone.
+- **Not on RAuth's own pages:** the login and management host is not behind the auth check, and `/_rauth/` paths are skipped, so a rule cannot lock administrators out.
+- **Latency:** `rauth_waf_eval_seconds` records each evaluation; one over 2 ms is logged and counted as `slow`.
+- **Cluster:** the WAF policy travels in the signed worker policy as schema 3. Changes stay locked until every node reports schema 3 support.
+
+## Proxy and upgrade notes
+
+- **SSO app hosts.** If an app host forwards only exact RAuth routes, add `/_rauth/challenge`, `/_rauth/challenge.js` and `/_rauth/pow-worker.js` next to `/_rauth/start`, `/_rauth/authorize`, `/_rauth/callback` and `/_rauth/logout`. The WAF skips exactly these routes (case-sensitive) and nothing else under `/_rauth/`.
+- **Challenge needs a login redirect on 401.** nginx/NPM `auth_request` with `error_page 401` works. A proxy that passes the 401 straight to the browser (for example Traefik ForwardAuth without an error middleware) shows the 401 instead of the challenge; use the deny action there.
+- **Cluster.** Saving WAF settings is locked until every node runs a release that understands policy schema 3. Once an enabled WAF is published, a worker on an older release rejects the bundle: switch the WAF off in the console (it is then not published and the bundle drops back to the lower schema) before rolling a worker back. The controller's policy source role needs `SELECT` on `waf_settings` where grants are given table by table:
+
+  ```sql
+  GRANT SELECT ON waf_settings TO <policy source role>;
+  ```
+- A pass lasts `WAF_CHALLENGE_PASS_MINUTES` from the first solve; solving again while a pass is active does not extend it.

@@ -1,0 +1,103 @@
+{{define "admin_waf"}}
+<section data-panel="waf" data-title="WAF" hidden>
+ <p class="section-intro">The WAF checks every request to a gated host before sign-in: paths, methods, URL markers and headers. Private networks, Tailscale, trusted proxies and Cloudflare edges are never acted on. Start new rules in <strong>log</strong> mode and watch the <a href="#live-feed" data-nav="live-feed">Live Feed</a> before enforcing them.</p>
+ {{if .waf_killed}}<div class="callout warn mb-4"><i class="bi bi-power"></i><div><strong>WAF_DISABLED is set on this node:</strong> no WAF rule runs here, whatever the settings below say.</div></div>{{end}}
+ {{if not .waf_v3_ready}}<div class="callout warn mb-4"><i class="bi bi-hdd-network"></i><div>WAF changes are locked until every cluster node reports it supports policy schema 3.</div></div>{{end}}
+ {{if not .bypass_unlock_m}}
+ <div class="callout warn mb-4"><i class="bi bi-lock-fill"></i><div>Unlock <a href="#bypass" data-nav="bypass">Public Access management</a> to change the WAF. Changes require your current 2FA code or password.</div></div>
+ {{end}}
+ {{$edit := and .bypass_unlock_m .waf_v3_ready}}
+ <div class="panel mb-4">
+  <div class="panel-header"><div><h2>WAF status</h2><div class="sub">{{if .waf.Enabled}}On: enabled rules run on every gated host{{else}}Off: no rule runs{{end}}</div></div>
+   <div>{{if .waf.Enabled}}<span class="chip ok">On</span>{{else}}<span class="chip warn">Off</span>{{end}}</div></div>
+  {{if $edit}}<div class="panel-body">
+   <form method="POST" action="/rauthmgmt/waf/settings" class="d-flex flex-wrap gap-3 align-items-center">
+    <input type="hidden" name="csrf" value="{{.csrf}}">
+    <label><input class="form-check-input me-1" type="checkbox" name="enabled" {{if .waf.Enabled}}checked{{end}}> WAF enabled</label>
+    <button class="btn btn-primary btn-sm" type="submit">Save</button>
+   </form>
+  </div>{{end}}
+ </div>
+
+ <div class="panel mb-4">
+  <div class="panel-header"><div><h2>Rules</h2><div class="sub">The first enforced match decides. Challenge sends the visitor to a short browser check; deny answers 403.</div></div></div>
+  <div class="panel-body">
+  {{range .waf.Rules}}
+   <article class="border-bottom pb-3 mb-3">
+    <div class="d-flex flex-wrap justify-content-between gap-2">
+     <div><strong>{{.Name}}</strong> <code class="small">{{.ID}}</code>{{if .Builtin}} <span class="chip info">Template</span>{{end}}</div>
+     <div>{{if not .Enabled}}<span class="chip">Disabled</span>{{else if eq .Mode "log"}}<span class="chip info">Log only</span>{{else}}<span class="chip ok">Enforced · {{.Action}}</span>{{end}}</div>
+    </div>
+    <div class="small text-muted mt-1">
+     {{with .Match.PathPrefixes}}Paths: {{range .}}<code class="me-1">{{.}}</code>{{end}} {{end}}
+     {{with .Match.Extensions}}Extensions: {{range .}}<code class="me-1">{{.}}</code>{{end}} {{end}}
+     {{with .Match.URIContains}}URL contains: {{range .}}<code class="me-1">{{.}}</code>{{end}} {{end}}
+     {{with .Match.Methods}}Methods: {{range .}}<code class="me-1">{{.}}</code>{{end}} {{end}}
+     {{with .Match.UserAgentContains}}User-Agent contains: {{range .}}<code class="me-1">{{.}}</code>{{end}} {{end}}
+     {{if .Match.UserAgentEmpty}}User-Agent missing. {{end}}
+     {{with .Match.HeadersMissing}}Missing header: {{range .}}<code class="me-1">{{.}}</code>{{end}} {{end}}
+     {{if .Match.HostIsIP}}Host is an IP address. {{end}}
+     {{with .Hosts}}· Only on {{range .}}<code class="me-1">{{.}}</code>{{end}}{{end}}
+    </div>
+    {{if $edit}}
+    <form method="POST" action="/rauthmgmt/waf/rule" class="row g-2 mt-2 align-items-end">
+     <input type="hidden" name="csrf" value="{{$.csrf}}"><input type="hidden" name="rule_id" value="{{.ID}}">
+     <div class="col-auto"><label><input class="form-check-input me-1" type="checkbox" name="enabled" {{if .Enabled}}checked{{end}}> Enabled</label></div>
+     <div class="col-auto"><label class="form-label small" for="waf-mode-{{.ID}}">Mode</label><select class="form-select form-select-sm" id="waf-mode-{{.ID}}" name="mode"><option value="log" {{if eq .Mode "log"}}selected{{end}}>Log only</option><option value="enforce" {{if eq .Mode "enforce"}}selected{{end}}>Enforce</option></select></div>
+     <div class="col-auto"><label class="form-label small" for="waf-action-{{.ID}}">Action</label><select class="form-select form-select-sm" id="waf-action-{{.ID}}" name="action"><option value="challenge" {{if eq .Action "challenge"}}selected{{end}}>Challenge</option><option value="deny" {{if eq .Action "deny"}}selected{{end}}>Deny (403)</option></select></div>
+     <div class="col"><label class="form-label small" for="waf-hosts-{{.ID}}">Only these hosts (blank = all)</label><input class="form-control form-control-sm" id="waf-hosts-{{.ID}}" name="hosts" value="{{range $i, $h := .Hosts}}{{if $i}}, {{end}}{{$h}}{{end}}" placeholder="app.example.com, *.example.com"></div>
+     <div class="col-auto"><button class="btn btn-primary btn-sm" type="submit">Save</button></div>
+    </form>
+    {{if not .Builtin}}<form method="POST" action="/rauthmgmt/waf/rule/delete" class="mt-2" data-confirm="Delete this WAF rule?"><input type="hidden" name="csrf" value="{{$.csrf}}"><input type="hidden" name="rule_id" value="{{.ID}}"><button class="btn btn-ghost btn-sm text-danger" type="submit">Delete rule</button></form>{{end}}
+    {{end}}
+   </article>
+  {{end}}
+  </div>
+ </div>
+
+ {{if $edit}}
+ <div class="panel mb-4">
+  <div class="panel-header"><div><h2>Add custom rule</h2><div class="sub">Every filled condition must match; values inside one field are alternatives (comma-separated).</div></div></div>
+  <div class="panel-body">
+   <form method="POST" action="/rauthmgmt/waf/rule/add" class="row g-3">
+    <input type="hidden" name="csrf" value="{{.csrf}}">
+    <div class="col-md-6"><label class="form-label" for="wafName">Name</label><input class="form-control" id="wafName" name="name" required maxlength="120"></div>
+    <div class="col-md-3"><label class="form-label" for="wafMode">Mode</label><select class="form-select" id="wafMode" name="mode"><option value="log">Log only</option><option value="enforce">Enforce</option></select></div>
+    <div class="col-md-3"><label class="form-label" for="wafAction">Action</label><select class="form-select" id="wafAction" name="action"><option value="challenge">Challenge</option><option value="deny">Deny (403)</option></select></div>
+    <div class="col-md-6"><label class="form-label" for="wafPaths">Path prefixes</label><input class="form-control" id="wafPaths" name="path_prefixes" placeholder="/admin, /.env"></div>
+    <div class="col-md-6"><label class="form-label" for="wafExt">Extensions</label><input class="form-control" id="wafExt" name="extensions" placeholder=".php, .bak"></div>
+    <div class="col-md-6"><label class="form-label" for="wafUri">URL contains</label><input class="form-control" id="wafUri" name="uri_contains" placeholder="../, ${jndi:"></div>
+    <div class="col-md-6"><label class="form-label" for="wafMethods">Methods</label><input class="form-control" id="wafMethods" name="methods" placeholder="DELETE, PUT"><div class="form-text">Needs <code>X-Forwarded-Method</code> from the proxy; without it the condition never matches.</div></div>
+    <div class="col-md-6"><label class="form-label" for="wafUA">User-Agent contains</label><input class="form-control" id="wafUA" name="user_agent_contains" placeholder="curl/, python-requests"></div>
+    <div class="col-md-6"><label class="form-label" for="wafHdr">Header missing</label><input class="form-control" id="wafHdr" name="headers_missing" placeholder="Accept-Language"></div>
+    <div class="col-md-6"><label class="form-label" for="wafRuleHosts">Only these hosts (blank = all)</label><input class="form-control" id="wafRuleHosts" name="hosts" placeholder="app.example.com"></div>
+    <div class="col-md-6 d-flex flex-wrap gap-3 align-items-end"><label><input class="form-check-input me-1" type="checkbox" name="user_agent_empty"> User-Agent missing</label><label><input class="form-check-input me-1" type="checkbox" name="host_is_ip"> Host is an IP</label><button class="btn btn-primary" type="submit">Add rule</button></div>
+   </form>
+  </div>
+ </div>
+ {{end}}
+
+ <div class="panel mb-4">
+  <div class="panel-header"><div><h2>Host settings</h2><div class="sub">Turn rules off for one host (for example script extensions on a PHP app), turn the WAF off for it, or make it fail closed.</div></div></div>
+  <div class="panel-body">
+   {{range .waf.Hosts}}
+   <div class="border-bottom pb-2 mb-2 d-flex flex-wrap justify-content-between gap-2">
+    <div><code>{{.Host}}</code> {{if .Disabled}}<span class="chip warn">WAF off</span>{{end}}{{if .FailClosed}} <span class="chip info">Fails closed</span>{{end}} {{with .DisabledRules}}<span class="small text-muted">Rules off: {{range .}}<code class="me-1">{{.}}</code>{{end}}</span>{{end}}</div>
+    {{if $edit}}<form method="POST" action="/rauthmgmt/waf/host/delete"><input type="hidden" name="csrf" value="{{$.csrf}}"><input type="hidden" name="host" value="{{.Host}}"><button class="btn btn-ghost btn-sm text-danger" type="submit">Remove</button></form>{{end}}
+   </div>
+   {{else}}<p class="text-muted small">Every host uses the global rules and fails open.</p>{{end}}
+   {{if $edit}}
+   <form method="POST" action="/rauthmgmt/waf/host" class="row g-3 mt-2">
+    <input type="hidden" name="csrf" value="{{.csrf}}">
+    <div class="col-md-6"><label class="form-label" for="wafHost">Host</label><input class="form-control" id="wafHost" name="host" required placeholder="app.example.com or *.example.com"></div>
+    <div class="col-md-6 d-flex flex-wrap gap-3 align-items-end"><label><input class="form-check-input me-1" type="checkbox" name="disabled"> WAF off for this host</label><label><input class="form-check-input me-1" type="checkbox" name="fail_closed"> Fail closed if the WAF errors</label></div>
+    <fieldset class="col-12"><legend class="form-label">Rules off for this host</legend>
+     <div class="d-flex flex-wrap gap-3">{{range .waf.Rules}}<label class="small"><input class="form-check-input me-1" type="checkbox" name="disabled_rules" value="{{.ID}}"> {{.Name}}</label>{{end}}</div>
+    </fieldset>
+    <div class="col-12"><button class="btn btn-primary" type="submit">Save host setting</button></div>
+   </form>
+   {{end}}
+  </div>
+ </div>
+</section>
+{{end}}

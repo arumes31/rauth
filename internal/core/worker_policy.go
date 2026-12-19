@@ -18,9 +18,10 @@ import (
 )
 
 // MaxWorkerPolicySchema is the newest policy document this node can enforce.
-// Schema 2 adds the passkey, time-window and dry-run rule fields; publishers
-// still emit schema 1 while no rule uses them so older nodes keep working.
-const MaxWorkerPolicySchema = 2
+// Schema 2 adds the passkey, time-window and dry-run rule fields; schema 3 adds
+// the WAF policy. Publishers emit the lowest schema the content needs so older
+// nodes keep working.
+const MaxWorkerPolicySchema = 3
 
 // WorkerPolicyDocument contains public policy/config metadata only. Profiles are
 // hashes of versioned node-specific security configuration, never secret values.
@@ -32,6 +33,7 @@ type WorkerPolicyDocument struct {
 	Feeds                 []WorkerPolicyFeed `json:"feeds"`
 	DefaultFeedConfigured bool               `json:"default_feed_configured"`
 	RequireGeoIP          bool               `json:"require_geoip"`
+	WAF                   *WAFConfig         `json:"waf,omitempty"`
 }
 type WorkerPolicyRule struct {
 	Rule   string     `json:"rule"`
@@ -62,6 +64,7 @@ type PolicySnapshot struct {
 	feeds     feedSnapshot
 	geo       geoCountryReader
 	countries *GeoLRUCache
+	waf       *compiledWAF
 	closeOnce sync.Once
 	closeErr  error
 }
@@ -258,7 +261,7 @@ func (c *WorkerPolicyCompiler) finishManifest(ctx context.Context, identity clus
 		return nil, clusterpolicy.ErrInvalid
 	}
 	doc := c.document
-	if (doc.Schema != 1 && doc.Schema != MaxWorkerPolicySchema) || len(doc.NodeProfiles) < 1 || len(doc.NodeProfiles) > 64 || len(doc.Rules) > maxBypassRules || len(doc.Feeds) > MaxIPFeeds {
+	if doc.Schema < 1 || doc.Schema > MaxWorkerPolicySchema || (doc.WAF != nil && doc.Schema < 3) || len(doc.NodeProfiles) < 1 || len(doc.NodeProfiles) > 64 || len(doc.Rules) > maxBypassRules || len(doc.Feeds) > MaxIPFeeds {
 		return nil, clusterpolicy.ErrInvalid
 	}
 	for id, fingerprint := range doc.NodeProfiles {
@@ -355,6 +358,13 @@ func (c *WorkerPolicyCompiler) finishManifest(ctx context.Context, identity clus
 		} else {
 			snapshot.rules.ui = append(snapshot.rules.ui, r)
 		}
+	}
+	if doc.WAF != nil {
+		w, err := compileWAF(*doc.WAF)
+		if err != nil {
+			return nil, err
+		}
+		snapshot.waf = w
 	}
 	if requireGeo && c.geo == nil {
 		return nil, errors.New("country policy requires a GeoIP dependency")

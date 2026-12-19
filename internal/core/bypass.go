@@ -507,6 +507,10 @@ func ReloadBypassRules() error {
 	sort.Slice(rules, func(i, j int) bool { return rules[i].Rule < rules[j].Rule })
 	cur := activeBypass.Load()
 	activeBypass.Store(&bypassSet{env: cur.env, ui: rules})
+	// The WAF policy follows the same refresh cycle; an error keeps the last one.
+	if err := ReloadWAF(Ctx); err != nil {
+		slog.Error("Failed to refresh WAF policy, keeping previous", "error", err)
+	}
 	return nil
 }
 

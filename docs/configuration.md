@@ -68,6 +68,9 @@ RAuth is configured with environment variables. [`example.env`](../example.env) 
 | **Email**  | `SMTP_TLS` | `tls` (implicit TLS), `starttls` (STARTTLS required; mail is not sent without it) or `none` (opportunistic, only for a trusted plain-text relay) | `tls` on port 465, otherwise `starttls` |
 | **Alerts** | `ALERT_WEBHOOK_URL` | Optional http(s) URL that gets a JSON POST when one IP has more than `ALERT_BURST_THRESHOLD` denials (blocked or rate limited; login prompts do not count) in 5 minutes. Admins with an email are also mailed when SMTP is set. One alert per IP per 30 minutes and at most 10 an hour; counted per node | (None) |
 | **Alerts** | `ALERT_BURST_THRESHOLD` | Denials per IP in 5 minutes before an alert; `0` turns alerts off | `30` |
+| **WAF** | `WAF_DISABLED` | Kill switch: `true` stops every WAF rule on this node, whatever the admin settings say. See [WAF](waf.md) | `false` |
+| **WAF** | `WAF_CHALLENGE_PASS_MINUTES` | How long a solved WAF challenge lets the client network through (5–1440) | `60` |
+| **WAF** | `WAF_CHALLENGE_DIFFICULTY` | WAF challenge proof of work in leading zero bits (8–24); 18 is about a second on a desktop | `18` |
 | **Login** | `LOGIN_POW_DIFFICULTY` | Invisible proof of work on password sign-in, in leading zero bits of SHA-256 (16 is about 0.2 s on a desktop, 1 s on a phone). Rises by one bit per two recent failures from the client network, up to two more. Set the same value on every cluster node; a page from a node with it off fails once on a node with it on. Browsers without JavaScript cannot sign in with a password while it is on; passkeys are unaffected. `0` turns it off | `16` |
 | **Throttle**| `RATE_LIMIT_LOGIN_MAX`| Max authentication attempts per IP | `30` |
 | **Throttle**| `RATE_LIMIT_LOGIN_DECAY`| Reset window for auth (seconds) | `300` |

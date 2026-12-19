@@ -74,6 +74,10 @@ func (h *AdminHandler) Dashboard(c *echo.Context) error {
 	if feedErr != nil {
 		slog.Error("Failed to list IP feeds", "error", feedErr)
 	}
+	waf, wafErr := core.CurrentWAFConfig(c.Request().Context())
+	if wafErr != nil {
+		slog.Error("Failed to read WAF policy", "error", wafErr)
+	}
 	rules := bypassRuleViews()
 	userViews, stats := buildAdminView(users, sessions, logs, rules)
 	if activity, err := core.ListUserActivity(); err != nil {
@@ -100,6 +104,9 @@ func (h *AdminHandler) Dashboard(c *echo.Context) error {
 		"bypass_rules":        rules,
 		"policy_countries":    core.PolicyCountries(),
 		"ip_feeds":            feeds,
+		"waf":                 waf,
+		"waf_killed":          h.Cfg.WAFDisabled,
+		"waf_v3_ready":        policySchemaReady(c, 3),
 		"bypass_host_hdr":     h.Cfg.AuthBypassHostHeader,
 		"bypass_uri_hdr":      h.Cfg.AuthBypassURIHeader,
 		"admin_has_2fa":       adminHas2FA,

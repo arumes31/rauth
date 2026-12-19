@@ -55,7 +55,7 @@ RAuth is a self-hosted forward-auth gate written in Go. For each request, nginx,
 </tr>
 </table>
 
-Also included: token rotation, device binding with Client Hints, geo-fencing with MaxMind, IP blocklist feeds, denial-burst alerts by webhook or email, Prometheus metrics, an EN/DE login page, and an optional HA cluster mode. See [docs/screenshots.md](docs/screenshots.md) for more.
+Also included: a basic WAF in front of every gated app (scanner paths, URL attack markers, bad User-Agents, with a proof-of-work challenge), token rotation, device binding with Client Hints, geo-fencing with MaxMind, IP blocklist feeds, denial-burst alerts by webhook or email, Prometheus metrics, an EN/DE login page, and an optional HA cluster mode. See [docs/screenshots.md](docs/screenshots.md) for more.
 
 ## How it works
 
@@ -193,6 +193,7 @@ RAuth reads environment variables. [`example.env`](example.env) lists every one 
 
 - [Proxy integration](docs/proxy-integration.md): nginx, Caddy, Traefik, multiple domains
 - [Public access rules and the live feed](docs/public-access.md)
+- [WAF](docs/waf.md): rule templates, challenge, guardrails
 - [Deployment guide](docs/deployment.md)
 - [Configuration reference](docs/configuration.md)
 - [Security design](docs/security.md) and [monitoring](docs/monitoring.md)

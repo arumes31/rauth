@@ -151,5 +151,13 @@ func (s *clusterPolicyState) schemaV2Ready(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return view.SchemaReady(core.MaxWorkerPolicySchema), nil
+	return view.SchemaReady(2), nil
+}
+
+func (s *clusterPolicyState) schemaReady(ctx context.Context, schema int) (bool, error) {
+	view, err := s.store.View(ctx, s.assigned)
+	if err != nil {
+		return false, err
+	}
+	return view.SchemaReady(schema), nil
 }

@@ -87,6 +87,11 @@ func (h *AuthHandler) Validate(c *echo.Context) error {
 	clientIP := c.RealIP()
 	rateLimitKey := "validate:" + core.RateLimitIP(clientIP)
 
+	// The WAF runs for every gated host, with or without a URL rule.
+	if done, err := h.applyWAF(c, clientIP); done {
+		return err
+	}
+
 	// URL restrictions apply equally to anonymous and authenticated requests.
 	if core.RestrictedBypassHostForContext(c.Request().Context(), c.Request().Header.Get(h.Cfg.AuthBypassHostHeader)) {
 		if !h.Cfg.IsTrustedProxyPeer(c.Request().RemoteAddr) {
@@ -385,6 +390,15 @@ func (h *AuthHandler) Login(c *echo.Context) error {
 	}
 
 	if c.Request().Method == http.MethodGet {
+		// Return straight to the app after the challenge: a signed-in or
+		// public visitor would otherwise be left on the sign-in form.
+		back := c.Request().URL.RequestURI()
+		if rd := getRD(c); rd != "" && core.ValidateRedirectURL(rd, "", "", h.Cfg) == rd {
+			back = rd
+		}
+		if redirected, err := h.wafChallengeRedirect(c, back); redirected {
+			return err
+		}
 		return h.loginPage(c, http.StatusOK, map[string]interface{}{"csrf": c.Get("csrf"), "rd": getRD(c)})
 	}
 
