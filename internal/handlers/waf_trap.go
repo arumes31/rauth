@@ -58,7 +58,14 @@ func (h *AuthHandler) WAFTrap(c *echo.Context) error {
 		return c.NoContent(http.StatusNotFound)
 	}
 	score := core.WAFScoreFor(c.Request().Context(), strings.ToLower(c.Request().Host))
+	if !core.WAFActive(c.Request().Context()) {
+		return c.NoContent(http.StatusNotFound)
+	}
 	if score.Enabled {
+		// Already banned: no new strike and no tarpit slot for it.
+		if banned, err := core.WAFBanned(ip); err == nil && banned {
+			return c.NoContent(http.StatusNotFound)
+		}
 		core.WAFDecisionsTotal.WithLabelValues("trap", "score").Inc()
 		if core.AddWAFScore(ip, core.WAFPointsTrap, "trap") >= float64(score.BanAt) {
 			_, _ = core.BanWAFClient(ip, "trap")
@@ -73,6 +80,7 @@ func (h *AuthHandler) WAFTrap(c *echo.Context) error {
 	res.Header().Set("Content-Type", "text/html; charset=utf-8")
 	res.Header().Set("Cache-Control", "no-store")
 	res.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	res.Header().Set("X-Accel-Buffering", "no") // let nginx pass the trickle through
 	res.WriteHeader(http.StatusOK)
 	ctrl := http.NewResponseController(res)
 	deadline := time.After(wafTarpitTime)
