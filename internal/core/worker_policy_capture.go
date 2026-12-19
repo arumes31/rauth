@@ -173,8 +173,12 @@ func CaptureWorkerPolicy(parent context.Context, pool *pgxpool.Pool, options Wor
 		if e != nil {
 			return nil, errors.New("stored WAF policy is invalid")
 		}
-		source.document.WAF = &n
-		source.document.Schema = 3
+		// A WAF switched off is not published, so the bundle keeps the lower
+		// schema and an older worker can still accept it during a rollback.
+		if n.Enabled {
+			source.document.WAF = &n
+			source.document.Schema = 3
+		}
 	}
 	rows, err = tx.Query(ctx, `SELECT f.id::text,f.enabled,f.active_version,v.checksum,v.payload FROM ip_feeds f LEFT JOIN ip_feed_versions v ON v.feed_id=f.id AND v.version=f.active_version ORDER BY f.id`)
 	if err != nil {

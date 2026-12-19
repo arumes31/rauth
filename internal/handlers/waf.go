@@ -92,7 +92,7 @@ func (h *AuthHandler) wafFailure(c *echo.Context, verdict core.WAFVerdict, err e
 // wafChallengeRedirect sends a client with an outstanding challenge to the
 // challenge page, returning here afterwards. It reports whether it redirected.
 func (h *AuthHandler) wafChallengeRedirect(c *echo.Context, back string) (bool, error) {
-	if !core.WAFChallengePending(c.RealIP()) {
+	if !core.WAFActive(c.Request().Context()) || !core.WAFChallengePending(c.RealIP()) {
 		return false, nil
 	}
 	return true, c.Redirect(http.StatusFound, WAFChallengePath+"?rd="+url.QueryEscape(back))
@@ -144,12 +144,22 @@ func (h *AuthHandler) WAFChallenge(c *echo.Context) error {
 		if err == nil && difficulty < h.Cfg.WAFChallengeDifficulty {
 			err = errChallengeTooEasy
 		}
-		if err == nil && !core.CheckRateLimit("waf_pow_used:"+nonce, 1, int(core.PowTTL.Seconds())+60) {
-			err = errChallengeReplayed
-		}
 		if err == nil {
-			if err = core.GrantWAFPass(ip, time.Duration(h.Cfg.WAFChallengePassMinutes)*time.Minute); err == nil {
-				core.WAFDecisionsTotal.WithLabelValues("", "solved").Inc()
+			fresh, stateErr := core.UseWAFNonce(nonce, core.PowTTL+time.Minute)
+			if stateErr == nil && !fresh {
+				err = errChallengeReplayed
+			}
+			if err == nil && stateErr == nil {
+				stateErr = core.GrantWAFPass(ip, time.Duration(h.Cfg.WAFChallengePassMinutes)*time.Minute)
+			}
+			if err == nil {
+				if stateErr != nil {
+					// A valid proof during a counter outage: return and let
+					// forward-auth apply the host's fail mode.
+					slog.Warn("WAF challenge state unavailable after a valid proof", "error", stateErr)
+				} else {
+					core.WAFDecisionsTotal.WithLabelValues("", "solved").Inc()
+				}
 				return c.Redirect(http.StatusSeeOther, rd)
 			}
 		}

@@ -222,7 +222,7 @@ func TestWAFHostsAndSkips(t *testing.T) {
 	if v := enabledWAF(t, "host-is-ip").evaluate(v6); !v.Enforce {
 		t.Error("IPv6 host not matched")
 	}
-	if !WAFSkipsPath("/_rauth/start?rd=/") || WAFSkipsPath("/_rauth/../.env") || WAFSkipsPath("/app/_rauth/x") {
+	if !WAFSkipsPath("/_rauth/start?rd=/") || WAFSkipsPath("/_rauth/../.env") || WAFSkipsPath("/app/_rauth/x") || WAFSkipsPath("/_RAUTH/start") || WAFSkipsPath("/_rauth/private") {
 		t.Error("WAFSkipsPath must use the cleaned path")
 	}
 	c := DefaultWAFConfig()

@@ -17,6 +17,19 @@ var activeWAF atomic.Pointer[compiledWAF]
 // wafKilled is the operator kill switch (WAF_DISABLED=true); it wins over policy.
 var wafKilled atomic.Bool
 
+// WAFActive reports whether the WAF is on here: not killed and enabled in the
+// policy in force. Login and SSO use it so an off switch also stops redirects.
+func WAFActive(ctx context.Context) bool {
+	if wafKilled.Load() {
+		return false
+	}
+	if snapshot, ok := PolicySnapshotFromContext(ctx); ok {
+		return snapshot.waf != nil && snapshot.waf.cfg.Enabled
+	}
+	w := activeWAF.Load()
+	return w != nil && w.cfg.Enabled
+}
+
 // SetWAFKillSwitch is set once at startup from the configuration.
 func SetWAFKillSwitch(off bool) { wafKilled.Store(off) }
 
@@ -87,29 +100,48 @@ func ReloadWAF(ctx context.Context) error {
 	return nil
 }
 
-// SaveWAFConfig validates and stores the config, then republishes the policy.
+// WAFChangeError is a refused change (bad input), not a storage failure.
+type WAFChangeError struct{ Err error }
+
+func (e WAFChangeError) Error() string { return e.Err.Error() }
+func (e WAFChangeError) Unwrap() error { return e.Err }
+
+// SaveWAFConfig replaces the stored config; see UpdateWAFConfig.
 func SaveWAFConfig(ctx context.Context, c WAFConfig, by string) (WAFConfig, error) {
-	n, err := NormalizeWAFConfig(c)
-	if err != nil {
-		return c, err
-	}
+	return UpdateWAFConfig(ctx, by, func(cur *WAFConfig) error { *cur = c; return nil })
+}
+
+// UpdateWAFConfig reads, changes, validates and stores the config under the
+// policy lock in one transaction, so concurrent edits cannot drop each other.
+func UpdateWAFConfig(ctx context.Context, by string, change func(*WAFConfig) error) (WAFConfig, error) {
 	if PolicySchemaReady != nil {
 		ready, err := PolicySchemaReady(ctx, 3)
 		if err != nil || !ready {
-			return c, ErrPolicySchemaV3
+			return WAFConfig{}, ErrPolicySchemaV3
 		}
 	}
-	raw, err := json.Marshal(n)
-	if err != nil {
-		return c, err
-	}
-	err = policyMutation(ctx, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO waf_settings(singleton,config,updated_by,updated_at) VALUES(true,$1,$2,$3)
+	var n WAFConfig
+	err := policyMutation(ctx, func(tx pgx.Tx) error {
+		cur, _, err := readWAFConfig(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if err := change(&cur); err != nil {
+			return WAFChangeError{err}
+		}
+		if n, err = NormalizeWAFConfig(cur); err != nil {
+			return WAFChangeError{err}
+		}
+		raw, err := json.Marshal(n)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO waf_settings(singleton,config,updated_by,updated_at) VALUES(true,$1,$2,$3)
 ON CONFLICT(singleton) DO UPDATE SET config=EXCLUDED.config,updated_by=EXCLUDED.updated_by,updated_at=EXCLUDED.updated_at`, raw, by, time.Now().Unix())
 		return err
 	})
 	if err != nil {
-		return c, err
+		return WAFConfig{}, err
 	}
 	if err := ReloadWAF(ctx); err != nil {
 		slog.Error("WAF saved but local reload failed", "error", err)

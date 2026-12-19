@@ -474,7 +474,14 @@ func (m WAFMatch) matches(req WAFRequest, reqPath string, uris []string) bool {
 
 // WAFSkipsPath reports RAuth's own handoff routes, which the WAF never gates.
 // It uses the cleaned path, so "/_rauth/../.env" is not skipped.
-func WAFSkipsPath(uri string) bool { return strings.HasPrefix(wafPath(uri), "/_rauth/") }
+// Only the exact routes proxies delegate to RAuth are skipped, case-sensitively.
+func WAFSkipsPath(uri string) bool {
+	p, _, _ := strings.Cut(uri, "?")
+	p = path.Clean("/" + strings.TrimPrefix(wafUnescape(p), "/"))
+	return slices.Contains(wafOwnRoutes, p)
+}
+
+var wafOwnRoutes = []string{"/_rauth/start", "/_rauth/authorize", "/_rauth/callback", "/_rauth/logout", "/_rauth/challenge", "/_rauth/challenge.js", "/_rauth/pow-worker.js"}
 
 // compiledWAF is an immutable, validated WAF policy.
 type compiledWAF struct {

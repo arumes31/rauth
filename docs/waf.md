@@ -38,3 +38,14 @@ A host can turn single rules off (script extensions on a PHP app), turn the WAF 
 - **Not on RAuth's own pages:** the login and management host is not behind the auth check, and `/_rauth/` paths are skipped, so a rule cannot lock administrators out.
 - **Latency:** `rauth_waf_eval_seconds` records each evaluation; one over 2 ms is logged and counted as `slow`.
 - **Cluster:** the WAF policy travels in the signed worker policy as schema 3. Changes stay locked until every node reports schema 3 support.
+
+## Proxy and upgrade notes
+
+- **SSO app hosts.** If an app host forwards only exact RAuth routes, add `/_rauth/challenge`, `/_rauth/challenge.js` and `/_rauth/pow-worker.js` next to `/_rauth/start`, `/_rauth/authorize`, `/_rauth/callback` and `/_rauth/logout`. The WAF skips exactly these routes (case-sensitive) and nothing else under `/_rauth/`.
+- **Challenge needs a login redirect on 401.** nginx/NPM `auth_request` with `error_page 401` works. A proxy that passes the 401 straight to the browser (for example Traefik ForwardAuth without an error middleware) shows the 401 instead of the challenge; use the deny action there.
+- **Cluster.** Saving WAF settings is locked until every node runs a release that understands policy schema 3. Once an enabled WAF is published, a worker on an older release rejects the bundle: switch the WAF off in the console (it is then not published and the bundle drops back to the lower schema) before rolling a worker back. The controller's policy source role needs `SELECT` on `waf_settings` where grants are given table by table:
+
+  ```sql
+  GRANT SELECT ON waf_settings TO <policy source role>;
+  ```
+- A pass lasts `WAF_CHALLENGE_PASS_MINUTES` from the first solve; solving again while a pass is active does not extend it.

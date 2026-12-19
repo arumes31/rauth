@@ -53,6 +53,13 @@ func GrantWAFPass(ip string, ttl time.Duration) error {
 	return nil
 }
 
+// UseWAFNonce consumes a challenge nonce. fresh is false for a replay; err
+// means the counters are unavailable, which is not a replay.
+func UseWAFNonce(nonce string, ttl time.Duration) (fresh bool, err error) {
+	n, err := incrAndExpire("rate_limit:waf_pow_used:"+nonce, int(ttl.Seconds()))
+	return err == nil && n == 1, err
+}
+
 type wafStateError struct{}
 
 func (wafStateError) Error() string { return "WAF challenge state is unavailable" }

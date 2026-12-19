@@ -40,16 +40,13 @@ func (h *AdminHandler) saveWAF(c *echo.Context, event string, detail map[string]
 	if err := requireBypassUnlock(c); err != nil {
 		return err
 	}
-	cfg, err := core.CurrentWAFConfig(c.Request().Context())
-	if err != nil {
-		return adminFormError(err)
-	}
-	if err := change(&cfg); err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
-	}
-	if _, err := core.SaveWAFConfig(c.Request().Context(), cfg, c.Get("username").(string)); err != nil {
-		if errors.Is(err, core.ErrPolicySchemaV3) {
+	if _, err := core.UpdateWAFConfig(c.Request().Context(), c.Get("username").(string), change); err != nil {
+		var refused core.WAFChangeError
+		switch {
+		case errors.Is(err, core.ErrPolicySchemaV3):
 			return echo.NewHTTPError(http.StatusConflict, err.Error())
+		case errors.As(err, &refused):
+			return echo.NewHTTPError(http.StatusBadRequest, refused.Error())
 		}
 		return adminFormError(err)
 	}

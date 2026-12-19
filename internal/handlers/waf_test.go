@@ -114,7 +114,14 @@ func TestWAFChallengeFlow(t *testing.T) {
 		require.NoError(t, h.WAFChallenge(c))
 		return rec.Code, rec.Header().Get("Location")
 	}
-	code, _ = post("1")
+	wrong := "0"
+	for n := 0; ; n++ { // a counter whose hash misses the difficulty, whatever the nonce
+		wrong = strconv.Itoa(n)
+		if _, _, err := core.VerifyPow("waf:"+cfg.ServerSecret, challenge, wrong, time.Now()); err != nil {
+			break
+		}
+	}
+	code, _ = post(wrong)
 	require.Equal(t, http.StatusOK, code, "a wrong answer renders the page again")
 	easy := core.NewPowChallenge("waf:"+cfg.ServerSecret, cfg.WAFChallengeDifficulty-1, time.Now())
 	saved := challenge
