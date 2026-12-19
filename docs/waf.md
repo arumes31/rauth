@@ -68,6 +68,10 @@ Each client network (IPv4 address or IPv6 /64) earns points on the node that see
 - Scoring is on by default, including for WAF policies stored before it existed. Switch it off in the WAF section if you only want rule actions.
 - Score settings ship as policy schema 5; WAF changes stay locked until every node supports it. A WAF policy saved before scoring existed keeps scoring off until you save the score settings once.
 
+## Trap link and tarpit
+
+The login page carries a link hidden from people and assistive technology, and `/robots.txt` disallows `/_rauth/`. A client that still requests `/_rauth/t/…` earns 30 points (a ban at the default threshold) and is held for 20 seconds with a slow trickle. At most 32 tarpits run per node and 2 per client network; beyond that the trap answers 404 at once. Private, Tailscale, proxy and Cloudflare addresses are never scored. Security scanners and spiders (ZAP, Burp, katana) follow hidden links: run them from a private or Tailscale address, or unban your address afterwards.
+
 ## Proxy and upgrade notes
 
 - **SSO app hosts.** If an app host forwards only exact RAuth routes, add `/_rauth/challenge`, `/_rauth/challenge.js` and `/_rauth/pow-worker.js` next to `/_rauth/start`, `/_rauth/authorize`, `/_rauth/callback` and `/_rauth/logout`. The WAF skips exactly these routes (case-sensitive) and nothing else under `/_rauth/`.

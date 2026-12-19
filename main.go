@@ -622,6 +622,8 @@ func setupRoutesWithStats(e *echo.Echo, cfg *core.Config, worker bool, readStatu
 	e.GET("/_rauth/challenge.js", embeddedScript("static/js/waf-challenge.js"))
 	e.GET("/_rauth/pow-worker.js", embeddedScript("static/js/pow-worker.js"))
 	e.GET("/_rauth/authorize", authHandler.SSOAuthorize)
+	e.GET(handlers.WAFTrapPath+"*", authHandler.WAFTrap)
+	e.GET("/robots.txt", handlers.RobotsTxt)
 	e.GET("/_rauth/callback", authHandler.SSOCallback)
 	e.GET("/_rauth/logout", authHandler.SSOLogoutPage)
 	e.POST("/_rauth/logout", authHandler.SSOSignOut)
