@@ -73,6 +73,13 @@ func TestWAFTemplatesMatch(t *testing.T) {
 		{"scanner-paths", wafReq("/app/.env"), false},
 		{"script-extensions", wafReq("/index.php?x=1"), true},
 		{"script-extensions", wafReq("/index.phpx"), false},
+		{"script-extensions", wafReq("/shell.php/extra"), true},
+		{"script-extensions", wafReq("/x.php;jsessionid=1"), true},
+		{"scanner-paths", wafReq("/.env;v=1"), true},
+		{"scanner-paths", wafReq("https://app.example.com/.git/config"), true},
+		{"scanner-paths", wafReq("/%2egit/config%zz"), true},
+		{"uri-attacks", wafReq("/a?q=%3cscript%3e&x=%zz"), true},
+		{"uri-attacks", wafReq("/?pad=" + strings.Repeat("A", 20000) + "&q=${jndi:ldap://x}"), true},
 		{"uri-attacks", wafReq("/a?f=../../etc/passwd"), true},
 		{"uri-attacks", wafReq("/a?f=%252e%252e%252fetc"), true},
 		{"uri-attacks", wafReq("/a?f=%25252e%25252e%25252f"), false}, // triple encoding is not decoded
@@ -200,5 +207,46 @@ func TestWAFExemptAndKillSwitch(t *testing.T) {
 	SetWAFKillSwitch(true)
 	if v, _ := EvaluateWAF(context.Background(), wafReq("/.env")); v.Enforce {
 		t.Fatal("kill switch ignored")
+	}
+}
+
+
+func TestWAFHostsAndSkips(t *testing.T) {
+	for raw, want := range map[string]string{"App.Example.com:443": "app.example.com", "[2001:db8::1]:8443": "2001:db8::1", "203.0.113.9": "203.0.113.9", "bad_host": "bad_host", "": ""} {
+		if got := wafHost(raw); got != want {
+			t.Errorf("wafHost(%q) = %q, want %q", raw, got, want)
+		}
+	}
+	v6 := wafReq("/")
+	v6.Host = wafHost("[2001:db8::1]")
+	if v := enabledWAF(t, "host-is-ip").evaluate(v6); !v.Enforce {
+		t.Error("IPv6 host not matched")
+	}
+	if !WAFSkipsPath("/_rauth/start?rd=/") || WAFSkipsPath("/_rauth/../.env") || WAFSkipsPath("/app/_rauth/x") {
+		t.Error("WAFSkipsPath must use the cleaned path")
+	}
+	c := DefaultWAFConfig()
+	c.Hosts = []WAFHost{{Host: "*.example.com"}, {Host: "*.sub.example.com", Disabled: true}}
+	w, err := compileWAF(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h, _ := w.hostSetting("a.sub.example.com"); !h.Disabled {
+		t.Error("the most specific wildcard must win")
+	}
+	big := DefaultWAFConfig()
+	vals := make([]string, 64)
+	for j := range vals {
+		vals[j] = strings.Repeat("x", 120) + string(rune('a'+j%26)) + string(rune('a'+j/26))
+	}
+	for i := range 20 { // 20 rules stay under the rule limit, so only the size cap can refuse
+		big.Rules = append(big.Rules, WAFRule{ID: "big-" + string(rune('a'+i)), Name: "R", Mode: WAFModeLog, Action: WAFActionDeny, Match: WAFMatch{URIContains: vals}})
+	}
+	if _, err := NormalizeWAFConfig(big); err == nil {
+		t.Error("an oversized policy was accepted")
+	}
+	cfg := &Config{CloudflareIPRanges: []string{"198.18.0.0/15"}}
+	if !WAFExempt(cfg, "198.18.4.4") {
+		t.Error("configured Cloudflare ranges must be exempt")
 	}
 }

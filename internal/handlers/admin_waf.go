@@ -6,6 +6,7 @@ import (
 	"rauth/internal/core"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/labstack/echo/v5"
@@ -20,18 +21,16 @@ var wafSlug = regexp.MustCompile(`[^a-z0-9]+`)
 
 func wafCustomID(name string, rules []core.WAFRule) string {
 	base := strings.Trim(wafSlug.ReplaceAllString(strings.ToLower(name), "-"), "-")
-	if len(base) > 40 {
-		base = strings.Trim(base[:40], "-")
+	if len(base) > 36 { // "custom-" + 36 + "-99" stays within the 48-character id
+		base = strings.Trim(base[:36], "-")
 	}
 	if base == "" {
 		base = "rule"
 	}
+	taken := func(id string) bool { return slices.ContainsFunc(rules, func(r core.WAFRule) bool { return r.ID == id }) }
 	id := "custom-" + base
-	for n := 2; slices.ContainsFunc(rules, func(r core.WAFRule) bool { return r.ID == id }); n++ {
-		id = "custom-" + base + "-" + string(rune('0'+n%10))
-		if n > 9 {
-			break
-		}
+	for n := 2; taken(id) && n < 100; n++ {
+		id = "custom-" + base + "-" + strconv.Itoa(n)
 	}
 	return id
 }

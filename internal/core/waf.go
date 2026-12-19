@@ -1,13 +1,13 @@
 package core
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
-	"net/url"
-	"path"
+		"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -30,7 +30,7 @@ const (
 	maxWAFValueLength   = 128
 	maxWAFNameLength    = 120
 	wafMethodHeader     = "X-Forwarded-Method"
-	maxWAFInspectLength = 8192
+	maxWAFPolicyBytes   = 128 << 10
 )
 
 var wafRuleID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
@@ -266,6 +266,10 @@ func NormalizeWAFConfig(c WAFConfig) (WAFConfig, error) {
 	if c.Rules == nil {
 		c.Rules = []WAFRule{}
 	}
+	// The policy travels in the signed bundle, which has a hard size limit.
+	if raw, err := json.Marshal(c); err != nil || len(raw) > maxWAFPolicyBytes {
+		return c, fmt.Errorf("the WAF policy is larger than %d KiB; remove values or rules", maxWAFPolicyBytes/1024)
+	}
 	if len(c.Hosts) == 0 {
 		c.Hosts = nil
 	}
@@ -285,12 +289,26 @@ type WAFRequest struct {
 // configured bypass headers, which only a trusted proxy may set.
 func WAFRequestFrom(cfg *Config, r *http.Request) WAFRequest {
 	return WAFRequest{
-		Host:      normalizeRequestHost(r.Header.Get(cfg.AuthBypassHostHeader)),
+		Host:      wafHost(r.Header.Get(cfg.AuthBypassHostHeader)),
 		URI:       r.Header.Get(cfg.AuthBypassURIHeader),
 		Method:    strings.ToUpper(strings.TrimSpace(r.Header.Get(wafMethodHeader))),
 		UserAgent: r.Header.Get("User-Agent"),
 		Header:    r.Header,
 	}
+}
+
+// wafHost keeps any non-empty forwarded host: a name, an IP literal or junk.
+// Unlike bypass matching, an odd host must not skip the WAF.
+func wafHost(raw string) string {
+	if h := normalizeRequestHost(raw); h != "" {
+		return h
+	}
+	h, _, _ := strings.Cut(strings.TrimSpace(raw), ",")
+	h = strings.ToLower(strings.TrimSpace(h))
+	if host, _, err := net.SplitHostPort(h); err == nil {
+		h = host
+	}
+	return strings.Trim(h, "[]")
 }
 
 // WAFVerdict is the outcome for one request. Rule is empty when nothing matched.
@@ -312,14 +330,11 @@ func wafHostMatches(pattern, host string) bool {
 // wafURIVariants returns the lowercased raw URI and up to two decoded forms,
 // so single and double percent-encoding cannot hide a marker.
 func wafURIVariants(raw string) []string {
-	if len(raw) > maxWAFInspectLength {
-		raw = raw[:maxWAFInspectLength]
-	}
 	out := []string{strings.ToLower(raw)}
 	cur := raw
 	for range 2 {
-		next, err := url.PathUnescape(strings.ReplaceAll(cur, "+", " "))
-		if err != nil || next == cur {
+		next := wafUnescape(strings.ReplaceAll(cur, "+", " "))
+		if next == cur {
 			break
 		}
 		cur = next
@@ -328,20 +343,82 @@ func wafURIVariants(raw string) []string {
 	return out
 }
 
+// wafUnescape decodes valid %XX pairs and keeps malformed ones literally, as
+// many backends do, so one bad escape cannot switch decoding off.
+func wafUnescape(s string) string {
+	if !strings.Contains(s, "%") {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] == '%' && i+2 < len(s) {
+			if hi, ok1 := unhex(s[i+1]); ok1 {
+				if lo, ok2 := unhex(s[i+2]); ok2 {
+					b.WriteByte(hi<<4 | lo)
+					i += 2
+					continue
+				}
+			}
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
+func unhex(c byte) (byte, bool) {
+	switch {
+	case '0' <= c && c <= '9':
+		return c - '0', true
+	case 'a' <= c && c <= 'f':
+		return c - 'a' + 10, true
+	case 'A' <= c && c <= 'F':
+		return c - 'A' + 10, true
+	}
+	return 0, false
+}
+
 func wafPath(uri string) string {
 	p, _, _ := strings.Cut(uri, "?")
 	p, _, _ = strings.Cut(p, "#")
+	// Absolute-form request targets carry scheme and authority before the path.
+	if lower := strings.ToLower(p); strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+		rest := p[strings.Index(p, "//")+2:]
+		if i := strings.IndexByte(rest, '/'); i >= 0 {
+			p = rest[i:]
+		} else {
+			p = "/"
+		}
+	}
 	for range 2 { // same depth as wafURIVariants, so %252e cannot hide a dot
-		decoded, err := url.PathUnescape(p)
-		if err != nil || decoded == p {
+		decoded := wafUnescape(p)
+		if decoded == p {
 			break
 		}
 		p = decoded
 	}
+	// Matrix parameters ("/.env;v=1", "/x.php;jsessionid=1") end a segment's name.
+	segments := strings.Split(p, "/")
+	for i, seg := range segments {
+		segments[i], _, _ = strings.Cut(seg, ";")
+	}
+	p = strings.Join(segments, "/")
 	if !strings.HasPrefix(p, "/") {
 		p = "/" + p
 	}
-	return strings.ToLower(path.Clean(p))
+	return strings.ToLower(path.Clean(strings.ReplaceAll(p, "\\", "/")))
+}
+
+// wafExtensions returns the extension of every path segment, so PATH_INFO
+// style "/shell.php/extra" still shows ".php".
+func wafExtensions(reqPath string) []string {
+	var out []string
+	for seg := range strings.SplitSeq(reqPath, "/") {
+		if ext := path.Ext(seg); ext != "" {
+			out = append(out, ext)
+		}
+	}
+	return out
 }
 
 func containsAny(haystacks []string, needles []string) bool {
@@ -363,7 +440,7 @@ func (m WAFMatch) matches(req WAFRequest, reqPath string, uris []string) bool {
 	}) {
 		return false
 	}
-	if len(m.Extensions) > 0 && !slices.Contains(m.Extensions, path.Ext(reqPath)) {
+	if len(m.Extensions) > 0 && !slices.ContainsFunc(wafExtensions(reqPath), func(e string) bool { return slices.Contains(m.Extensions, e) }) {
 		return false
 	}
 	if len(m.URIContains) > 0 && !containsAny(uris, m.URIContains) {
@@ -395,6 +472,10 @@ func (m WAFMatch) matches(req WAFRequest, reqPath string, uris []string) bool {
 	return true
 }
 
+// WAFSkipsPath reports RAuth's own handoff routes, which the WAF never gates.
+// It uses the cleaned path, so "/_rauth/../.env" is not skipped.
+func WAFSkipsPath(uri string) bool { return strings.HasPrefix(wafPath(uri), "/_rauth/") }
+
 // compiledWAF is an immutable, validated WAF policy.
 type compiledWAF struct {
 	cfg   WAFConfig
@@ -417,12 +498,15 @@ func (w *compiledWAF) hostSetting(host string) (WAFHost, bool) {
 	if h, ok := w.hosts[host]; ok {
 		return h, true
 	}
+	var best WAFHost
+	found := false
 	for _, h := range w.cfg.Hosts {
-		if strings.HasPrefix(h.Host, "*.") && wafHostMatches(h.Host, host) {
-			return h, true
+		// The most specific wildcard wins, whatever order they were saved in.
+		if strings.HasPrefix(h.Host, "*.") && wafHostMatches(h.Host, host) && len(h.Host) > len(best.Host) {
+			best, found = h, true
 		}
 	}
-	return WAFHost{}, false
+	return best, found
 }
 
 // evaluate returns the first enforced match, after recording log-mode matches.
@@ -468,6 +552,9 @@ func WAFExempt(cfg *Config, clientIP string) bool {
 		return true
 	}
 	if privateNetworkLabel(parsed) != "" || IsCloudflareIP(clientIP) {
+		return true
+	}
+	if cfg != nil && len(cfg.CloudflareIPRanges) > 0 && cfg.IsIPAllowed(clientIP, cfg.CloudflareIPRanges) {
 		return true
 	}
 	return cfg != nil && cfg.IsTrustedProxyPeer(net.JoinHostPort(clientIP, "0"))

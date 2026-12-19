@@ -613,6 +613,9 @@ func setupRoutesWithStats(e *echo.Echo, cfg *core.Config, worker bool, readStatu
 	e.GET("/_rauth/start", authHandler.SSOStart)
 	e.GET(handlers.WAFChallengePath, authHandler.WAFChallenge)
 	e.POST(handlers.WAFChallengePath, authHandler.WAFChallenge)
+	// App hosts route only /_rauth/ to RAuth, so the challenge scripts live there.
+	e.GET("/_rauth/challenge.js", embeddedScript("static/js/waf-challenge.js"))
+	e.GET("/_rauth/pow-worker.js", embeddedScript("static/js/pow-worker.js"))
 	e.GET("/_rauth/authorize", authHandler.SSOAuthorize)
 	e.GET("/_rauth/callback", authHandler.SSOCallback)
 	e.GET("/_rauth/logout", authHandler.SSOLogoutPage)
@@ -984,4 +987,16 @@ func clientIPFromXFF(hops []string, isTrustedProxy func(string) bool) string {
 		}
 	}
 	return rightmost
+}
+
+// embeddedScript serves one embedded JavaScript file, read once at startup.
+func embeddedScript(name string) echo.HandlerFunc {
+	body, err := staticFS.ReadFile(name)
+	if err != nil {
+		panic("missing embedded script " + name)
+	}
+	return func(c *echo.Context) error {
+		c.Response().Header().Set("Cache-Control", "public, max-age=3600")
+		return c.Blob(http.StatusOK, "text/javascript; charset=utf-8", body)
+	}
 }

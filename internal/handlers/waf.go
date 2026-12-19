@@ -37,7 +37,7 @@ func (h *AuthHandler) wafDecision(c *echo.Context, clientIP string) error {
 		return errWAFContinue
 	}
 	wreq := core.WAFRequestFrom(h.Cfg, req)
-	if wreq.Host == "" || strings.HasPrefix(wreq.URI, "/_rauth/") {
+	if wreq.Host == "" || core.WAFSkipsPath(wreq.URI) {
 		return errWAFContinue
 	}
 	verdict, err := core.EvaluateWAF(req.Context(), wreq)
@@ -98,8 +98,20 @@ func (h *AuthHandler) wafChallengeRedirect(c *echo.Context, back string) (bool, 
 	return true, c.Redirect(http.StatusFound, WAFChallengePath+"?rd="+url.QueryEscape(back))
 }
 
-// wafReturn accepts only a local path, never another origin.
-func wafReturn(rd string) string {
+// wafReturn accepts a local path, or an absolute URL the login redirect
+// check accepts (an allowed host), never anything else.
+func (h *AuthHandler) wafReturn(rd string) string {
+	if strings.HasPrefix(rd, "http://") || strings.HasPrefix(rd, "https://") {
+		if !strings.ContainsFunc(rd, func(r rune) bool { return r < 0x20 || r == 0x7f || r == '\\' }) && core.ValidateRedirectURL(rd, "", "", h.Cfg) == rd {
+			return rd
+		}
+		return "/"
+	}
+	return wafLocalReturn(rd)
+}
+
+// wafLocalReturn accepts only a local path, never another origin.
+func wafLocalReturn(rd string) string {
 	// Browsers drop tabs and newlines and read "\" as "/", so "/\t/evil" or
 	// "/\\evil" would leave the origin: refuse every control character and backslash.
 	if !strings.HasPrefix(rd, "/") || strings.HasPrefix(rd, "//") || strings.ContainsFunc(rd, func(r rune) bool { return r < 0x20 || r == 0x7f || r == '\\' }) {
@@ -111,7 +123,11 @@ func wafReturn(rd string) string {
 // WAFChallenge shows (GET) and checks (POST) the WAF proof-of-work challenge.
 func (h *AuthHandler) WAFChallenge(c *echo.Context) error {
 	ip := c.RealIP()
-	rd := wafReturn(c.QueryParam("rd"))
+	rd := c.QueryParam("rd")
+	if c.Request().Method == http.MethodPost {
+		rd = c.FormValue("rd") // a hidden field keeps "&" inside rd intact
+	}
+	rd = h.wafReturn(rd)
 	if exceeded, _, err := core.ReserveRateLimitAttempt("waf_challenge:"+core.RateLimitIP(ip), 60, 600); err == nil && exceeded {
 		return echo.NewHTTPError(http.StatusTooManyRequests, "Too many attempts; retry later")
 	}

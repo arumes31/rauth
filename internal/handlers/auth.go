@@ -390,7 +390,13 @@ func (h *AuthHandler) Login(c *echo.Context) error {
 	}
 
 	if c.Request().Method == http.MethodGet {
-		if redirected, err := h.wafChallengeRedirect(c, c.Request().URL.RequestURI()); redirected {
+		// Return straight to the app after the challenge: a signed-in or
+		// public visitor would otherwise be left on the sign-in form.
+		back := c.Request().URL.RequestURI()
+		if rd := getRD(c); rd != "" && core.ValidateRedirectURL(rd, "", "", h.Cfg) == rd {
+			back = rd
+		}
+		if redirected, err := h.wafChallengeRedirect(c, back); redirected {
 			return err
 		}
 		return h.loginPage(c, http.StatusOK, map[string]interface{}{"csrf": c.Get("csrf"), "rd": getRD(c)})

@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"rauth/internal/core"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -69,6 +68,7 @@ func solveWAF(challenge string, need int) string {
 func TestWAFChallengeFlow(t *testing.T) {
 	cfg := wafTestConfig(t, map[string]string{"scanner-paths": core.WAFActionChallenge})
 	cfg.TrustXRealIP = true
+	cfg.AllowedHosts = []string{"app.example.com"}
 	h := &AuthHandler{Cfg: cfg}
 	const client = "203.0.113.77"
 
@@ -94,7 +94,7 @@ func TestWAFChallengeFlow(t *testing.T) {
 	require.NoError(t, h.Login(c))
 	require.Equal(t, http.StatusFound, rec.Code)
 	loc := rec.Header().Get("Location")
-	require.True(t, strings.HasPrefix(loc, WAFChallengePath+"?rd="), loc)
+	require.Equal(t, WAFChallengePath+"?rd="+url.QueryEscape("https://app.example.com/"), loc, "returns straight to the app")
 
 	// A wrong answer keeps the challenge; a right one grants the pass.
 	renderer := &mockRenderer{}
@@ -107,8 +107,8 @@ func TestWAFChallengeFlow(t *testing.T) {
 	rd, _ := url.Parse(loc)
 
 	post := func(solution string) (int, string) {
-		form := url.Values{"pow_challenge": {challenge}, "pow_solution": {solution}}
-		c, rec := createTestContext(e, http.MethodPost, WAFChallengePath+"?"+rd.RawQuery, form)
+		form := url.Values{"pow_challenge": {challenge}, "pow_solution": {solution}, "rd": {rd.Query().Get("rd")}}
+		c, rec := createTestContext(e, http.MethodPost, WAFChallengePath, form)
 		c.Request().Header.Set("X-Real-IP", client)
 		c.Request().RemoteAddr = "10.0.0.2:5555"
 		require.NoError(t, h.WAFChallenge(c))
@@ -124,7 +124,7 @@ func TestWAFChallengeFlow(t *testing.T) {
 	challenge = saved
 	code, back := post(solveWAF(challenge, cfg.WAFChallengeDifficulty))
 	require.Equal(t, http.StatusSeeOther, code)
-	require.Equal(t, "/rauthlogin?rd=https%3A%2F%2Fapp.example.com%2F", back)
+	require.Equal(t, "https://app.example.com/", back)
 	replayed, _ := post(solveWAF(challenge, cfg.WAFChallengeDifficulty))
 	require.Equal(t, http.StatusOK, replayed, "a used challenge cannot be replayed")
 
@@ -148,7 +148,8 @@ func TestWAFDenyAndChallengeReturnTarget(t *testing.T) {
 	require.NoError(t, h.Validate(c))
 	require.Equal(t, http.StatusForbidden, rec.Code)
 
-	for in, want := range map[string]string{"/x?y=1": "/x?y=1", "//evil.example": "/", "https://evil.example": "/", "/\\evil": "/", "": "/", "/\t/evil.example": "/", "/a\\..\\b": "/", "/x\x01": "/", "/_rauth/start?rd=%2Fapp": "/_rauth/start?rd=%2Fapp"} {
-		require.Equal(t, want, wafReturn(in), in)
+	cfg.AllowedHosts = []string{"app.example.com"}
+	for in, want := range map[string]string{"https://app.example.com/x?a=1&b=2": "https://app.example.com/x?a=1&b=2", "https://evil.example/": "/", "https://app.example.com/\\x": "/", "/x?y=1": "/x?y=1", "//evil.example": "/", "/\\evil": "/", "": "/", "/\t/evil.example": "/", "/a\\..\\b": "/", "/x\x01": "/", "/_rauth/start?rd=%2Fapp": "/_rauth/start?rd=%2Fapp"} {
+		require.Equal(t, want, h.wafReturn(in), in)
 	}
 }
