@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,7 +22,6 @@ const (
 
 // wafTarpitTime is how long one tarpit drips (a var for tests).
 var wafTarpitTime = 20 * time.Second
-
 
 var wafTarpits = struct {
 	sync.Mutex
@@ -54,10 +54,10 @@ func releaseTarpit(bucket string) {
 // bounded per node and per client, so a tarpit can never exhaust the server.
 func (h *AuthHandler) WAFTrap(c *echo.Context) error {
 	ip := c.RealIP()
-	if core.WAFExempt(h.Cfg, ip) {
+	if core.WAFExempt(h.Cfg, ip) || h.Cfg.IsTailscaleBypassSource(ip, c.Request().RemoteAddr) {
 		return c.NoContent(http.StatusNotFound)
 	}
-	score := core.WAFScoreFor(c.Request().Context(), "")
+	score := core.WAFScoreFor(c.Request().Context(), strings.ToLower(c.Request().Host))
 	if score.Enabled {
 		core.WAFDecisionsTotal.WithLabelValues("trap", "score").Inc()
 		if core.AddWAFScore(ip, core.WAFPointsTrap, "trap") >= float64(score.BanAt) {

@@ -70,7 +70,7 @@ Each client network (IPv4 address or IPv6 /64) earns points on the node that see
 
 ## Trap link and tarpit
 
-The login page carries a link hidden from people and assistive technology, and `/robots.txt` disallows `/_rauth/`. A client that still requests `/_rauth/t/…` earns 30 points (a ban at the default threshold) and is held for 20 seconds with a slow trickle. At most 32 tarpits run per node and 2 per client network; beyond that the trap answers 404 at once. Private, Tailscale, proxy and Cloudflare addresses are never scored.
+The login page carries a link hidden from people and assistive technology, and `/robots.txt` disallows `/_rauth/`. A client that still requests `/_rauth/t/…` earns 30 points (a ban at the default threshold) and is held for 20 seconds with a slow trickle. At most 32 tarpits run per node and 2 per client network; beyond that the trap answers 404 at once. Private, Tailscale, proxy and Cloudflare addresses are never scored. Security scanners and spiders (ZAP, Burp, katana) follow hidden links: run them from a private or Tailscale address, or unban your address afterwards.
 
 ## Proxy and upgrade notes
 

@@ -264,3 +264,13 @@ func TestWAFTrapBansAndTarpitIsBounded(t *testing.T) {
 	releaseTarpit(bucket)
 	releaseTarpit(bucket)
 }
+
+func TestWAFTrapIgnoresExemptClients(t *testing.T) {
+	cfg := wafTestConfig(t, nil)
+	h := &AuthHandler{Cfg: cfg}
+	c, rec := createTestContext(echo.New(), http.MethodGet, WAFTrapPath+"admin", nil)
+	c.Request().RemoteAddr = "192.168.1.20:5555"
+	require.NoError(t, h.WAFTrap(c))
+	require.Equal(t, http.StatusNotFound, rec.Code)
+	require.Zero(t, core.WAFScoreOf("192.168.1.20"))
+}
