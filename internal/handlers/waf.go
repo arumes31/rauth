@@ -101,20 +101,28 @@ func (h *AuthHandler) wafChallengeRedirect(c *echo.Context, back string) (bool, 
 // wafReturn accepts a local path, or an absolute URL the login redirect
 // check accepts (an allowed host), never anything else.
 func (h *AuthHandler) wafReturn(rd string) string {
-	if strings.HasPrefix(rd, "http://") || strings.HasPrefix(rd, "https://") {
-		if !strings.ContainsFunc(rd, func(r rune) bool { return r < 0x20 || r == 0x7f || r == '\\' }) && core.ValidateRedirectURL(rd, "", "", h.Cfg) == rd {
-			return rd
-		}
+	if wafBadReturnChar(rd) {
 		return "/"
+	}
+	if strings.HasPrefix(rd, "http://") || strings.HasPrefix(rd, "https://") {
+		u, err := url.Parse(rd)
+		if err != nil || u.User != nil || !h.Cfg.IsAllowedHost(u.Hostname()) {
+			return "/"
+		}
+		return u.String()
 	}
 	return wafLocalReturn(rd)
 }
 
+// Browsers drop tabs and newlines and read "\" as "/", so "/\t/evil" or
+// "/\\evil" would leave the origin: refuse every control character and backslash.
+func wafBadReturnChar(rd string) bool {
+	return strings.ContainsFunc(rd, func(r rune) bool { return r < 0x20 || r == 0x7f || r == '\\' })
+}
+
 // wafLocalReturn accepts only a local path, never another origin.
 func wafLocalReturn(rd string) string {
-	// Browsers drop tabs and newlines and read "\" as "/", so "/\t/evil" or
-	// "/\\evil" would leave the origin: refuse every control character and backslash.
-	if !strings.HasPrefix(rd, "/") || strings.HasPrefix(rd, "//") || strings.ContainsFunc(rd, func(r rune) bool { return r < 0x20 || r == 0x7f || r == '\\' }) {
+	if rd == "" || rd[0] != '/' || (len(rd) > 1 && (rd[1] == '/' || rd[1] == '\\')) || wafBadReturnChar(rd) {
 		return "/"
 	}
 	return rd

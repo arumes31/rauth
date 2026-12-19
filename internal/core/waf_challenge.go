@@ -74,7 +74,7 @@ func EvaluateWAF(ctx context.Context, req WAFRequest) (v WAFVerdict, err error) 
 		WAFEvalSeconds.Observe(elapsed.Seconds())
 		if elapsed > WAFTimeBudget {
 			WAFDecisionsTotal.WithLabelValues("", "slow").Inc()
-			slog.Warn("WAF evaluation exceeded its time budget", "elapsed", elapsed, "host", req.Host)
+			slog.Warn("WAF evaluation exceeded its time budget", "elapsed", elapsed)
 		}
 	}()
 	return EvaluateWAFForContext(ctx, req), nil
