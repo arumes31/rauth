@@ -3,8 +3,8 @@ package core
 import (
 	"cmp"
 	"log/slog"
-	"slices"
 	"math"
+	"slices"
 	"sync"
 	"time"
 )

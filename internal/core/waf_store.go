@@ -178,9 +178,6 @@ func WAFScoreFor(ctx context.Context, host string) WAFScore {
 	if h, _ := activeWAF.Load().hostSetting(host); h.Disabled {
 		return WAFScore{}
 	}
-	if snapshot, ok := PolicySnapshotFromContext(ctx); ok {
-		return snapshot.waf.cfg.score()
-	}
 	return activeWAF.Load().cfg.score()
 }
 

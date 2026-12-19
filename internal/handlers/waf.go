@@ -132,7 +132,11 @@ func (h *AuthHandler) wafScore(c *echo.Context, clientIP string, score core.WAFS
 	}
 	current = math.Round(current) // seconds of decay must not keep 3 x 10 points under 30
 	if current >= float64(score.BanAt) {
-		if _, err := core.BanWAFClient(clientIP, verdict.Rule); err == nil {
+		reason := verdict.Rule
+		if reason == "" {
+			reason = "score"
+		}
+		if _, err := core.BanWAFClient(clientIP, reason); err == nil {
 			return true, denyRequestPolicy(c, "waf_banned")
 		}
 	}

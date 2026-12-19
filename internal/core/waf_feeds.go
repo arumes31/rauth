@@ -73,16 +73,16 @@ var wafFeedRules = []struct {
 	// R8: a User-Agent claiming a search engine from an address outside that
 	// engine's published list is a fake crawler (+20 points).
 	{"fake-googlebot", "Fake Googlebot", WAFActionScore, true, []WAFFeedPreset{
-		{"WAF: Googlebot addresses", "https://developers.google.com/static/search/apis/ipranges/googlebot.json", 1440},
+		{"WAF: Googlebot addresses", "https://developers.google.com/static/search/apis/ipranges/googlebot.json", 360},
 	}, "googlebot"},
 	{"fake-bingbot", "Fake Bingbot", WAFActionScore, true, []WAFFeedPreset{
-		{"WAF: Bingbot addresses", "https://www.bing.com/toolbox/bingbot.json", 1440},
+		{"WAF: Bingbot addresses", "https://www.bing.com/toolbox/bingbot.json", 360},
 	}, "bingbot"},
 	{"fake-applebot", "Fake Applebot", WAFActionScore, true, []WAFFeedPreset{
-		{"WAF: Applebot addresses", "https://search.developer.apple.com/applebot.json", 1440},
+		{"WAF: Applebot addresses", "https://search.developer.apple.com/applebot.json", 360},
 	}, "applebot"},
 	{"fake-duckduckbot", "Fake DuckDuckBot", WAFActionScore, true, []WAFFeedPreset{
-		{"WAF: DuckDuckBot addresses", "https://duckduckgo.com/duckduckbot.json", 1440},
+		{"WAF: DuckDuckBot addresses", "https://duckduckgo.com/duckduckbot.json", 360},
 	}, "duckduckbot"},
 	{"feed-feodo", "abuse.ch Feodo Tracker (botnet C2)", WAFActionDeny, false, []WAFFeedPreset{
 		{"WAF: Feodo Tracker", "https://feodotracker.abuse.ch/downloads/ipblocklist.txt", 60},

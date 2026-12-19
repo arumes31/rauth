@@ -31,19 +31,19 @@ func parseFeed(body []byte, allowEmpty bool) (*compiledIPFeed, []byte, error) {
 	index := &compiledIPFeed{prefixes: map[int]map[netip.Addr]struct{}{}}
 	// Search engines publish their crawler ranges as JSON
 	// ({"prefixes":[{"ipv4Prefix":"..."}]}); read those prefixes as lines.
-	if trimmed := bytes.TrimSpace(body); bytes.HasPrefix(trimmed, []byte("{")) {
+	if trimmed := bytes.TrimSpace(bytes.TrimPrefix(body, []byte("\ufeff"))); bytes.HasPrefix(trimmed, []byte("{")) {
 		var doc struct {
 			Prefixes []struct {
 				IPv4 string `json:"ipv4Prefix"`
 				IPv6 string `json:"ipv6Prefix"`
 			} `json:"prefixes"`
 		}
-		if err := json.Unmarshal(trimmed, &doc); err != nil {
+		if err := json.Unmarshal(trimmed, &doc); err != nil || doc.Prefixes == nil {
 			return nil, nil, errors.New("feed JSON is not a prefix list")
 		}
 		var lines []string
 		for _, p := range doc.Prefixes {
-			lines = append(lines, p.IPv4+p.IPv6)
+			lines = append(lines, p.IPv4, p.IPv6) // empty fields are skipped as blank lines
 		}
 		body = []byte(strings.Join(lines, "\n"))
 	}

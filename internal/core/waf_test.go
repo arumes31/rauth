@@ -1,13 +1,13 @@
 package core
 
 import (
-	"time"
-	"fmt"
 	"context"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 )
 
 func enabledWAF(t *testing.T, ids ...string) *compiledWAF {
@@ -216,7 +216,6 @@ func TestWAFExemptAndKillSwitch(t *testing.T) {
 	}
 }
 
-
 func TestWAFHostsAndSkips(t *testing.T) {
 	for raw, want := range map[string]string{"App.Example.com:443": "app.example.com", "[2001:db8::1]:8443": "2001:db8::1", "203.0.113.9": "203.0.113.9", "bad_host": "bad_host", "": ""} {
 		if got := wafHost(raw); got != want {
@@ -345,7 +344,6 @@ func TestWAFScoreDecayAndTraits(t *testing.T) {
 	}
 }
 
-
 func TestWAFScorePruneKeepsHighScores(t *testing.T) {
 	wafScores.Lock()
 	saved := wafScores.m
@@ -364,7 +362,6 @@ func TestWAFScorePruneKeepsHighScores(t *testing.T) {
 	}
 }
 
-
 func TestWAFScoreActionCollectsWithoutEnforcing(t *testing.T) {
 	c := DefaultWAFConfig()
 	c.Rules = append(c.Rules, WAFRule{ID: "dc", Name: "dc", Enabled: true, Mode: WAFModeEnforce, Action: WAFActionScore, Match: WAFMatch{Methods: []string{"GET"}}})
@@ -379,11 +376,10 @@ func TestWAFScoreActionCollectsWithoutEnforcing(t *testing.T) {
 	}
 }
 
-
 func TestWAFFakeCrawler(t *testing.T) {
-	index, _, err := parseFeed([]byte(`{"creationTime":"x","prefixes":[{"ipv4Prefix":"66.249.64.0/27"},{"ipv6Prefix":"2001:4860:4801:10::/64"}]}`), false)
-	if err != nil || index.count != 2 {
-		t.Fatalf("JSON feed: %v", err)
+	index, _, err := parseFeed([]byte(`{"creationTime":"x","prefixes":[{"ipv4Prefix":"66.249.64.0/27"},{"ipv6Prefix":"2001:4860:4801:10::/64"},{"ipv4Prefix":"66.249.65.0/27","ipv6Prefix":"2001:4860:4801:11::/64"}]}`), false)
+	if err != nil || index.count != 4 {
+		t.Fatalf("JSON feed: %v (%d entries)", err, index.count)
 	}
 	w := enabledWAF(t)
 	var googleFeed string

@@ -28,13 +28,13 @@ const (
 
 // WAF limits keep the signed policy small and matching cheap.
 const (
-	maxWAFRules         = 64
-	maxWAFHosts         = 128
-	maxWAFValues        = 64
-	maxWAFValueLength   = 128
-	maxWAFNameLength    = 120
-	wafMethodHeader     = "X-Forwarded-Method"
-	maxWAFPolicyBytes   = 128 << 10
+	maxWAFRules       = 64
+	maxWAFHosts       = 128
+	maxWAFValues      = 64
+	maxWAFValueLength = 128
+	maxWAFNameLength  = 120
+	wafMethodHeader   = "X-Forwarded-Method"
+	maxWAFPolicyBytes = 128 << 10
 )
 
 var wafRuleID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
@@ -371,7 +371,7 @@ type WAFVerdict struct {
 	Action     string
 	Enforce    bool
 	FailClosed bool
-	Logged     []string // log-mode rules that matched
+	Logged     []string      // log-mode rules that matched
 	Scored     []WAFScoreHit // enforced score-only rules that matched
 }
 
