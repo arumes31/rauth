@@ -236,3 +236,31 @@ func TestWAFNonSolvingClientIsNotBanned(t *testing.T) {
 		require.Equal(t, http.StatusUnauthorized, code, "challenged, never banned")
 	}
 }
+
+func TestWAFTrapBansAndTarpitIsBounded(t *testing.T) {
+	cfg := wafTestConfig(t, nil)
+	cfg.TrustXRealIP = true
+	h := &AuthHandler{Cfg: cfg}
+	saved := wafTarpitTime
+	wafTarpitTime = 10 * time.Millisecond
+	t.Cleanup(func() { wafTarpitTime = saved })
+	const client = "203.0.113.152"
+	t.Cleanup(func() { _ = core.UnbanWAFClient(client) })
+	e := echo.New()
+	e.IPExtractor = echo.ExtractIPFromRealIPHeader()
+	c, rec := createTestContext(e, http.MethodGet, WAFTrapPath+"admin", nil)
+	c.Request().Header.Set("X-Real-IP", client)
+	c.Request().RemoteAddr = "10.0.0.2:5555"
+	require.NoError(t, h.WAFTrap(c))
+	require.Equal(t, http.StatusOK, rec.Code)
+	banned, err := core.WAFBanned(client)
+	require.NoError(t, err)
+	require.True(t, banned, "the trap's 30 points reach the ban threshold")
+
+	bucket := core.RateLimitIP("198.51.100.200")
+	require.True(t, acquireTarpit(bucket))
+	require.True(t, acquireTarpit(bucket))
+	require.False(t, acquireTarpit(bucket), "two tarpits per network")
+	releaseTarpit(bucket)
+	releaseTarpit(bucket)
+}
