@@ -52,6 +52,8 @@ type WAFMatch struct {
 	HostIsIP          bool     `json:"host_is_ip,omitempty"`
 	// Feeds are IP feed IDs; the client address must be listed in one.
 	Feeds []string `json:"feeds,omitempty"`
+	// NotInFeeds requires the client in none of these feeds (all loaded).
+	NotInFeeds []string `json:"not_in_feeds,omitempty"`
 }
 
 // WAFRule is one global rule. Hosts limits it to those hosts (exact or
@@ -65,6 +67,8 @@ type WAFRule struct {
 	Action  string   `json:"action"`
 	Hosts   []string `json:"hosts,omitempty"`
 	Match   WAFMatch `json:"match"`
+	// Points a score-only rule adds (1-100; 5 when unset). Schema 5.
+	Points int `json:"points,omitempty"`
 }
 
 // WAFHost adjusts the global rules for one host.
@@ -116,7 +120,7 @@ func DefaultWAFConfig() WAFConfig {
 
 func (m WAFMatch) empty() bool {
 	return len(m.PathPrefixes) == 0 && len(m.Extensions) == 0 && len(m.URIContains) == 0 && len(m.Methods) == 0 &&
-		len(m.UserAgentContains) == 0 && !m.UserAgentEmpty && len(m.HeadersMissing) == 0 && !m.HostIsIP && len(m.Feeds) == 0
+		len(m.UserAgentContains) == 0 && !m.UserAgentEmpty && len(m.HeadersMissing) == 0 && !m.HostIsIP && len(m.Feeds) == 0 && len(m.NotInFeeds) == 0
 }
 
 func normalizeWAFValues(field string, values []string, norm func(string) (string, error)) ([]string, error) {
@@ -203,6 +207,15 @@ func normalizeWAFMatch(m WAFMatch) (WAFMatch, error) {
 	}); err != nil {
 		return m, err
 	}
+	if m.NotInFeeds, err = normalizeWAFValues("not in feeds", m.NotInFeeds, func(v string) (string, error) {
+		id, err := uuid.Parse(v)
+		if err != nil {
+			return "", errors.New("a feed is an IP feed id")
+		}
+		return id.String(), nil
+	}); err != nil {
+		return m, err
+	}
 	if m.empty() {
 		return m, errors.New("a rule needs at least one condition")
 	}
@@ -249,6 +262,12 @@ func NormalizeWAFConfig(c WAFConfig) (WAFConfig, error) {
 		}
 		if r.Action != WAFActionChallenge && r.Action != WAFActionDeny && r.Action != WAFActionScore {
 			return c, fmt.Errorf("WAF rule %s: invalid action", r.ID)
+		}
+		if r.Points < 0 || r.Points > 100 {
+			return c, fmt.Errorf("WAF rule %s: points must be 0 to 100", r.ID)
+		}
+		if r.Action == WAFActionScore && r.Points == 0 {
+			r.Points = 5
 		}
 		hosts, err := normalizeWAFValues("hosts", r.Hosts, normalizeWAFHost)
 		if err != nil {
@@ -340,6 +359,12 @@ func wafHost(raw string) string {
 	return strings.Trim(h, "[]")
 }
 
+// WAFScoreHit is a matched score-only rule and its points.
+type WAFScoreHit struct {
+	Rule   string
+	Points int
+}
+
 // WAFVerdict is the outcome for one request. Rule is empty when nothing matched.
 type WAFVerdict struct {
 	Rule       string
@@ -347,7 +372,7 @@ type WAFVerdict struct {
 	Enforce    bool
 	FailClosed bool
 	Logged     []string // log-mode rules that matched
-	Scored     []string // enforced score-only rules that matched
+	Scored     []WAFScoreHit // enforced score-only rules that matched
 }
 
 func wafHostMatches(pattern, host string) bool {
@@ -493,6 +518,9 @@ func (m WAFMatch) matches(req WAFRequest, reqPath string, uris []string) bool {
 	if len(m.Feeds) > 0 && !wafFeedMatch(req.feeds, m.Feeds, req.ClientIP) {
 		return false
 	}
+	if len(m.NotInFeeds) > 0 && !wafFeedNotListed(req.feeds, m.NotInFeeds, req.ClientIP) {
+		return false
+	}
 	if m.HostIsIP {
 		host := req.Host
 		if h, _, err := net.SplitHostPort(host); err == nil {
@@ -577,7 +605,7 @@ func (w *compiledWAF) evaluate(req WAFRequest) WAFVerdict {
 			continue
 		}
 		if r.Action == WAFActionScore {
-			v.Scored = append(v.Scored, r.ID)
+			v.Scored = append(v.Scored, WAFScoreHit{Rule: r.ID, Points: r.Points})
 			continue
 		}
 		v.Rule, v.Action, v.Enforce = r.ID, r.Action, true

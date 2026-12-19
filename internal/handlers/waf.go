@@ -43,7 +43,7 @@ func (h *AuthHandler) wafDecision(c *echo.Context, clientIP string) error {
 	if wreq.Host == "" || core.WAFSkipsPath(wreq.URI) {
 		return errWAFContinue
 	}
-	score := core.WAFScoreFor(req.Context())
+	score := core.WAFScoreFor(req.Context(), wreq.Host)
 	if score.Enabled {
 		// A counter outage skips the ban check: bans fail open.
 		if banned, err := core.WAFBanned(clientIP); err == nil && banned {
@@ -108,10 +108,10 @@ func (h *AuthHandler) wafFailure(c *echo.Context, verdict core.WAFVerdict, err e
 // wafScore adds the verdict's points and bans at the ban threshold (done). At
 // the challenge threshold an otherwise clean request is challenged.
 func (h *AuthHandler) wafScore(c *echo.Context, clientIP string, score core.WAFScore, verdict *core.WAFVerdict) (bool, error) {
-	for _, id := range verdict.Scored {
-		// Static traits such as a datacenter network count once per window.
-		core.AddWAFScore(clientIP, core.WAFPointsDatacenter, "rule:"+id)
-		core.WAFDecisionsTotal.WithLabelValues(id, "score").Inc()
+	for _, hit := range verdict.Scored {
+		// Static traits (a datacenter network, a fake crawler) count once per window.
+		core.AddWAFScore(clientIP, hit.Points, "rule:"+hit.Rule)
+		core.WAFDecisionsTotal.WithLabelValues(hit.Rule, "score").Inc()
 	}
 	var current float64
 	switch {
@@ -119,7 +119,8 @@ func (h *AuthHandler) wafScore(c *echo.Context, clientIP string, score core.WAFS
 		current = core.AddWAFScore(clientIP, core.WAFPointsDenyRule, "")
 	case verdict.Enforce:
 		// A client that solved the challenge is not punished again for it.
-		if passed, err := core.WAFPassed(clientIP); err == nil && passed {
+		// An outage (err) adds nothing either: the pass may well exist.
+		if passed, err := core.WAFPassed(clientIP); err != nil || passed {
 			current = core.WAFScoreOf(clientIP)
 		} else {
 			// Once per rule and window: a client that cannot solve (an API, a

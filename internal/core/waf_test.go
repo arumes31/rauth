@@ -50,7 +50,7 @@ func TestBuiltinWAFRulesAreValidAndDisabled(t *testing.T) {
 		t.Fatalf("default config: %+v", c)
 	}
 	for _, r := range c.Rules {
-		if len(r.Match.Feeds) > 0 { // feed rules are checked in TestWAFFeedRules
+		if len(r.Match.Feeds)+len(r.Match.NotInFeeds) > 0 { // feed rules are checked in TestWAFFeedRules
 			continue
 		}
 		if r.Enabled || !r.Builtin || r.Action != WAFActionChallenge || r.Mode != WAFModeEnforce {
@@ -374,7 +374,38 @@ func TestWAFScoreActionCollectsWithoutEnforcing(t *testing.T) {
 	}
 	req := wafReq("/")
 	req.Method = "GET"
-	if v := w.evaluate(req); v.Enforce || len(v.Scored) != 1 || v.Scored[0] != "dc" {
+	if v := w.evaluate(req); v.Enforce || len(v.Scored) != 1 || v.Scored[0] != (WAFScoreHit{Rule: "dc", Points: 5}) {
 		t.Fatalf("score rule: %+v", v)
+	}
+}
+
+
+func TestWAFFakeCrawler(t *testing.T) {
+	index, _, err := parseFeed([]byte(`{"creationTime":"x","prefixes":[{"ipv4Prefix":"66.249.64.0/27"},{"ipv6Prefix":"2001:4860:4801:10::/64"}]}`), false)
+	if err != nil || index.count != 2 {
+		t.Fatalf("JSON feed: %v", err)
+	}
+	w := enabledWAF(t)
+	var googleFeed string
+	for _, f := range wafFeedRules {
+		if f.id == "fake-googlebot" {
+			googleFeed = f.feeds[0].ID()
+		}
+	}
+	req := wafReq("/", "User-Agent", "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)")
+	req.feeds = &feedSnapshot{indexes: map[string]*compiledIPFeed{googleFeed: index}}
+	req.ClientIP = netip.MustParseAddr("203.0.113.5")
+	v := w.evaluate(req)
+	if len(v.Scored) == 0 || v.Scored[0] != (WAFScoreHit{Rule: "fake-googlebot", Points: WAFPointsFakeCrawler}) {
+		t.Fatalf("fake Googlebot not scored: %+v", v)
+	}
+	req.ClientIP = netip.MustParseAddr("66.249.64.10")
+	if v := w.evaluate(req); len(v.Scored) != 0 {
+		t.Fatalf("real Googlebot scored: %+v", v)
+	}
+	req.feeds = &feedSnapshot{indexes: map[string]*compiledIPFeed{}}
+	req.ClientIP = netip.MustParseAddr("203.0.113.5")
+	if v := w.evaluate(req); len(v.Scored) != 0 {
+		t.Fatal("an unloaded crawler list must not flag anyone")
 	}
 }

@@ -48,6 +48,7 @@ Built-in feed rules match the client address against public lists. Each list is 
 | `feed-spamhaus-drop` | Spamhaus DROP (IPv4 and IPv6) | on | deny |
 | `feed-firehol-l1` | FireHOL level 1 | on | deny |
 | `feed-datacenter` | X4BNet datacenter and hosting ranges (IPv4, IPv6) | on | score only (+5 once per window) |
+| `fake-googlebot`, `fake-bingbot`, `fake-applebot`, `fake-duckduckbot` | the engine's published crawler address list (JSON) | on | score only (+20): the User-Agent claims the crawler, the address is not in its list |
 | `feed-feodo` | abuse.ch Feodo Tracker | off | deny |
 | `feed-ipsum-3` | IPsum level 3 (on 3+ lists) | off | challenge |
 | `feed-tor-exits` | Tor exit nodes | off | challenge |

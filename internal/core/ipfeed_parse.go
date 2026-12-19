@@ -3,6 +3,7 @@ package core
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -28,6 +29,24 @@ func parseFeed(body []byte, allowEmpty bool) (*compiledIPFeed, []byte, error) {
 		return nil, nil, errors.New("feed exceeds download size limit")
 	}
 	index := &compiledIPFeed{prefixes: map[int]map[netip.Addr]struct{}{}}
+	// Search engines publish their crawler ranges as JSON
+	// ({"prefixes":[{"ipv4Prefix":"..."}]}); read those prefixes as lines.
+	if trimmed := bytes.TrimSpace(body); bytes.HasPrefix(trimmed, []byte("{")) {
+		var doc struct {
+			Prefixes []struct {
+				IPv4 string `json:"ipv4Prefix"`
+				IPv6 string `json:"ipv6Prefix"`
+			} `json:"prefixes"`
+		}
+		if err := json.Unmarshal(trimmed, &doc); err != nil {
+			return nil, nil, errors.New("feed JSON is not a prefix list")
+		}
+		var lines []string
+		for _, p := range doc.Prefixes {
+			lines = append(lines, p.IPv4+p.IPv6)
+		}
+		body = []byte(strings.Join(lines, "\n"))
+	}
 	canonical := map[string]struct{}{}
 	scanner := bufio.NewScanner(bytes.NewReader(body))
 	scanner.Buffer(make([]byte, 4096), 4096)

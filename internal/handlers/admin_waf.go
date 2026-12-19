@@ -198,7 +198,9 @@ func (h *AdminHandler) WAFUnban(c *echo.Context) error {
 	if net.ParseIP(ip) == nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "enter an IP address")
 	}
-	core.UnbanWAFClient(ip)
+	if err := core.UnbanWAFClient(ip); err != nil {
+		return adminFormError(err)
+	}
 	core.LogAudit("WAF_UNBAN", c.Get("username").(string), c.RealIP(), map[string]any{"network": core.RateLimitIP(ip)})
 	return c.Redirect(http.StatusSeeOther, "/rauthmgmt?success=waf_saved#waf")
 }

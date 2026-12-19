@@ -78,6 +78,9 @@ func (h *AdminHandler) Dashboard(c *echo.Context) error {
 	if wafErr != nil {
 		slog.Error("Failed to read WAF policy", "error", wafErr)
 	}
+	if waf.Score == nil {
+		waf.Score = &core.WAFScore{} // the page must render even when the policy is unreadable
+	}
 	rules := bypassRuleViews()
 	userViews, stats := buildAdminView(users, sessions, logs, rules)
 	if activity, err := core.ListUserActivity(); err != nil {

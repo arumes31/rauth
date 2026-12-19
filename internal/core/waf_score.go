@@ -126,7 +126,11 @@ func pruneWAFScores(now time.Time) {
 		for k := range wafScores.m {
 			keys = append(keys, k)
 		}
-		slices.SortFunc(keys, func(a, b string) int { return cmp.Compare(decayed(wafScores.m[a], now), decayed(wafScores.m[b], now)) })
+		scores := make(map[string]float64, len(keys))
+		for _, k := range keys {
+			scores[k] = decayed(wafScores.m[k], now)
+		}
+		slices.SortFunc(keys, func(a, b string) int { return cmp.Compare(scores[a], scores[b]) })
 		for _, k := range keys[:excess] {
 			delete(wafScores.m, k)
 		}
@@ -194,15 +198,28 @@ func BanWAFClient(ip, reason string) (time.Duration, error) {
 
 // UnbanWAFClient lifts a ban and its strikes and clears the score on this
 // node. Other nodes see it once their short ban cache expires.
-func UnbanWAFClient(ip string) {
+func UnbanWAFClient(ip string) error {
 	bucket := RateLimitIP(ip)
-	ResetRateLimit("waf_ban:" + bucket)
-	ResetRateLimit("waf_strikes:" + bucket)
+	for _, key := range []string{"rate_limit:waf_ban:" + bucket, "rate_limit:waf_strikes:" + bucket} {
+		if err := resetCounter(key); err != nil {
+			return err
+		}
+	}
 	wafScores.Lock()
 	delete(wafScores.m, bucket)
 	delete(wafScores.bans, bucket)
 	wafScores.recent = slicesDeleteBan(wafScores.recent, bucket)
 	wafScores.Unlock()
+	return nil
+}
+
+// resetCounter deletes one security counter and reports a failure, unlike
+// ResetRateLimit, so an unban is never claimed when it did not happen.
+func resetCounter(fullKey string) error {
+	if securityCounters != nil {
+		return securityCounters.Reset(Ctx, fullKey)
+	}
+	return RateLimitDB.Del(Ctx, fullKey).Err()
 }
 
 func slicesDeleteBan(bans []WAFBan, bucket string) []WAFBan {
