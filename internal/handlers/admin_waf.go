@@ -165,10 +165,11 @@ func policySchemaReady(c *echo.Context, schema int) bool {
 }
 
 // wafFeedIndex maps feed IDs to feeds for the WAF rule list.
-func wafFeedIndex(feeds []core.IPFeed) map[string]core.IPFeed {
-	out := make(map[string]core.IPFeed, len(feeds))
-	for _, f := range feeds {
-		out[f.ID] = f
+// Pointers, so a missing feed is nil in the template rather than a zero value.
+func wafFeedIndex(feeds []core.IPFeed) map[string]*core.IPFeed {
+	out := make(map[string]*core.IPFeed, len(feeds))
+	for i := range feeds {
+		out[feeds[i].ID] = &feeds[i]
 	}
 	return out
 }

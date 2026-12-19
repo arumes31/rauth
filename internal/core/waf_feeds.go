@@ -117,12 +117,10 @@ WHERE ip_feeds.enabled IS DISTINCT FROM (EXCLUDED.enabled OR EXISTS(SELECT 1 FRO
 	return nil
 }
 
-// EnsureWAFDefaults stores the default WAF policy once, so the default-on feed
-// rules reach workers too. It waits until every node supports policy schema 3.
+// EnsureWAFDefaults stores the WAF policy (the defaults when none is stored)
+// and syncs the preset feed rows, so default-on feed rules reach workers and
+// templates added by an upgrade get their feeds. It waits for policy schema 3.
 func EnsureWAFDefaults(ctx context.Context) (done bool, err error) {
-	if _, found, err := readWAFConfig(ctx, PG); err != nil || found {
-		return found, err
-	}
 	if PolicySchemaReady != nil {
 		if ready, err := PolicySchemaReady(ctx, 3); err != nil || !ready {
 			return false, err
@@ -146,7 +144,7 @@ func StartWAFDefaults(ctx context.Context) {
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(5 * time.Minute):
+			case <-time.After(30 * time.Second):
 			}
 		}
 	}()

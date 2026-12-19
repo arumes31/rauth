@@ -114,7 +114,6 @@ func main() {
 			slog.Error("Default IP feed initialization failed; refusing unrestricted public startup", "error", err)
 			os.Exit(1)
 		}
-		core.StartWAFDefaults(core.Ctx)
 
 	}
 	stopSync := func() {}
@@ -189,6 +188,11 @@ func main() {
 			slog.Error("Cluster listeners could not bind")
 			os.Exit(1)
 		}
+	}
+	// After the schema gate is wired and receipts are reported, so the default
+	// WAF policy is never published before every node supports it.
+	if nodeMaterial == nil || nodeMaterial.Config().Role == clusterconfig.Control {
+		core.StartWAFDefaults(core.Ctx)
 	}
 
 	quit := make(chan os.Signal, 1)

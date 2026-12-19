@@ -392,7 +392,7 @@ func refreshIPFeed(ctx context.Context, id string, options FeedRefreshOptions, c
 		}
 		// Preset lists are third-party and may carry bogon supernets; dropping
 		// wide entries can only block fewer clients, never more.
-		if index, normalized, err = parseFeed(withoutWideEntries(normalized), true); err != nil {
+		if index, normalized, err = parseFeed(withoutWideEntries(normalized), options.AcceptEmpty || (f.Version > 0 && f.EntryCount == 0)); err != nil {
 			return err
 		}
 	}
