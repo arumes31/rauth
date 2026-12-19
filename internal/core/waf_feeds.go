@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/netip"
@@ -63,6 +64,10 @@ func builtinWAFFeedRules() []WAFRule {
 	return out
 }
 
+// A bypass rule using a preset keeps it downloading: switching the WAF off must
+// not leave that rule pointing at a missing feed.
+var errWAFPresetFeed = errors.New("this list belongs to a WAF feed rule; switch the rule in the WAF section instead")
+
 // wafFeedPreset reports whether id is a preset feed; refresh then drops
 // entries wider than the safety limit (FireHOL lists 224.0.0.0/3) instead of
 // refusing the whole list.
@@ -78,12 +83,32 @@ func wafFeedPreset(id string) bool {
 // syncWAFFeeds creates the preset feed rows and switches each one on only
 // while a rule using it is on, so disabled lists are not downloaded.
 func syncWAFFeeds(ctx context.Context, tx pgx.Tx, c WAFConfig) error {
+	// Preset rows count toward the feed limit; refuse before inserting any.
+	var missing, total int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM ip_feeds").Scan(&total); err != nil {
+		return err
+	}
+	for _, f := range wafFeedRules {
+		for _, p := range f.feeds {
+			var exists bool
+			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM ip_feeds WHERE id=$1)", p.ID()).Scan(&exists); err != nil {
+				return err
+			}
+			if !exists {
+				missing++
+			}
+		}
+	}
+	if total+missing > MaxIPFeeds {
+		return WAFChangeError{fmt.Errorf("the WAF feed rules need %d IP feed slots; remove custom feeds to stay within %d", missing, MaxIPFeeds)}
+	}
 	for _, f := range wafFeedRules {
 		on := c.Enabled && slices.ContainsFunc(c.Rules, func(r WAFRule) bool { return r.ID == f.id && r.Enabled })
 		for _, p := range f.feeds {
 			_, err := tx.Exec(ctx, `INSERT INTO ip_feeds(id,name,source_url,refresh_minutes,enabled,created_by,created_at,updated_by,updated_at)
 VALUES($1,$2,$3,$4,$5,'system',extract(epoch from now())::bigint,'system',extract(epoch from now())::bigint)
-ON CONFLICT(id) DO UPDATE SET enabled=EXCLUDED.enabled WHERE ip_feeds.enabled IS DISTINCT FROM EXCLUDED.enabled`, p.ID(), p.Name, p.URL, p.RefreshMinutes, on)
+ON CONFLICT(id) DO UPDATE SET enabled=EXCLUDED.enabled OR EXISTS(SELECT 1 FROM bypass_rule_feeds b WHERE b.feed_id=ip_feeds.id)
+WHERE ip_feeds.enabled IS DISTINCT FROM (EXCLUDED.enabled OR EXISTS(SELECT 1 FROM bypass_rule_feeds b WHERE b.feed_id=ip_feeds.id))`, p.ID(), p.Name, p.URL, p.RefreshMinutes, on)
 			if err != nil {
 				return fmt.Errorf("WAF feed %s: %w", p.Name, err)
 			}

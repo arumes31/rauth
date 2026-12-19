@@ -174,6 +174,9 @@ func UpdateIPFeed(ctx context.Context, id, name, source string, minutes int, ena
 		if source == "" {
 			source = old.SourceURL
 		}
+		if wafFeedPreset(id) && (enabled != old.Enabled || source != old.SourceURL) {
+			return errWAFPresetFeed
+		}
 		if old.IsDefault() && (!enabled || source != DefaultIPFeedURL) {
 			return errors.New("the built-in default feed must remain enabled at its configured source")
 		}
@@ -216,6 +219,9 @@ func DeleteIPFeed(ctx context.Context, id string) error {
 	id = parsed.String()
 	if id == DefaultIPFeedID {
 		return errors.New("the built-in default feed cannot be deleted")
+	}
+	if wafFeedPreset(id) {
+		return errWAFPresetFeed
 	}
 	return policyMutation(ctx, func(tx pgx.Tx) error {
 		var used bool

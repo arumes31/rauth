@@ -184,3 +184,20 @@ func TestWAFSaveSyncsPresetFeeds(t *testing.T) {
 	require.NoError(t, core.PG.QueryRow(core.Ctx, "SELECT count(*) FROM ip_feeds WHERE name LIKE 'WAF: %' AND enabled").Scan(&on))
 	require.Zero(t, on, "switching the WAF off stops its downloads")
 }
+
+func TestWAFPresetFeedsStayWhileBypassRulesUseThem(t *testing.T) {
+	wafTestConfig(t, nil)
+	var id string
+	require.NoError(t, core.PG.QueryRow(core.Ctx, "SELECT id::text FROM ip_feeds WHERE name='WAF: FireHOL level 1'").Scan(&id))
+	require.Error(t, core.DeleteIPFeed(core.Ctx, id), "preset feeds are managed by their WAF rule")
+	_, err := core.PG.Exec(core.Ctx, "INSERT INTO bypass_rules(rule,meta) VALUES('waf-test-rule','{}')")
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = core.PG.Exec(core.Ctx, "DELETE FROM bypass_rules WHERE rule='waf-test-rule'") })
+	_, err = core.PG.Exec(core.Ctx, "INSERT INTO bypass_rule_feeds(rule,feed_id) VALUES('waf-test-rule',$1)", id)
+	require.NoError(t, err)
+	_, err = core.UpdateWAFConfig(core.Ctx, "test", func(c *core.WAFConfig) error { c.Enabled = false; return nil })
+	require.NoError(t, err)
+	var on bool
+	require.NoError(t, core.PG.QueryRow(core.Ctx, "SELECT enabled FROM ip_feeds WHERE id=$1", id).Scan(&on))
+	require.True(t, on, "a feed a bypass rule uses stays enabled")
+}

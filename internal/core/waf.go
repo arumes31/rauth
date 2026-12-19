@@ -2,17 +2,17 @@ package core
 
 import (
 	"encoding/json"
-
-	"github.com/google/uuid"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
-		"path"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // WAF rule modes and actions. A rule in log mode only records its match.
