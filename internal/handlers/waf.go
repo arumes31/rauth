@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"log/slog"
-	"math"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -130,8 +129,9 @@ func (h *AuthHandler) wafScore(c *echo.Context, clientIP string, score core.WAFS
 	default:
 		current = core.WAFScoreOf(clientIP)
 	}
-	current = math.Round(current) // seconds of decay must not keep 3 x 10 points under 30
-	if current >= float64(score.BanAt) {
+	// The tolerance stops seconds of decay keeping 3 x 10 points under 30; the
+	// challenge threshold stays exact so datacenter points alone never reach it.
+	if current+0.5 >= float64(score.BanAt) {
 		reason := verdict.Rule
 		if reason == "" {
 			reason = "score"

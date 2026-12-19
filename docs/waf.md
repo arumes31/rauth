@@ -66,7 +66,7 @@ Each client network (IPv4 address or IPv6 /64) earns points on the node that see
 - The WAF section lists bans this node issued and has an unban form that works for any node's ban. Other nodes notice an unban within 15 seconds.
 - A challenge rule scores once per rule per window, so API clients and pages that cannot solve the challenge are challenged but not banned. Deny rules score every hit: one scanner behind a shared NAT or IPv6 /64 can get the whole network banned.
 - Scoring is on by default, including for WAF policies stored before it existed. Switch it off in the WAF section if you only want rule actions.
-- Score settings ship as policy schema 5; WAF changes stay locked until every node supports it.
+- Score settings ship as policy schema 5; WAF changes stay locked until every node supports it. A WAF policy saved before scoring existed keeps scoring off until you save the score settings once.
 
 ## Proxy and upgrade notes
 

@@ -318,6 +318,11 @@ func TestWAFScoreDecayAndTraits(t *testing.T) {
 	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 	wafNow = func() time.Time { return now }
 	t.Cleanup(func() { wafNow = time.Now })
+	wafScores.Lock()
+	saved := wafScores.m
+	wafScores.m = map[string]*wafScoreEntry{}
+	wafScores.Unlock()
+	t.Cleanup(func() { wafScores.Lock(); wafScores.m = saved; wafScores.Unlock() })
 	ip := "198.51.100.77"
 	if s := AddWAFScore(ip, 10, ""); s != 10 {
 		t.Fatalf("score %v", s)
@@ -339,8 +344,8 @@ func TestWAFScoreDecayAndTraits(t *testing.T) {
 		t.Fatal("challenge threshold above ban accepted")
 	}
 	c.Score = nil
-	if n, err := NormalizeWAFConfig(c); err != nil || *n.Score != DefaultWAFScore() {
-		t.Fatalf("missing score settings get defaults: %+v %v", n.Score, err)
+	if n, err := NormalizeWAFConfig(c); err != nil || n.Score != nil || n.score().Enabled {
+		t.Fatalf("a policy without score settings keeps scoring off: %+v %v", n.Score, err)
 	}
 }
 

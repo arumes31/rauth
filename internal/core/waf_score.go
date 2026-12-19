@@ -174,13 +174,16 @@ func BanWAFClient(ip, reason string) (time.Duration, error) {
 		wafScores.Unlock()
 		return 0, nil
 	}
-	strike, err := incrAndExpire("rate_limit:waf_strikes:"+bucket, int(wafStrikeTTL.Seconds()))
-	if err != nil {
-		return 0, err
-	}
+	// The ban is written before its strike, so a failed write never uses up
+	// a strike. shortcut: two nodes banning at once can both count a strike;
+	// make it an atomic set-if-absent if that ever shows in practice.
+	strike := RateLimitCount("waf_strikes:"+bucket) + 1
 	d := wafBanDurations[min(int(strike), len(wafBanDurations))-1]
 	if _, err := incrAndExpire("rate_limit:waf_ban:"+bucket, int(d.Seconds())); err != nil {
 		return 0, err
+	}
+	if _, err := incrAndExpire("rate_limit:waf_strikes:"+bucket, int(wafStrikeTTL.Seconds())); err != nil {
+		slog.Warn("WAF ban strike was not recorded", "network", bucket, "error", err)
 	}
 	now := wafNow()
 	wafScores.Lock()

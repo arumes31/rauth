@@ -79,9 +79,6 @@ func mergeBuiltinWAFRules(c WAFConfig) WAFConfig {
 	for _, r := range c.Rules {
 		have[r.ID] = true
 	}
-	if c.Score == nil {
-		c.Score = new(DefaultWAFScore())
-	}
 	for _, r := range BuiltinWAFRules() {
 		if !have[r.ID] {
 			c.Rules = append(c.Rules, r)

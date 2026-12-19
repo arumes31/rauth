@@ -304,10 +304,9 @@ func NormalizeWAFConfig(c WAFConfig) (WAFConfig, error) {
 	if c.Rules == nil {
 		c.Rules = []WAFRule{}
 	}
-	if c.Score == nil {
-		c.Score = new(DefaultWAFScore()) // a policy stored before scoring existed
-	}
-	if c.Score.ChallengeAt < 1 || c.Score.BanAt > 1000 || c.Score.ChallengeAt >= c.Score.BanAt {
+	// A policy stored or signed before scoring existed keeps scoring off (and
+	// its schema), so older workers and bundles never start banning.
+	if c.Score != nil && (c.Score.ChallengeAt < 1 || c.Score.BanAt > 1000 || c.Score.ChallengeAt >= c.Score.BanAt) {
 		return c, errors.New("the score thresholds need 1 <= challenge < ban <= 1000")
 	}
 	// The policy travels in the signed bundle, which has a hard size limit.
