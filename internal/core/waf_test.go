@@ -67,6 +67,7 @@ func TestWAFTemplatesMatch(t *testing.T) {
 		{"scanner-paths", wafReq("/.git/config"), true},
 		{"scanner-paths", wafReq("/WP-ADMIN/install.php"), true},
 		{"scanner-paths", wafReq("/%2egit/HEAD"), true},
+		{"scanner-paths", wafReq("/%252e%2565nv"), true},
 		{"scanner-paths", wafReq("/.environment"), false},
 		{"scanner-paths", wafReq("/pmax"), false},
 		{"scanner-paths", wafReq("/app/.env"), false},

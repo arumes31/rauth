@@ -331,7 +331,11 @@ func wafURIVariants(raw string) []string {
 func wafPath(uri string) string {
 	p, _, _ := strings.Cut(uri, "?")
 	p, _, _ = strings.Cut(p, "#")
-	if decoded, err := url.PathUnescape(p); err == nil {
+	for range 2 { // same depth as wafURIVariants, so %252e cannot hide a dot
+		decoded, err := url.PathUnescape(p)
+		if err != nil || decoded == p {
+			break
+		}
 		p = decoded
 	}
 	if !strings.HasPrefix(p, "/") {

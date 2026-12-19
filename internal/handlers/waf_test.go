@@ -116,9 +116,17 @@ func TestWAFChallengeFlow(t *testing.T) {
 	}
 	code, _ = post("1")
 	require.Equal(t, http.StatusOK, code, "a wrong answer renders the page again")
+	easy := core.NewPowChallenge("waf:"+cfg.ServerSecret, cfg.WAFChallengeDifficulty-1, time.Now())
+	saved := challenge
+	challenge = easy
+	code, _ = post(solveWAF(easy, cfg.WAFChallengeDifficulty-1))
+	require.Equal(t, http.StatusOK, code, "an easier challenge is refused")
+	challenge = saved
 	code, back := post(solveWAF(challenge, cfg.WAFChallengeDifficulty))
 	require.Equal(t, http.StatusSeeOther, code)
 	require.Equal(t, "/rauthlogin?rd=https%3A%2F%2Fapp.example.com%2F", back)
+	replayed, _ := post(solveWAF(challenge, cfg.WAFChallengeDifficulty))
+	require.Equal(t, http.StatusOK, replayed, "a used challenge cannot be replayed")
 
 	// The pass holds: the trap path now continues to normal sign-in checks.
 	code, hdr = wafValidate(t, h, client, "/.env")
@@ -140,8 +148,7 @@ func TestWAFDenyAndChallengeReturnTarget(t *testing.T) {
 	require.NoError(t, h.Validate(c))
 	require.Equal(t, http.StatusForbidden, rec.Code)
 
-	for in, want := range map[string]string{"/x?y=1": "/x?y=1", "//evil.example": "/", "https://evil.example": "/", "/\\evil": "/", "": "/"} {
+	for in, want := range map[string]string{"/x?y=1": "/x?y=1", "//evil.example": "/", "https://evil.example": "/", "/\\evil": "/", "": "/", "/\t/evil.example": "/", "/a\\..\\b": "/", "/x\x01": "/", "/_rauth/start?rd=%2Fapp": "/_rauth/start?rd=%2Fapp"} {
 		require.Equal(t, want, wafReturn(in), in)
 	}
-	_ = time.Second
 }

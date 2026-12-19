@@ -100,7 +100,9 @@ func (h *AuthHandler) wafChallengeRedirect(c *echo.Context, back string) (bool, 
 
 // wafReturn accepts only a local path, never another origin.
 func wafReturn(rd string) string {
-	if !strings.HasPrefix(rd, "/") || strings.HasPrefix(rd, "//") || strings.HasPrefix(rd, "/\\") || strings.ContainsAny(rd, "\r\n") {
+	// Browsers drop tabs and newlines and read "\" as "/", so "/\t/evil" or
+	// "/\\evil" would leave the origin: refuse every control character and backslash.
+	if !strings.HasPrefix(rd, "/") || strings.HasPrefix(rd, "//") || strings.ContainsFunc(rd, func(r rune) bool { return r < 0x20 || r == 0x7f || r == '\\' }) {
 		return "/"
 	}
 	return rd
