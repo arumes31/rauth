@@ -38,16 +38,21 @@ func WorkerPolicyAdmission(cfg *core.Config, pinner PolicyPinner) echo.Middlewar
 					original := c.Request()
 					c.SetRequest(original.WithContext(core.WithPolicySnapshot(original.Context(), snapshot)))
 					defer c.SetRequest(original)
-					_, source := requestFeedTarget(c, cfg)
-					c.Set(policyFeedCountryKey, policyFeedCountry{source: source, country: snapshot.CountryCode(source)})
+					// Only the forward-auth request feed reads the pinned country.
+					if c.Path() == "/rauthvalidate" {
+						_, source := requestFeedTarget(c, cfg)
+						c.Set(policyFeedCountryKey, policyFeedCountry{source: source, country: snapshot.CountryCode(source)})
+					}
 					return next(c)
 				})
 			}
 			if admitted {
 				return err
 			}
-			_, source := requestFeedTarget(c, cfg)
-			c.Set(policyFeedCountryKey, policyFeedCountry{source: source, country: "unknown"})
+			if c.Path() == "/rauthvalidate" {
+				_, source := requestFeedTarget(c, cfg)
+				c.Set(policyFeedCountryKey, policyFeedCountry{source: source, country: "unknown"})
+			}
 			c.Set("policy_reason", "policy_unavailable")
 			for _, name := range []string{"X-RAuth-User", "X-RAuth-Groups", "X-RAuth-Admin", "X-RAuth-Anonymous"} {
 				c.Response().Header().Del(name)

@@ -46,7 +46,7 @@ func TailscaleBypassAddrs(raw []string) (valid []netip.Addr, invalid []string) {
 // The client must be a forwarded address: when the extractor fell back to the
 // proxy peer itself (no forwarding headers), the request never qualifies.
 func (cfg *Config) IsTailscaleBypassSource(clientIP, remoteAddr string) bool {
-	if cfg == nil || len(cfg.AuthBypassTailscaleIPs) == 0 || !SingleAddressProxies(cfg.TrustedProxies) || !cfg.IsTrustedProxyPeer(remoteAddr) {
+	if cfg == nil || len(cfg.AuthBypassTailscaleIPs) == 0 || !trustedProxyCache.get(cfg.TrustedProxies, parseProxyList).singleAddr || !cfg.IsTrustedProxyPeer(remoteAddr) {
 		return false
 	}
 	peer, _, err := net.SplitHostPort(remoteAddr)
@@ -65,8 +65,7 @@ func (cfg *Config) IsTailscaleBypassSource(clientIP, remoteAddr string) bool {
 	if peerAddr.Unmap() == ip {
 		return false
 	}
-	valid, _ := TailscaleBypassAddrs(cfg.AuthBypassTailscaleIPs)
-	return slices.Contains(valid, ip)
+	return slices.Contains(tailscaleBypassCache.get(cfg.AuthBypassTailscaleIPs, validTailscaleBypassAddrs), ip)
 }
 
 // SingleAddressProxies reports whether TRUSTED_PROXIES is non-empty and names

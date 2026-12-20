@@ -194,6 +194,7 @@ func ConsumeRecoveryCode(username, code string) bool {
 	tag, err := PG.Exec(Ctx, "DELETE FROM recovery_codes WHERE username = $1 AND code_hash IN ($2, $3)",
 		username, hashRecoveryCode(code), legacyHashRecoveryCode(code))
 	if err != nil {
+		slog.Error("Failed to consume recovery code", "user", username, "error", err)
 		return false
 	}
 	return tag.RowsAffected() > 0
@@ -203,6 +204,7 @@ func ConsumeRecoveryCode(username, code string) bool {
 func CountRecoveryCodes(username string) int64 {
 	var n int64
 	if err := PG.QueryRow(Ctx, "SELECT count(*) FROM recovery_codes WHERE username = $1", username).Scan(&n); err != nil {
+		slog.Error("Failed to count recovery codes", "user", username, "error", err)
 		return 0
 	}
 	return n

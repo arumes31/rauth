@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -179,7 +180,7 @@ func copyRedisData(ctx context.Context, tx pgx.Tx, userDB, auditDB *redis.Client
 				continue
 			}
 			if _, err := tx.Exec(ctx, "INSERT INTO webauthn_credentials (username, cred_id, data, created_at) VALUES ($1, $2, $3, $4)",
-				name, id, []byte(data), c.CreatedAt); err != nil {
+				name, id, jsonbSafe([]byte(data)), c.CreatedAt); err != nil {
 				return stats, fmt.Errorf("passkey of %s: %w", name, err)
 			}
 			stats.Passkeys++
@@ -212,6 +213,7 @@ func copyRedisData(ctx context.Context, tx pgx.Tx, userDB, auditDB *redis.Client
 		}
 		gen, err := strconv.ParseInt(v, 10, 64)
 		if err != nil {
+			slog.Warn("Skipping unreadable auth generation during import", "key", key)
 			continue
 		}
 		if _, err := tx.Exec(ctx, "INSERT INTO auth_generations (username, gen) VALUES ($1, $2)", strings.TrimPrefix(key, "authgen:"), gen); err != nil {
@@ -231,7 +233,7 @@ func copyRedisData(ctx context.Context, tx pgx.Tx, userDB, auditDB *redis.Client
 			slog.Warn("Bypass rule metadata unreadable; importing it as a deny rule", "rule", rule)
 			meta = `{"action":"deny"}`
 		}
-		if _, err := tx.Exec(ctx, "INSERT INTO bypass_rules (rule, meta) VALUES ($1, $2)", rule, []byte(meta)); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO bypass_rules (rule, meta) VALUES ($1, $2)", rule, jsonbSafe([]byte(meta))); err != nil {
 			return stats, err
 		}
 		stats.BypassRules++
@@ -260,20 +262,88 @@ func copyRedisData(ctx context.Context, tx pgx.Tx, userDB, auditDB *redis.Client
 			raw[e] = struct{}{}
 		}
 	}
-	var entries []AuditLog
+	type rawEntry struct {
+		log AuditLog
+		raw string
+	}
+	var entries []rawEntry
+	skipped := 0
 	for e := range raw {
 		var l AuditLog
 		if json.Unmarshal([]byte(e), &l) == nil && l.Action != "" {
-			entries = append(entries, l)
+			entries = append(entries, rawEntry{l, e})
+		} else {
+			skipped++
 		}
 	}
-	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Timestamp < entries[j].Timestamp })
-	for _, l := range entries {
-		if err := insertAuditLog(ctx, tx, l, false); err != nil {
-			return stats, err
-		}
-		stats.AuditEntries++
+	if skipped > 0 {
+		slog.Warn("Skipping unreadable audit entries during import", "count", skipped)
 	}
+	// Same-second entries are ordered by payload so the hash chain is reproducible.
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].log.Timestamp != entries[j].log.Timestamp {
+			return entries[i].log.Timestamp < entries[j].log.Timestamp
+		}
+		return entries[i].raw < entries[j].raw
+	})
+	logs := make([]AuditLog, len(entries))
+	for i, e := range entries {
+		logs[i] = e.log
+	}
+	if err := importAuditChain(ctx, tx, logs); err != nil {
+		return stats, err
+	}
+	stats.AuditEntries = len(entries)
 
 	return stats, nil
+}
+
+// importAuditChain appends entries to the audit hash chain inside tx with one
+// chain lock, instead of insertAuditLog's per-row savepoint and lock.
+func importAuditChain(ctx context.Context, tx pgx.Tx, entries []AuditLog) error {
+	if len(entries) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", auditChainLockID); err != nil {
+		return err
+	}
+	var prev []byte
+	err := tx.QueryRow(ctx, "SELECT hash FROM audit_logs WHERE hash IS NOT NULL ORDER BY id DESC LIMIT 1").Scan(&prev)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	for _, l := range entries {
+		action, username, ip := stripNUL(l.Action), stripNUL(l.Username), stripNUL(l.IP)
+		var id int64
+		var details string
+		if err := tx.QueryRow(ctx, `INSERT INTO audit_logs (ts, action, username, ip, details)
+			VALUES ($1, $2, $3, $4, $5) RETURNING id, details::text`,
+			l.Timestamp, action, username, ip, auditDetailsJSON(l.Details)).Scan(&id, &details); err != nil {
+			return err
+		}
+		hash := auditHash(prev, l.Timestamp, action, username, ip, details)
+		if _, err := tx.Exec(ctx, "UPDATE audit_logs SET prev_hash = $2, hash = $3 WHERE id = $1", id, prev, hash); err != nil {
+			return err
+		}
+		prev = hash
+	}
+	return nil
+}
+
+// jsonbSafe rewrites the \u0000 escape, which jsonb rejects, in valid JSON.
+func jsonbSafe(b []byte) []byte {
+	if !bytes.Contains(b, []byte(`\u0000`)) {
+		return b
+	}
+	var v any
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	if dec.Decode(&v) != nil {
+		return b
+	}
+	out, err := json.Marshal(stripNULDeep(v))
+	if err != nil {
+		return b
+	}
+	return out
 }

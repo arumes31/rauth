@@ -11,7 +11,9 @@ type UserActivity struct {
 // walks the per-user audit index newest first; entries older than the account
 // belong to an earlier account with the same name and are ignored.
 func ListUserActivity() (map[string]UserActivity, error) {
-	rows, err := PG.Query(Ctx, `SELECT u.username,
+	ctx, cancel := dbCtx()
+	defer cancel()
+	rows, err := PG.Query(ctx, `SELECT u.username,
 		COALESCE((SELECT a.ts FROM audit_logs a
 			WHERE a.username = u.username AND a.username <> '' AND a.ts >= u.created_at
 			AND a.action IN ('LOGIN_SUCCESS', 'LOGIN_SUCCESS_PASSKEY')

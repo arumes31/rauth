@@ -67,7 +67,7 @@ func CaptureWorkerPolicy(parent context.Context, pool *pgxpool.Pool, options Wor
 	if pool == nil {
 		return nil, errors.New("missing policy capture database")
 	}
-	if err = configureAuthStateDatabase(options.Config, pool.Config()); err != nil {
+	if _, err = validateAuthStateDatabase(options.Config, pool.Config()); err != nil {
 		return nil, err
 	}
 	if len(options.Profiles) < 1 || len(options.Profiles) > 64 {

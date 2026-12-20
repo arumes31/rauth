@@ -118,8 +118,9 @@ func (l *LocalStats) discardAfter(at time.Time) {
 			}
 		}
 	}
-	kept := l.recentLocked()[:0]
-	for _, e := range l.recentLocked() {
+	recent := l.recentLocked()
+	kept := recent[:0] // in-place filter: writes never pass reads
+	for _, e := range recent {
 		if !e.Time.After(at) {
 			kept = append(kept, e)
 		}
