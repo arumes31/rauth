@@ -193,7 +193,7 @@ RAuth reads environment variables. [`example.env`](example.env) lists every one 
 | `ALLOWED_COUNTRIES` | all | | ISO codes allowed to sign in. |
 | `TOKEN_VALIDITY_MINUTES` | `2880` | | Session lifetime. |
 | `SMTP_HOST` and `SMTP_*` | | | Sign-in and security emails. |
-| `ALERT_WEBHOOK_URL` | | | JSON POST on denial bursts from one IP. |
+| `ALERT_WEBHOOK_URL` | | | JSON POST on denial bursts from one IP. Loopback and link-local/metadata addresses are rejected; redirects are not followed. |
 | `LOGIN_POW_DIFFICULTY` | `16` | | Invisible proof of work on password sign-in; `0` turns it off. |
 
 ## Documentation

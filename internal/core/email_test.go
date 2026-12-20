@@ -197,3 +197,22 @@ func TestSanitizeEmailHeader(t *testing.T) {
 		})
 	}
 }
+
+func TestSendEmailHeaders(t *testing.T) {
+	t.Setenv("SMTP_HOST", "localhost")
+	t.Setenv("SMTP_FROM", "RAuth <rauth@example.com>\r\nBcc: x@evil.test")
+	t.Setenv("PUBLIC_URL", `https://rauth.example.com/"x`)
+	var msg string
+	origSendMail := sendMail
+	defer func() { sendMail = origSendMail }()
+	sendMail = func(_ string, _ smtp.Auth, _ string, _ []string, m []byte) error {
+		msg = string(m)
+		return nil
+	}
+	assert.Error(t, SendEmail("  ", "s", "b"))
+	require.NoError(t, SendEmail("u@example.com", "s", "{{.LogoURL}}"))
+	assert.Contains(t, msg, "MIME-Version: 1.0\r\n")
+	assert.NotContains(t, msg, "\r\nBcc:")
+	assert.Contains(t, msg, "&#34;x/static/favicon.png")
+	assert.Contains(t, msg, "{{.LogoURL}}", "content must not receive the placeholder value")
+}

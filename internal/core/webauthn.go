@@ -99,8 +99,20 @@ func (s *StoredCredential) UnmarshalJSON(data []byte) error {
 
 var WebAuthnInstance *webauthn.WebAuthn
 
+// webAuthnRPID is the first cookie domain, lowercased and without a leading dot.
+func webAuthnRPID(cfg *Config) string {
+	if len(cfg.CookieDomains) == 0 {
+		return ""
+	}
+	return strings.ToLower(strings.TrimPrefix(strings.TrimSpace(cfg.CookieDomains[0]), "."))
+}
+
 func InitWebAuthn(cfg *Config) error {
 	var err error
+	rpID := webAuthnRPID(cfg)
+	if rpID == "" {
+		return errors.New("webauthn: COOKIE_DOMAIN must contain at least one domain")
+	}
 
 	// Collect origins
 	originMap := make(map[string]bool)
@@ -133,14 +145,14 @@ func InitWebAuthn(cfg *Config) error {
 		if own != "" {
 			originMap[own] = true
 		}
-		if u, err := url.Parse(own); cfg.CookieDomains[0] != "localhost" && (err != nil || (u.Hostname() != cfg.CookieDomains[0] && !strings.HasSuffix(u.Hostname(), "."+cfg.CookieDomains[0]))) {
-			slog.Error("Passkeys will be refused: PUBLIC_URL is not an origin under the cookie domain. Set PUBLIC_URL to the login URL or list the origins in WEBAUTHN_ORIGINS.", "public_url", cfg.PublicURL, "rp_id", cfg.CookieDomains[0])
+		if u, err := url.Parse(own); rpID != "localhost" && (err != nil || (u.Hostname() != rpID && !strings.HasSuffix(u.Hostname(), "."+rpID))) {
+			slog.Error("Passkeys will be refused: PUBLIC_URL is not an origin under the cookie domain. Set PUBLIC_URL to the login URL or list the origins in WEBAUTHN_ORIGINS.", "public_url", cfg.PublicURL, "rp_id", rpID)
 		}
-		// Always include standard local dev
-		originMap["http://localhost:5980"] = true
-		originMap["http://127.0.0.1:5980"] = true
-		originMap["http://localhost"] = true
-		originMap["http://127.0.0.1"] = true
+		// Local dev origins only make sense when the RP ID itself is localhost.
+		if rpID == "localhost" {
+			originMap["http://localhost:5980"] = true
+			originMap["http://localhost"] = true
+		}
 	}
 
 	origins := slices.Collect(maps.Keys(originMap))
@@ -157,7 +169,7 @@ func InitWebAuthn(cfg *Config) error {
 
 	WebAuthnInstance, err = webauthn.New(&webauthn.Config{
 		RPDisplayName: "RAuth",
-		RPID:          cfg.CookieDomains[0],
+		RPID:          rpID,
 		RPOrigins:     origins,
 		AuthenticatorSelection: protocol.AuthenticatorSelection{
 			ResidentKey:      protocol.ResidentKeyRequirementPreferred,

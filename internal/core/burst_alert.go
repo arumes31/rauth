@@ -9,7 +9,9 @@ import (
 	"html"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 )
@@ -98,13 +100,29 @@ func (d *BurstDetector) prune(now time.Time) {
 // ValidateWebhookURL accepts only absolute http(s) URLs.
 func ValidateWebhookURL(raw string) error {
 	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
 		return errors.New("ALERT_WEBHOOK_URL must be an http(s) URL")
+	}
+	// shortcut: only literal IPs and well-known names are checked, not what a
+	// hostname resolves to; add a dial-time check if admins are untrusted.
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") || host == "metadata.google.internal" {
+		return errors.New("ALERT_WEBHOOK_URL must not point at loopback or metadata hosts")
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		ip = ip.Unmap()
+		if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() {
+			return errors.New("ALERT_WEBHOOK_URL must not point at loopback, link-local or metadata addresses")
+		}
 	}
 	return nil
 }
 
-var alertHTTPClient = &http.Client{Timeout: 10 * time.Second}
+var alertHTTPClient = &http.Client{
+	Timeout: 10 * time.Second,
+	// A redirect could steer the alert to an address ValidateWebhookURL rejects.
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
 
 // BurstAlertSink wraps a request-event sink with burst alerts. It returns sink
 // unchanged when no alert channel (webhook or SMTP) is configured.

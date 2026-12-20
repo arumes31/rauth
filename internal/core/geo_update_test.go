@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -28,17 +29,17 @@ func TestStartGeoUpdater_Logic(t *testing.T) {
 	defer func() { geoUpdateFunc = origUpdateFunc }()
 
 	// Case 1: Database doesn't exist - should call update
-	StartGeoUpdater(cfg)
+	StartGeoUpdater(context.Background(), cfg)
 	assert.Equal(t, 1, updateCalled, "Should call update when DB is missing")
 
 	// Case 2: Database exists - should NOT call update again on startup
 	updateCalled = 0
-	StartGeoUpdater(cfg)
+	StartGeoUpdater(context.Background(), cfg)
 	assert.Equal(t, 0, updateCalled, "Should NOT call update when DB exists")
 
 	// Case 3: City wanted but missing - should call update once more
 	cfg.MaxMindEditionIDs = "GeoLite2-Country GeoLite2-City"
-	StartGeoUpdater(cfg)
+	StartGeoUpdater(context.Background(), cfg)
 	assert.Equal(t, 1, updateCalled, "Should call update when the wanted City DB is missing")
 }
 
@@ -89,10 +90,16 @@ func TestUpdateGeoDB_ConfigErrors(t *testing.T) {
 			cfg:  &Config{MaxMindLicenseKey: "key"},
 		},
 		{
+			name: "Missing DB path",
+			cfg:  &Config{MaxMindAccountID: "id", MaxMindLicenseKey: "key"},
+		},
+		{
 			name: "Missing LicenseKey",
 			cfg:  &Config{MaxMindAccountID: "id"},
 		},
 	}
+
+	assert.Error(t, UpdateGeoDB(&Config{MaxMindAccountID: "id", MaxMindLicenseKey: "key\nEditionIDs x", MaxMindDBPath: "/tmp/x.mmdb"}))
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -35,6 +35,14 @@ func TestSSOPreservesPasskeyRealm(t *testing.T) {
 	assert.NoError(t, c.ValidateSSO())
 }
 
+func TestSSOAcceptsPublicURLAndCaseFoldedOrigins(t *testing.T) {
+	c := Config{AuthStateMode: "postgres", SSOCanonicalOrigin: "https://auth.example.com", SSOApplicationOrigins: []string{"https://app.other.test"}, CookieDomains: []string{".Example.com"}, PublicURL: "https://auth.example.com/"}
+	assert.NoError(t, c.ValidateSSO())
+	c.PublicURL = ""
+	c.WebAuthnOrigins = []string{"https://AUTH.example.com/"}
+	assert.NoError(t, c.ValidateSSO())
+}
+
 func TestSSOCookieScopeAndName(t *testing.T) {
 	legacy := Config{CookieDomains: []string{"example.com"}}
 	assert.Equal(t, "X-rauth-authtoken", legacy.SessionCookieName())

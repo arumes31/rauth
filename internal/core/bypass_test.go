@@ -116,6 +116,11 @@ func TestMatchBypass(t *testing.T) {
 		{"", "/", false},
 		{"cloud.example.com", "", false},
 		{"bad_host", "/", false},
+		{"cloud.example.com:0", "/", false},
+		{"cloud.example.com:65536", "/", false},
+		{"cloud.example.com:+80", "/", false},
+		{"web.example.com", "https://evil.example.com/webhook/x", false},
+		{"web.example.com", "http://web.example.com:8080/webhook", true},
 	}
 	for _, tc := range cases {
 		_, got := MatchBypassForContext(context.Background(), tc.host, tc.uri)
