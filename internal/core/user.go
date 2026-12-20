@@ -185,7 +185,10 @@ func MigratePlaintextTOTPSecrets() {
 			continue
 		}
 		// Only replace the exact plaintext read, so a concurrent change is never clobbered.
-		if _, err := PG.Exec(ctx, "UPDATE users SET totp_secret = $3 WHERE username = $1 AND totp_secret = $2", l.username, l.secret, encrypted); err != nil {
+		updateCtx, updateCancel := dbCtx() // per user, so a large migration is not cut off
+		_, err = PG.Exec(updateCtx, "UPDATE users SET totp_secret = $3 WHERE username = $1 AND totp_secret = $2", l.username, l.secret, encrypted)
+		updateCancel()
+		if err != nil {
 			slog.Error("MigratePlaintextTOTPSecrets: write failed", "user", l.username, "error", err)
 			continue
 		}
@@ -258,8 +261,6 @@ func SetPassword(username, hash string) (string, error) {
 // session is revoked; the update only applies if the hash is still oldHash,
 // letting a concurrent password change win.
 func UpgradePasswordHash(username, password, oldHash string) {
-	ctx, cancel := dbCtx()
-	defer cancel()
 	if cost, err := bcrypt.Cost([]byte(oldHash)); err != nil || cost == bcryptCost {
 		return
 	}
@@ -267,6 +268,8 @@ func UpgradePasswordHash(username, password, oldHash string) {
 	if err != nil {
 		return
 	}
+	ctx, cancel := dbCtx()
+	defer cancel()
 	if _, err := PG.Exec(ctx, "UPDATE users SET password = $3 WHERE username = $1 AND password = $2", username, oldHash, hash); err != nil {
 		slog.Error("Failed to upgrade password hash cost", "user", username, "error", err)
 	}
@@ -298,8 +301,6 @@ var userUpdateColumns = map[string]string{
 
 // UpdateUser sets the given fields of an existing user.
 func UpdateUser(username string, updates map[string]interface{}) error {
-	ctx, cancel := dbCtx()
-	defer cancel()
 	if len(updates) == 0 {
 		return nil
 	}
@@ -316,6 +317,8 @@ func UpdateUser(username string, updates map[string]interface{}) error {
 		args = append(args, value)
 		sets = append(sets, fmt.Sprintf("%s = $%d", col, len(args)))
 	}
+	ctx, cancel := dbCtx()
+	defer cancel()
 	tag, err := PG.Exec(ctx, "UPDATE users SET "+strings.Join(sets, ", ")+" WHERE username = $1", args...)
 	if err != nil {
 		return err
@@ -329,8 +332,6 @@ func UpdateUser(username string, updates map[string]interface{}) error {
 // GetUsernameByUID resolves a WebAuthn user handle, given either as the UUID
 // string or as its 16 raw bytes.
 func GetUsernameByUID(uid string) (string, error) {
-	ctx, cancel := dbCtx()
-	defer cancel()
 	id, err := uuid.Parse(uid)
 	if err != nil {
 		if len(uid) != 16 {
@@ -341,6 +342,8 @@ func GetUsernameByUID(uid string) (string, error) {
 			return "", ErrUserNotFound
 		}
 	}
+	ctx, cancel := dbCtx()
+	defer cancel()
 	var username string
 	err = PG.QueryRow(ctx, "SELECT username FROM users WHERE uid = $1", id).Scan(&username)
 	if isNoRows(err) {
