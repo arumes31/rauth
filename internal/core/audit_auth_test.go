@@ -78,3 +78,29 @@ func TestValidatePasswordUnicodeAndPunctuation(t *testing.T) {
 	assert.Error(t, ValidatePassword("Aüü1!", &Config{MinPasswordLength: 8}))
 	assert.Error(t, ValidateEmail(strings.Repeat("a", 250)+"@example.com"))
 }
+
+// The reverse order: the passkey wins (no enrollment secret stored), then
+// a TOTP enrollment on another proof is refused.
+func TestSetupPasskeyEnrollmentWinsBeforeTOTP(t *testing.T) {
+	sqlSecurityFixture(t)
+	SetBcryptCost(4)
+	t.Cleanup(func() { SetBcryptCost(12) })
+	require.NoError(t, CreateUser("pk-first", "Password123", "", false, ""))
+	gen := currentGen(t, "pk-first")
+	id := strings.Repeat("d", 64)
+	require.NoError(t, StoreAuthArtifact(PendingEnrollment, id, []byte(PendingTokenValue("pk-first", gen)), "pk-first", gen, 10*time.Minute))
+	ok, err := CompleteSetupPasskeyEnrollment(id, "pk-first", gen, &webauthn.Credential{ID: []byte("cred")})
+	require.NoError(t, err)
+	require.True(t, ok)
+	has, err := HasPasskey("pk-first")
+	require.NoError(t, err)
+	assert.True(t, has)
+
+	id2 := strings.Repeat("e", 64)
+	require.NoError(t, StoreAuthArtifact(PendingEnrollment, id2, []byte(PendingTokenValue("pk-first", gen)), "pk-first", gen, 10*time.Minute))
+	encrypted, err := Encrypt2FASecret("SECRET", ServerSecret)
+	require.NoError(t, err)
+	ok, err = CompleteSecondFactorEnrollment(id2, "pk-first", gen, encrypted)
+	require.NoError(t, err)
+	assert.False(t, ok)
+}

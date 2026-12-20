@@ -44,7 +44,7 @@
 </div>
 
 <!-- Edit user -->
-<div class="modal fade" id="editUserModal" tabindex="-1" aria-labelledby="editUserTitle" aria-hidden="true">
+<div class="modal fade" id="editUserModal" tabindex="-1" aria-labelledby="editUserTitle" aria-hidden="true" data-root-user="{{.root_user}}" data-self="{{.username}}">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-header">
@@ -129,7 +129,7 @@
                                 <input type="hidden" name="username" id="deleteUsernameInput">
                                 {{template "admin_stepup_input" .}}
                                 <div class="form-text mb-2">Required to delete a user.</div>
-                                <button type="submit" class="btn btn-outline-danger btn-sm">Delete user</button>
+                                <button type="submit" class="btn btn-outline-danger btn-sm" id="deleteUserBtn">Delete user</button>
                             </form>
                         </div>
                     </div>

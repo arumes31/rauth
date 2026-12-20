@@ -157,6 +157,9 @@ func (h *WebAuthnHandler) FinishRegistration(c *echo.Context) error {
 			slog.Warn("Passkey registration overtaken by a credential reset", "user", username)
 			return echo.NewHTTPError(http.StatusUnauthorized, "Session revoked during registration")
 		}
+		if errors.Is(err, core.ErrPasskeyExists) {
+			return echo.NewHTTPError(http.StatusConflict, "This passkey is already registered")
+		}
 		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to save credential")
 	}
 
