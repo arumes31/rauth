@@ -45,6 +45,8 @@ func setupRenderer(e *echo.Echo) {
 
 func templateFuncs() template.FuncMap {
 	return template.FuncMap{
+		// unlockForm passes the page data plus the tab the unlock returns to.
+		"unlockForm":    func(data any, back string) map[string]any { return map[string]any{"d": data, "back": back} },
 		"formatTime":    formatTime,
 		"formatSeconds": formatSeconds,
 		"ttlPercent":    ttlPercent,

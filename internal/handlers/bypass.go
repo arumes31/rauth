@@ -115,7 +115,11 @@ func (h *AdminHandler) UnlockBypass(c *echo.Context) error {
 	writeSessionCookie(c, h.Cfg, encrypted, time.Duration(h.Cfg.TokenValidityMinutes)*time.Minute)
 
 	core.LogAudit("ADMIN_BYPASS_UNLOCK", admin, c.RealIP(), map[string]interface{}{"minutes": int(bypassUnlockTTL.Minutes())})
-	return c.Redirect(http.StatusFound, "/rauthmgmt?success=bypass_unlocked#bypass")
+	back := "bypass" // the page the unlock form was on; anything else is ignored
+	if b := c.FormValue("back"); b == "waf" || b == "ip-feeds" {
+		back = b
+	}
+	return c.Redirect(http.StatusFound, "/rauthmgmt?success=bypass_unlocked#"+back)
 }
 
 // LockBypass ends the unlock early.
