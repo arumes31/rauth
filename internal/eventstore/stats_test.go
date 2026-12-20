@@ -153,7 +153,7 @@ func TestVersionOnePopulatedLedgerUpgradeKeepsEpochAndCursor(t *testing.T) {
 	require.EqualValues(t, 1, view.Latency.Unknown)
 }
 func TestStatsValidationAndCancelledQueries(t *testing.T) {
-	for _, q := range []StatsQuery{{Range: "forever"}, {Range: "5m", Node: "spoof"}, {Range: "5m", Country: "AAx"}, {Range: "5m", Action: "anything"}, {Range: "5m", Source: "password"}, {Range: "5m", Domain: "user:secret@example.com"}, {Range: "5m", URL: "https://example.com/?password=x"}} {
+	for _, q := range []StatsQuery{{Range: "forever"}, {Range: "5m", Node: "spoof"}, {Range: "5m", Country: "AAx"}, {Range: "5m", Action: "anything"}, {Range: "5m", Source: "password"}, {Range: "5m", Domain: "user:secret@example.com"}, {Range: "5m", Domain: "Example.com"}, {Range: "5m", Domain: "0:0::1"}, {Range: "5m", URL: "https://example.com/?password=x"}} {
 		_, _, err := q.Window(time.Now())
 		require.ErrorIs(t, err, ErrInvalid)
 	}

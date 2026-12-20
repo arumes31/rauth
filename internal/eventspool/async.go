@@ -87,6 +87,41 @@ func (a *Async) NoteDropped(count uint64) { a.overflow.Add(count) }
 func (a *Async) Available() bool          { return a.available.Load() }
 func (a *Async) Queued() int              { return len(a.queue) }
 func (a *Async) UncommittedDrops() uint64 { return a.overflow.Load() }
+
+// split writes events, bisecting a permanently rejected or over-budget batch so
+// one bad record (or oversized telemetry share) does not drop its neighbours.
+// It returns the number of discarded decisions; on a retryable error nothing is
+// counted and the caller retries the whole batch (rewrites are idempotent).
+func (a *Async) split(ctx context.Context, events []requestevent.Event) (uint64, error) {
+	attempt, cancel := context.WithTimeout(ctx, 2*time.Second)
+	_, err := a.write(attempt, events)
+	cancel()
+	capacity := errors.Is(err, ErrTelemetryCapacity)
+	if err == nil || !capacity && !errors.Is(err, ErrInvalid) && !errors.Is(err, ErrConflict) {
+		return 0, err
+	}
+	if len(events) == 1 {
+		switch {
+		case capacity && events[0].Kind != "telemetry":
+			// Capacity errors must never discard decisions or loss markers.
+			return 0, ErrUnavailable
+		case !capacity && events[0].Kind == "decision":
+			return 1, nil
+		}
+		return 0, nil
+	}
+	mid := len(events) / 2
+	left, err := a.split(ctx, events[:mid])
+	if err != nil {
+		return 0, err
+	}
+	right, err := a.split(ctx, events[mid:])
+	if err != nil {
+		return 0, err
+	}
+	return left + right, nil
+}
+
 func (a *Async) run(ctx context.Context) {
 	defer close(a.done)
 	ticker := time.NewTicker(25 * time.Millisecond)
@@ -113,37 +148,16 @@ func (a *Async) run(ctx context.Context) {
 			if gapCount > 0 {
 				pending = append(pending, a.store.Gap("queue_overflow", gapCount))
 			}
-			rejectedCount = a.rejected.Load()
+			rejectedCount = min(a.rejected.Load(), 1<<40)
 			if rejectedCount > 0 {
 				pending = append(pending, a.store.Gap("queue_invalid", rejectedCount))
 			}
 		}
 		if len(pending) > 0 {
-			attempt, cancel := context.WithTimeout(ctx, 2*time.Second)
-			_, err := a.write(attempt, pending)
-			cancel()
+			discarded, err := a.split(ctx, pending)
 			a.available.Store(err == nil)
-			if errors.Is(err, ErrTelemetryCapacity) {
-				// Storage rejected only the optional telemetry share. Keep decision IDs and
-				// loss markers unchanged; retry them without manufacturing request loss.
-				previousCount := len(pending)
-				keep := pending[:0]
-				for _, event := range pending {
-					if event.Kind != "telemetry" {
-						keep = append(keep, event)
-					}
-				}
-				pending = keep
-				if len(keep) < previousCount {
-					a.available.Store(true)
-					continue
-				}
-				// A corrupt/inconsistent store must back off, not busy-loop on a
-				// capacity error that did not identify any optional records.
-				err = ErrUnavailable
-			}
-
 			if err == nil {
+				a.rejected.Add(discarded)
 				if gapCount > 0 {
 					// Subtract the committed gap count using unsigned wraparound.
 					a.overflow.Add(^uint64(gapCount - 1))
@@ -153,19 +167,6 @@ func (a *Async) run(ctx context.Context) {
 				}
 				rejectedCount = 0
 				gapCount = 0
-				pending = nil
-			} else if errors.Is(err, ErrInvalid) || errors.Is(err, ErrConflict) {
-				// A permanently rejected batch must not poison future logging.
-				// Its uncommitted overflow marker remains in the atomic total.
-				var discarded uint64
-				for _, e := range pending {
-					if e.Kind == "decision" {
-						discarded++
-					}
-				}
-				a.rejected.Add(discarded)
-				gapCount = 0
-				rejectedCount = 0
 				pending = nil
 			}
 		}

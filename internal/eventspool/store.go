@@ -195,7 +195,7 @@ func (s *Store) Append(ctx context.Context, events []requestevent.Event) ([]stri
 		raws[i], _ = json.Marshal(e)
 		acks[i] = e.EventID
 	}
-	if !s.mu.TryLock() {
+	if !s.lock(ctx) {
 		return nil, ErrUnavailable
 	}
 	defer s.mu.Unlock()
@@ -490,7 +490,7 @@ func (s *Store) trim(ctx context.Context, incoming, incomingTelemetry uint64, no
 	}
 }
 func (s *Store) Maintain(ctx context.Context) error {
-	if !s.mu.TryLock() {
+	if !s.lock(ctx) {
 		return ErrUnavailable
 	}
 	defer s.mu.Unlock()
@@ -546,7 +546,7 @@ func (s *Store) Acknowledge(ctx context.Context, ids []string) error {
 			return ErrInvalid
 		}
 	}
-	if !s.mu.TryLock() {
+	if !s.lock(ctx) {
 		return ErrUnavailable
 	}
 	defer s.mu.Unlock()
@@ -573,7 +573,7 @@ func (s *Store) Acknowledge(ctx context.Context, ids []string) error {
 	return nil
 }
 func (s *Store) MarkClean(ctx context.Context) error {
-	if !s.mu.TryLock() {
+	if !s.lock(ctx) {
 		return ErrUnavailable
 	}
 	defer s.mu.Unlock()
@@ -660,7 +660,7 @@ func (s *Store) Reject(ctx context.Context, ids []string) error {
 			return ErrInvalid
 		}
 	}
-	if !s.mu.TryLock() {
+	if !s.lock(ctx) {
 		return ErrUnavailable
 	}
 	defer s.mu.Unlock()
@@ -710,10 +710,26 @@ func (s *Store) Reject(ctx context.Context, ids []string) error {
 		}
 		return s.put(tx, gap, raw)
 	})
+	if errors.Is(err, ErrInvalid) {
+		return ErrInvalid
+	}
 	if err != nil {
 		return ErrUnavailable
 	}
 	return nil
+}
+
+// lock waits briefly for the store mutex so writer, relay and maintenance
+// callers queue instead of failing with ErrUnavailable on contention.
+func (s *Store) lock(ctx context.Context) bool {
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for !s.mu.TryLock() {
+		if ctx.Err() != nil || time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return true
 }
 
 func (s *Store) telemetryLimit() uint64 { return min(s.payloadLimit/8, 32<<20) }

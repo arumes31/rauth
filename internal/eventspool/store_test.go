@@ -458,3 +458,38 @@ func TestAsyncTelemetryCapacityDoesNotDiscardDecisions(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, status.Dropped)
 }
+func TestAsyncBisectsRejectedBatchKeepingValidDecisions(t *testing.T) {
+	store := open(t, directory(t), options())
+	write := func(ctx context.Context, events []requestevent.Event) ([]string, error) {
+		for _, e := range events {
+			if e.Status == 500 {
+				return nil, ErrInvalid
+			}
+		}
+		return store.Append(ctx, events)
+	}
+	a, err := newAsync(store, 8, write)
+	require.NoError(t, err)
+	bad := decision()
+	bad.Status = 500
+	for i := range 5 {
+		if i == 2 {
+			require.True(t, a.Offer(bad))
+		} else {
+			require.True(t, a.Offer(decision()))
+		}
+	}
+	ctx, cancel := context.WithTimeout(background, 3*time.Second)
+	defer cancel()
+	require.NoError(t, a.Close(ctx))
+	status, err := store.Status(background)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, status.Dropped, "only the rejected decision is lost")
+	decisions := 0
+	for _, e := range pending(t, store) {
+		if e.Kind == "decision" {
+			decisions++
+		}
+	}
+	require.Equal(t, 4, decisions)
+}

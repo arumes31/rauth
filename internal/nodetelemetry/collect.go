@@ -104,7 +104,7 @@ func (c *Collector) Diagnostics() []requestevent.MetricSnapshot {
 	points := []requestevent.MetricPoint{}
 	add := func(name string, value float64, labels map[string]string) {
 		point := requestevent.MetricPoint{Name: name, Value: value, Labels: labels}
-		probe := requestevent.MetricSnapshot{Schema: 1, InstanceID: c.instance, StartedAt: c.started, Diagnostics: true, CaptureID: capture, Parts: 1, Points: []requestevent.MetricPoint{point}}
+		probe := requestevent.MetricSnapshot{Schema: 1, InstanceID: c.instance, StartedAt: c.started, GoVersion: runtime.Version(), BuildRevision: c.revision, Diagnostics: true, CaptureID: capture, Parts: 1, Points: []requestevent.MetricPoint{point}}
 		if requestevent.ValidateMetrics(&probe, time.Now()) != nil {
 			partial = true
 			return
@@ -156,20 +156,35 @@ func (c *Collector) Diagnostics() []requestevent.MetricSnapshot {
 			}
 		}
 	}
-	sort.Slice(points, func(i, j int) bool {
-		if points[i].Name == points[j].Name {
-			a, _ := json.Marshal(points[i].Labels)
-			b, _ := json.Marshal(points[j].Labels)
-			return string(a) < string(b)
+	keys := make(map[*requestevent.MetricPoint]string, len(points))
+	ordered := make([]*requestevent.MetricPoint, len(points))
+	for i := range points {
+		labels, _ := json.Marshal(points[i].Labels)
+		ordered[i], keys[&points[i]] = &points[i], string(labels)
+	}
+	sort.Slice(ordered, func(i, j int) bool {
+		a, b := ordered[i], ordered[j]
+		if a.Name == b.Name {
+			return keys[a] < keys[b]
 		}
-		return points[i].Name < points[j].Name
+		return a.Name < b.Name
 	})
+	sorted := make([]requestevent.MetricPoint, len(points))
+	for i, p := range ordered {
+		sorted[i] = *p
+	}
+	points = sorted
 	out := []requestevent.MetricSnapshot{}
 	batch := requestevent.MetricSnapshot{Schema: 1, InstanceID: c.instance, StartedAt: c.started, GoVersion: runtime.Version(), BuildRevision: c.revision, Diagnostics: true, CaptureID: capture, Parts: 8, Points: []requestevent.MetricPoint{}}
 	for _, point := range points {
 		probe := batch.Clone()
 		probe.Points = append(probe.Points, point)
 		if requestevent.ValidateMetrics(&probe, time.Now()) != nil {
+			if len(batch.Points) == 0 {
+				// The point alone does not fit: skip it rather than emit an empty part.
+				partial = true
+				continue
+			}
 			if len(out) == 7 {
 				partial = true
 				break

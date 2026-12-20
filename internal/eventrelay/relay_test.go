@@ -384,3 +384,19 @@ func TestMaximumMixedBatchCapacityRejectionNeverDiscardsDecisions(t *testing.T) 
 		require.Equal(t, "telemetry", kinds[id], "budget exhaustion must retain decisions rather than reject them")
 	}
 }
+
+func TestSenderPacesRequestsAndTracksLanesSeparately(t *testing.T) {
+	s := &Sender{}
+	started := time.Now()
+	for range 4 {
+		require.NoError(t, s.pace(context.Background()))
+	}
+	require.GreaterOrEqual(t, time.Since(started), 3*requestSpacing)
+	s.lastSuccess.Store(1)
+	s.liveFailed.Store(true)
+	require.False(t, s.Status().Available)
+	s.liveFailed.Store(false)
+	require.True(t, s.Status().Available)
+	s.catchupFailed.Store(true)
+	require.False(t, s.Status().Available)
+}

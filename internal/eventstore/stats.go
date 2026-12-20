@@ -45,12 +45,13 @@ func (q StatsQuery) Window(now time.Time) (time.Time, time.Duration, error) {
 	}
 	if q.Domain != "" {
 		if ip, err := netip.ParseAddr(q.Domain); err == nil {
-			if ip.Zone() != "" {
+			// Stored domains are canonical: reject spellings that never match.
+			if ip.Zone() != "" || ip.String() != q.Domain {
 				return time.Time{}, 0, ErrInvalid
 			}
 		} else {
 			u, err := url.Parse("https://" + q.Domain)
-			if err != nil || u.Hostname() != q.Domain || u.Host != q.Domain || u.Path != "" || len(q.Domain) > 253 || strings.ContainsAny(q.Domain, "?#@ ") {
+			if err != nil || u.Hostname() != q.Domain || strings.ToLower(q.Domain) != q.Domain || u.Host != q.Domain || u.Path != "" || len(q.Domain) > 253 || strings.ContainsAny(q.Domain, "?#@ ") {
 				return time.Time{}, 0, ErrInvalid
 			}
 		}

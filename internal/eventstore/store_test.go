@@ -284,7 +284,8 @@ func TestHistoryRemainsReadableWhileCollectorInsertWaitsForSQL(t *testing.T) {
 	if !waiting {
 		_ = blocker.Rollback(background)
 		select {
-		case <-done:
+		case err := <-done:
+			t.Log(err)
 		case <-time.After(3 * time.Second):
 		}
 		t.Fatal("collector did not reach the controlled SQL lock")

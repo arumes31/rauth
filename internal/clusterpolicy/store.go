@@ -473,6 +473,13 @@ func (s *Store) Stage(ctx context.Context, raw []byte, fetch func(context.Contex
 	if head.Identity() == s.state.Staged {
 		s.stateMu.Unlock()
 		cached, err := s.loadManifest(head.Identity())
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, ErrStoreCorrupt) {
+			// raw is verified with the staged identity: restore the manifest.
+			if err = s.atomicBytes("manifests/"+head.Identity().SHA256+".json", raw); err != nil {
+				return VerifiedBundle{}, err
+			}
+			cached = head
+		}
 		if err != nil {
 			return VerifiedBundle{}, err
 		}

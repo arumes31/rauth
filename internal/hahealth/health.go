@@ -89,10 +89,15 @@ type haState struct {
 
 func stateOf(v View) haState {
 	s := haState{known: true, primary: "none", quorum: v.QuorumAvailable}
+	leaders := 0
 	for _, m := range v.Report.Members {
 		if m.LeaderVerified && m.SystemID == v.Report.ExpectedSystemID {
+			leaders++
 			s.primary, s.timeline = m.Name, m.Timeline
 		}
+	}
+	if leaders > 1 {
+		s.primary, s.timeline = "multiple", 0
 	}
 	return s
 }
