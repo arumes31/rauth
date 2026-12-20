@@ -28,7 +28,7 @@ type User struct {
 }
 
 // ErrUserNotFound reports that no account exists with the given name or UID.
-var ErrUserNotFound = errors.New("user not found")
+var ErrUserNotFound = userError("user not found")
 
 const userColumns = "username, password, email, groups, is_admin, totp_secret, COALESCE(uid::text, ''), created_at, login_notify"
 
@@ -196,8 +196,8 @@ func MigratePlaintextTOTPSecrets() {
 	}
 }
 
-// errUserExists is returned by CreateUser when the name is taken.
-var errUserExists = errors.New("user already exists")
+// ErrUserExists is returned by CreateUser when the name is taken.
+var ErrUserExists = userError("user already exists")
 
 func CreateUser(username, password, email string, isAdmin bool, twoFactor string) error {
 	hash, err := HashPassword(password)
@@ -223,7 +223,7 @@ func CreateUser(username, password, email string, isAdmin bool, twoFactor string
 	})
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-		return errUserExists
+		return ErrUserExists
 	}
 	return err
 }

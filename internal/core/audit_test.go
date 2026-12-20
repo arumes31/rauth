@@ -101,13 +101,22 @@ func TestLogAudit(t *testing.T) {
 	})
 
 	t.Run("Prune by retention", func(t *testing.T) {
-		_, err := PG.Exec(Ctx, "INSERT INTO audit_logs (ts, action) VALUES ($1, 'ANCIENT')", time.Now().AddDate(0, 0, -40).Unix())
+		old := time.Now().AddDate(0, 0, -40).Unix()
+		// An old timestamp after a kept entry stays: only the id prefix goes.
+		_, err := PG.Exec(Ctx, "INSERT INTO audit_logs (ts, action) VALUES ($1, 'LATE_OLD')", old)
 		require.NoError(t, err)
 		PruneAuditLogs(30)
 		var n int
-		require.NoError(t, PG.QueryRow(Ctx, "SELECT count(*) FROM audit_logs WHERE action = 'ANCIENT'").Scan(&n))
-		assert.Equal(t, 0, n)
+		require.NoError(t, PG.QueryRow(Ctx, "SELECT count(*) FROM audit_logs WHERE action = 'LATE_OLD'").Scan(&n))
+		assert.Equal(t, 1, n)
 		require.NoError(t, PG.QueryRow(Ctx, "SELECT count(*) FROM audit_logs WHERE action = 'NEW'").Scan(&n))
 		assert.Equal(t, 1, n)
+
+		// An all-old table is emptied.
+		_, err = PG.Exec(Ctx, "UPDATE audit_logs SET ts = $1", old)
+		require.NoError(t, err)
+		PruneAuditLogs(30)
+		require.NoError(t, PG.QueryRow(Ctx, "SELECT count(*) FROM audit_logs").Scan(&n))
+		assert.Equal(t, 0, n)
 	})
 }

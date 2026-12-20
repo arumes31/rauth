@@ -193,6 +193,7 @@ async function fixture({ mapStatus = 200, ha = undefined } = {}) {
     FormData,
     URLSearchParams,
     AbortController,
+    AbortSignal,
     fetch,
     initWidgets() {},
     setInterval: () => 1,

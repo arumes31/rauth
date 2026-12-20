@@ -70,7 +70,7 @@ const auditChainLockID = 0x72617564 // "raud"
 func insertAuditLog(ctx context.Context, db interface {
 	Begin(context.Context) (pgx.Tx, error)
 }, l AuditLog, linkOwner bool) error {
-	action, username, ip := stripNUL(l.Action), stripNUL(l.Username), stripNUL(l.IP)
+	action, username, ip := auditText(l.Action), auditText(l.Username), auditText(l.IP)
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", auditChainLockID); err != nil {
 			return err
@@ -106,6 +106,12 @@ func stripNUL(s string) string {
 	return strings.ReplaceAll(s, "\x00", "�")
 }
 
+// auditText makes a text column value storable: Postgres rejects NUL and
+// invalid UTF-8, either of which would drop the entry.
+func auditText(s string) string {
+	return strings.ToValidUTF8(stripNUL(s), "")
+}
+
 // auditDetailsJSON encodes details for the jsonb column, which rejects the
 // \u0000 escape. Only payloads containing it take the slower rewrite path.
 func auditDetailsJSON(details map[string]interface{}) []byte {
@@ -114,6 +120,7 @@ func auditDetailsJSON(details map[string]interface{}) []byte {
 	}
 	b, err := json.Marshal(details)
 	if err != nil {
+		slog.Warn("Audit details not encodable, stored as {}", "error", err)
 		return []byte("{}")
 	}
 	if !bytes.Contains(b, []byte(`\u0000`)) {
@@ -122,7 +129,8 @@ func auditDetailsJSON(details map[string]interface{}) []byte {
 	var v any
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()
-	if dec.Decode(&v) != nil {
+	if err := dec.Decode(&v); err != nil {
+		slog.Warn("Audit details not decodable, stored as {}", "error", err)
 		return []byte("{}")
 	}
 	b, _ = json.Marshal(stripNULDeep(v))
@@ -192,8 +200,9 @@ type AuditChainStatus struct {
 	BrokenID  int64 // first entry whose hash or link does not match (0 = none)
 }
 
-// OK reports a fully intact chain.
-func (s AuditChainStatus) OK() bool { return s.BrokenID == 0 && s.Unchained == 0 }
+// OK reports a fully intact chain. A window without chained entries is not
+// OK: nothing was verified.
+func (s AuditChainStatus) OK() bool { return s.Checked > 0 && s.BrokenID == 0 && s.Unchained == 0 }
 
 type auditChainRow struct {
 	id                            int64
@@ -207,46 +216,64 @@ type auditChainRow struct {
 // be pruned or outside the window. Entries from before the chain existed are
 // skipped until the first chained one.
 func VerifyAuditChain(ctx context.Context, window int) (AuditChainStatus, error) {
+	if PG == nil {
+		return AuditChainStatus{}, errors.New("audit chain: database not configured")
+	}
+	if window <= 0 {
+		return AuditChainStatus{}, errors.New("audit chain: window must be positive")
+	}
 	rows, err := PG.Query(ctx, `SELECT id, ts, action, username, ip, details::text, prev_hash, hash FROM
 		(SELECT * FROM audit_logs ORDER BY id DESC LIMIT $1) w ORDER BY id`, window)
 	if err != nil {
 		return AuditChainStatus{}, err
 	}
 	defer rows.Close()
-	var list []auditChainRow
+	var v auditVerifier
 	for rows.Next() {
 		var r auditChainRow
 		if err := rows.Scan(&r.id, &r.ts, &r.action, &r.username, &r.ip, &r.details, &r.prev, &r.hash); err != nil {
 			return AuditChainStatus{}, err
 		}
-		list = append(list, r)
+		if !v.add(r) {
+			return v.st, nil
+		}
 	}
-	if err := rows.Err(); err != nil {
-		return AuditChainStatus{}, err
+	return v.st, rows.Err()
+}
+
+// auditVerifier checks rows one at a time in ascending id order.
+type auditVerifier struct {
+	st   AuditChainStatus
+	last []byte
+}
+
+// add checks one row and reports whether verification should continue.
+func (v *auditVerifier) add(r auditChainRow) bool {
+	if r.hash == nil {
+		if v.last != nil {
+			v.st.Unchained++
+		}
+		return true
 	}
-	return verifyAuditRows(list), nil
+	if (v.last != nil && !bytes.Equal(r.prev, v.last)) ||
+		!bytes.Equal(r.hash, auditHash(r.prev, r.ts, r.action, r.username, r.ip, r.details)) {
+		v.st.BrokenID = r.id
+		return false
+	}
+	v.last = r.hash
+	v.st.Checked++
+	return true
 }
 
 // verifyAuditRows checks rows in ascending id order.
 func verifyAuditRows(rows []auditChainRow) AuditChainStatus {
-	var st AuditChainStatus
-	var last []byte
+	var v auditVerifier
 	for _, r := range rows {
-		if r.hash == nil {
-			if last != nil {
-				st.Unchained++
-			}
-			continue
+		if !v.add(r) {
+			break
 		}
-		if (last != nil && !bytes.Equal(r.prev, last)) ||
-			!bytes.Equal(r.hash, auditHash(r.prev, r.ts, r.action, r.username, r.ip, r.details)) {
-			st.BrokenID = r.id
-			return st
-		}
-		last = r.hash
-		st.Checked++
 	}
-	return st
+	return v.st
 }
 
 // UserAuditLogs returns the newest entries owned by the account currently
@@ -269,7 +296,10 @@ func PruneAuditLogs(retentionDays int) {
 		return
 	}
 	cutoff := time.Now().AddDate(0, 0, -retentionDays).Unix()
-	tag, err := PG.Exec(Ctx, "DELETE FROM audit_logs WHERE ts < $1", cutoff)
+	// Delete only the id prefix before the first entry to keep, so a row with
+	// an out-of-order timestamp cannot punch a hole into the hash chain.
+	tag, err := PG.Exec(Ctx, `DELETE FROM audit_logs WHERE id <
+		COALESCE((SELECT min(id) FROM audit_logs WHERE ts >= $1), (SELECT max(id) + 1 FROM audit_logs), 0)`, cutoff)
 	if err != nil {
 		slog.Error("Failed to prune audit log", "error", err)
 		return

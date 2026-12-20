@@ -2,7 +2,9 @@ package core
 
 import (
 	"context"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -42,6 +44,7 @@ func TestParseBypassRule(t *testing.T) {
 		"foo_bar.example.com", "-bad.example.com", "web.example.com/../admin", "web.example.com/a/./b",
 		"web.example.com/a%2fb", `web.example.com/a\b`, "web.example.com/a;b", "web.example.com/a?x=1",
 		"10.0.0.1:80", "exa mple.com", "!", "web.example.com/a*b", "web.example.com/*/x", "web.example.com/**",
+		"web.example.com//", "web.example.com//*", "web.example.com*", "web.example.com/a*",
 	} {
 		_, err := ParseBypassRule(in)
 		assert.Error(t, err, in)
@@ -305,4 +308,17 @@ func DeleteBypassRule(raw string) (bool, error) {
 
 func PreviewURLPolicy(rawURL, clientIP string) (PolicyPreview, error) {
 	return PreviewURLPolicyForContext(context.Background(), rawURL, clientIP)
+}
+
+func TestTrimNoteRuneBoundary(t *testing.T) {
+	got := trimNote(strings.Repeat("a", maxBypassNote-1) + "é")
+	assert.True(t, utf8.ValidString(got))
+	assert.Len(t, got, maxBypassNote-1)
+}
+
+func TestParseEnvBypassRulesDenyWins(t *testing.T) {
+	rules, errs := parseEnvBypassRules([]string{"a.example.com", "!a.example.com", "a.example.com", "bad host"})
+	require.Len(t, errs, 1)
+	require.Len(t, rules, 1)
+	assert.Equal(t, BypassDeny, rules[0].Action)
 }

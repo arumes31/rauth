@@ -363,7 +363,7 @@ func RedeemInvitation(id, user, password string) error {
 		})
 		var pg *pgconn.PgError
 		if errors.As(err, &pg) && pg.Code == "23505" && pg.ConstraintName == "users_pkey" {
-			return errUserExists
+			return ErrUserExists
 		}
 		return err
 	}

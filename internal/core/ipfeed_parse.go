@@ -4,8 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"net/netip"
 	"sort"
 	"strings"
@@ -26,7 +24,7 @@ type compiledIPFeed struct {
 
 func parseFeed(body []byte, allowEmpty bool) (*compiledIPFeed, []byte, error) {
 	if len(body) > MaxFeedBytes {
-		return nil, nil, errors.New("feed exceeds download size limit")
+		return nil, nil, userError("feed exceeds download size limit")
 	}
 	index := &compiledIPFeed{prefixes: map[int]map[netip.Addr]struct{}{}}
 	// Search engines publish their crawler ranges as JSON
@@ -39,7 +37,7 @@ func parseFeed(body []byte, allowEmpty bool) (*compiledIPFeed, []byte, error) {
 			} `json:"prefixes"`
 		}
 		if err := json.Unmarshal(trimmed, &doc); err != nil || doc.Prefixes == nil {
-			return nil, nil, errors.New("feed JSON is not a prefix list")
+			return nil, nil, userError("feed JSON is not a prefix list")
 		}
 		var lines []string
 		for _, p := range doc.Prefixes {
@@ -73,17 +71,17 @@ func parseFeed(body []byte, allowEmpty bool) (*compiledIPFeed, []byte, error) {
 		if err != nil {
 			address, e := netip.ParseAddr(value)
 			if e != nil || address.Zone() != "" {
-				return nil, nil, fmt.Errorf("invalid IP or CIDR on line %d", line)
+				return nil, nil, userErrorf("invalid IP or CIDR on line %d", line)
 			}
 			prefix = netip.PrefixFrom(address, address.BitLen())
 		}
 		address := prefix.Addr()
 		if address.Zone() != "" {
-			return nil, nil, fmt.Errorf("scoped IP on line %d", line)
+			return nil, nil, userErrorf("scoped IP on line %d", line)
 		}
 		if address.Is4In6() {
 			if prefix.Bits() < 96 {
-				return nil, nil, fmt.Errorf("ambiguous mapped IPv4 prefix on line %d", line)
+				return nil, nil, userErrorf("ambiguous mapped IPv4 prefix on line %d", line)
 			}
 			prefix = netip.PrefixFrom(address.Unmap(), prefix.Bits()-96)
 		}
@@ -93,7 +91,7 @@ func parseFeed(body []byte, allowEmpty bool) (*compiledIPFeed, []byte, error) {
 		}
 		canonical[prefix.String()] = struct{}{}
 		if len(canonical) > MaxFeedPrefixes {
-			return nil, nil, errors.New("feed exceeds prefix limit")
+			return nil, nil, userError("feed exceeds prefix limit")
 		}
 		bits := prefix.Bits()
 		if index.prefixes[bits] == nil {
@@ -103,10 +101,10 @@ func parseFeed(body []byte, allowEmpty bool) (*compiledIPFeed, []byte, error) {
 		index.prefixes[bits][prefix.Addr()] = struct{}{}
 	}
 	if err := scanner.Err(); err != nil {
-		return nil, nil, errors.New("feed contains an oversized or unreadable line")
+		return nil, nil, userError("feed contains an oversized or unreadable line")
 	}
 	if len(canonical) == 0 && !allowEmpty {
-		return nil, nil, errors.New("empty feed requires explicit acceptance")
+		return nil, nil, userError("empty feed requires explicit acceptance")
 	}
 	index.count = len(canonical)
 	sort.Sort(sort.Reverse(sort.IntSlice(index.lengths)))
@@ -117,7 +115,7 @@ func parseFeed(body []byte, allowEmpty bool) (*compiledIPFeed, []byte, error) {
 	sort.Strings(values)
 	normalized := []byte(strings.Join(values, "\n"))
 	if len(normalized) > MaxFeedBytes {
-		return nil, nil, errors.New("normalized feed exceeds size limit")
+		return nil, nil, userError("normalized feed exceeds size limit")
 	}
 	return index, normalized, nil
 }
@@ -145,7 +143,7 @@ func (f *compiledIPFeed) tooWide() error {
 				minBits = 8
 			}
 			if bits < minBits {
-				return fmt.Errorf("feed holds %s/%d, wider than /%d", address, bits, minBits)
+				return userErrorf("feed holds %s/%d, wider than /%d", address, bits, minBits)
 			}
 		}
 	}

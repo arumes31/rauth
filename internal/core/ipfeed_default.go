@@ -33,7 +33,7 @@ func EnsureDefaultIPFeed(ctx context.Context) error {
 			return err
 		}
 		if !exists && count >= MaxIPFeeds {
-			return errors.New("remove a custom feed to make room for the built-in default feed")
+			return userError("remove a custom feed to make room for the built-in default feed")
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO ip_feeds(id,name,source_url,refresh_minutes,created_by,created_at,updated_by,updated_at) VALUES($1,'Eworx default blocklist',$2,60,'system',extract(epoch from now())::bigint,'system',extract(epoch from now())::bigint) ON CONFLICT(id) DO NOTHING`, DefaultIPFeedID, DefaultIPFeedURL)
 		if err != nil {

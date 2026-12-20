@@ -24,6 +24,7 @@ func TestVerifyAuditRows(t *testing.T) {
 	}{
 		{"intact", func() []auditChainRow { return chain(3) }, AuditChainStatus{Checked: 3}, true},
 		{"legacy rows before chain", func() []auditChainRow { return append([]auditChainRow{legacy}, chain(2)...) }, AuditChainStatus{Checked: 2}, true},
+		{"only legacy rows", func() []auditChainRow { return []auditChainRow{legacy} }, AuditChainStatus{}, false},
 		{"pruned head is anchored", func() []auditChainRow { return chain(4)[2:] }, AuditChainStatus{Checked: 2}, true},
 		{"edited content", func() []auditChainRow { r := chain(3); r[1].username = "evil"; return r }, AuditChainStatus{Checked: 1, BrokenID: 2}, false},
 		{"deleted middle row", func() []auditChainRow { r := chain(3); return []auditChainRow{r[0], r[2]} }, AuditChainStatus{Checked: 1, BrokenID: 3}, false},
@@ -58,7 +59,16 @@ func TestAuditChainInPostgres(t *testing.T) {
 	if _, err := PG.Exec(Ctx, "UPDATE audit_logs SET username = 'x' WHERE id = (SELECT min(id) + 1 FROM audit_logs)"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := VerifyAuditChain(Ctx, 0); err == nil {
+		t.Fatal("window 0 accepted")
+	}
 	if st, _ := VerifyAuditChain(Ctx, 100); st.BrokenID == 0 {
 		t.Fatalf("tampering not detected: %+v", st)
+	}
+}
+
+func TestAuditText(t *testing.T) {
+	if got := auditText("a\x00b\xffc"); got != "a�bc" {
+		t.Fatalf("got %q", got)
 	}
 }

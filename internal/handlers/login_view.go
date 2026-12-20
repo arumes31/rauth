@@ -27,6 +27,10 @@ func (h *AuthHandler) loginPage(c *echo.Context, status int, data map[string]int
 		data["rdHost"] = host
 	}
 	data["lang"] = pageLang(c)
+	// Invitation redemption lands here; confirm the new account.
+	if c.Request().Method == http.MethodGet && c.QueryParam("success") == "account_created" {
+		data["accountCreated"] = true
+	}
 	if h.Cfg.LoginPowDifficulty > 0 && data["display2fa"] != true {
 		data["pow"] = core.NewPowChallenge(h.Cfg.ServerSecret, h.powDifficulty(c.RealIP()), time.Now())
 	}

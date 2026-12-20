@@ -496,6 +496,10 @@ async function history(before = 0) {
       headers: { Accept: "application/json" },
     });
     if (current !== generation) return;
+    if (r.status === 401 || r.status === 403) {
+      endSession();
+      return;
+    }
     if (!r.ok) throw new Error("unavailable");
     const data = await r.json();
     if (current !== generation) return;
@@ -642,14 +646,25 @@ function renderHA(view) {
   }
 }
 
+// endSession stops every poller after the server refused the session.
+function endSession() {
+  sessionEnded = true;
+  generation++;
+  source?.close();
+  text("statsConnection", "Administrator access ended. Sign in again.");
+}
 async function operations() {
-  if (paused) return;
+  if (paused || sessionEnded) return;
   const current = generation;
   try {
     const r = await fetch("/rauthmgmt/stats/operations", {
-      signal: abort.signal,
+      signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10000)]),
       headers: { Accept: "application/json" },
     });
+    if (r.status === 401 || r.status === 403) {
+      endSession();
+      return;
+    }
     if (!r.ok) throw new Error();
     const data = await r.json();
     if (current !== generation) return;
@@ -718,10 +733,7 @@ function connect() {
       );
   });
   source.addEventListener("session-ended", () => {
-    if (current !== generation) return;
-    source.close();
-    sessionEnded = true;
-    text("statsConnection", "Administrator access ended. Sign in again.");
+    if (current === generation) endSession();
   });
   source.onerror = () => {
     if (current === generation && !paused)
@@ -733,7 +745,10 @@ function connect() {
   history();
   operations();
 }
+let diagnosticsGeneration = 0;
 async function diagnostics() {
+  // Only the newest request may render; an older, slower answer is dropped.
+  const current = ++diagnosticsGeneration;
   const node = $("statsDiagnosticNode").value;
   if (!node) {
     text("statsDiagnosticsState", "Select a processing node.");
@@ -743,10 +758,19 @@ async function diagnostics() {
   try {
     const r = await fetch(
       "/rauthmgmt/stats/diagnostics?" + new URLSearchParams({ node }),
-      { headers: { Accept: "application/json" } },
+      {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(30000),
+      },
     );
+    if (current !== diagnosticsGeneration) return;
+    if (r.status === 401 || r.status === 403) {
+      endSession();
+      return;
+    }
     if (!r.ok) throw new Error();
     const data = await r.json();
+    if (current !== diagnosticsGeneration) return;
     text("statsDiagnostics", JSON.stringify(data, null, 2));
     text(
       "statsDiagnosticsState",
@@ -758,7 +782,8 @@ async function diagnostics() {
       new URLSearchParams({ node, download: "1" });
     link.hidden = false;
   } catch {
-    text("statsDiagnosticsState", "Metric diagnostics unavailable.");
+    if (current === diagnosticsGeneration)
+      text("statsDiagnosticsState", "Metric diagnostics unavailable.");
   }
 }
 if (form) {
@@ -784,7 +809,10 @@ if (form) {
   loadMap();
   connect();
   document.addEventListener("visibilitychange", connect);
-  const timer = setInterval(() => document.hidden || operations(), 15000);
+  const timer = setInterval(
+    () => document.hidden || sessionEnded || operations(),
+    15000,
+  );
   window.addEventListener(
     "pagehide",
     () => {

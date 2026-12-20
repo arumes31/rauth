@@ -273,7 +273,7 @@ func TestAdminHandler_BypassRules(t *testing.T) {
 	}
 
 	code, _, _ = post(h.AddBypassRule, url.Values{"rule": {"app.example.com/example"}})
-	assert.Equal(t, http.StatusBadRequest, code, "duplicate")
+	assert.Equal(t, http.StatusConflict, code, "duplicate")
 
 	// Another session of the same admin is not unlocked.
 	code, _, _ = postAs("session-b", h.DeleteBypassRule, url.Values{"rule": {"app.example.com/example"}})
