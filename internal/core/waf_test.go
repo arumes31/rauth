@@ -227,8 +227,9 @@ func TestWAFHostsAndSkips(t *testing.T) {
 	if v := enabledWAF(t, "host-is-ip").evaluate(v6); !v.Enforce {
 		t.Error("IPv6 host not matched")
 	}
-	if !WAFSkipsPath("/_rauth/start?rd=/") || WAFSkipsPath("/_rauth/../.env") || WAFSkipsPath("/app/_rauth/x") || WAFSkipsPath("/_RAUTH/start") || WAFSkipsPath("/_rauth/private") {
-		t.Error("WAFSkipsPath must use the cleaned path")
+	if !WAFSkipsPath("/_rauth/start?rd=/") || WAFSkipsPath("/_rauth/../.env") || WAFSkipsPath("/app/_rauth/x") || WAFSkipsPath("/_RAUTH/start") || WAFSkipsPath("/_rauth/private") ||
+		WAFSkipsPath("/foo/../_rauth/start") || WAFSkipsPath("/_rauth/%73tart") || WAFSkipsPath("//_rauth/start") {
+		t.Error("WAFSkipsPath must match only the exact raw route")
 	}
 	c := DefaultWAFConfig()
 	c.Hosts = []WAFHost{{Host: "*.example.com"}, {Host: "*.sub.example.com", Disabled: true}}
@@ -408,5 +409,46 @@ func TestWAFFakeCrawler(t *testing.T) {
 	req.ClientIP = netip.MustParseAddr("203.0.113.5")
 	if v := w.evaluate(req); len(v.Scored) != 0 {
 		t.Fatal("an unloaded crawler list must not flag anyone")
+	}
+}
+
+func TestWAFAuditEdgeCases(t *testing.T) {
+	// A challenge match must not hide a later deny rule.
+	c := WAFConfig{Enabled: true, Rules: []WAFRule{
+		{ID: "a-challenge", Name: "C", Enabled: true, Mode: WAFModeEnforce, Action: WAFActionChallenge, Match: WAFMatch{PathPrefixes: []string{"/x"}}},
+		{ID: "b-deny", Name: "D", Enabled: true, Mode: WAFModeEnforce, Action: WAFActionDeny, Match: WAFMatch{PathPrefixes: []string{"/x"}}},
+		{ID: "c-dir", Name: "Dir", Enabled: true, Mode: WAFModeEnforce, Action: WAFActionChallenge, Match: WAFMatch{PathPrefixes: []string{"/api/"}}},
+		{ID: "d-ext", Name: "Ext", Enabled: true, Mode: WAFModeEnforce, Action: WAFActionChallenge, Match: WAFMatch{Extensions: []string{".php"}}},
+	}}
+	w, err := compileWAF(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := w.evaluate(wafReq("/x")); v.Rule != "b-deny" || v.Action != WAFActionDeny {
+		t.Fatalf("deny must win over an earlier challenge: %+v", v)
+	}
+	for uri, want := range map[string]string{"/api": "", "/api.bak": "", "/api/v1": "c-dir", "/index.php.": "d-ext", "/index.php%20": "d-ext", "/ok": ""} {
+		if v := w.evaluate(wafReq(uri)); v.Rule != want {
+			t.Errorf("%s: got %q want %q", uri, v.Rule, want)
+		}
+	}
+	if h := wafHost("app.example.com.."); h != "app.example.com" {
+		t.Errorf("wafHost kept dots: %q", h)
+	}
+	// Backward clock steps must not grow a score.
+	e := &wafScoreEntry{score: 10, at: time.Unix(1000, 0)}
+	if d := decayed(e, time.Unix(0, 0)); d != 10 {
+		t.Errorf("decayed after a backward step: %v", d)
+	}
+	// A forged builtin flag does not escape the custom rule cap.
+	c = DefaultWAFConfig()
+	for i := range maxWAFRules + 1 {
+		c.Rules = append(c.Rules, WAFRule{ID: fmt.Sprintf("custom-%d", i), Name: "R", Builtin: true, Mode: WAFModeLog, Action: WAFActionDeny, Match: WAFMatch{Methods: []string{"TRACE"}}})
+	}
+	if _, err := NormalizeWAFConfig(c); err == nil {
+		t.Error("rules flagged builtin with custom ids must count toward the cap")
+	}
+	if _, _, err := parseFeed([]byte(`{"prefixes":[{"ipv4Prefix":""},{"ipv6Prefix":"2001:db8::/32"}]}`), false); err != nil {
+		t.Errorf("JSON feed with empty fields: %v", err)
 	}
 }

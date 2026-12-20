@@ -87,7 +87,8 @@ type WAFConfig struct {
 	Score   *WAFScore `json:"score,omitempty"` // schema 5; nil in older policies
 }
 
-// BuiltinWAFRules are templates: shipped disabled, challenging once enabled.
+// BuiltinWAFRules are templates: pattern rules ship disabled and challenge once
+// enabled; the feed and scoring rules (builtinWAFFeedRules) ship enabled.
 func BuiltinWAFRules() []WAFRule {
 	rule := func(id, name string, m WAFMatch) WAFRule {
 		return WAFRule{ID: id, Name: name, Builtin: true, Mode: WAFModeEnforce, Action: WAFActionChallenge, Match: m}
@@ -235,8 +236,13 @@ func normalizeWAFHost(h string) (string, error) {
 // the publisher and every worker agree on its bytes.
 func NormalizeWAFConfig(c WAFConfig) (WAFConfig, error) {
 	// Built-in templates are merged into stored policies and cannot be deleted,
-	// so only custom rules count toward the rule and size limits.
-	if custom := slices.DeleteFunc(slices.Clone(c.Rules), func(r WAFRule) bool { return r.Builtin }); len(custom) > maxWAFRules {
+	// so only custom rules count toward the rule limit. A rule is built-in only
+	// when its id really is a shipped one, whatever its Builtin flag says.
+	builtinIDs := map[string]bool{}
+	for _, r := range BuiltinWAFRules() {
+		builtinIDs[r.ID] = true
+	}
+	if custom := slices.DeleteFunc(slices.Clone(c.Rules), func(r WAFRule) bool { return builtinIDs[strings.TrimSpace(r.ID)] }); len(custom) > maxWAFRules {
 		return c, fmt.Errorf("at most %d WAF rules", maxWAFRules)
 	}
 	if len(c.Hosts) > maxWAFHosts {
@@ -310,9 +316,7 @@ func NormalizeWAFConfig(c WAFConfig) (WAFConfig, error) {
 		return c, errors.New("the score thresholds need 1 <= challenge < ban <= 1000")
 	}
 	// The policy travels in the signed bundle, which has a hard size limit.
-	sized := c
-	sized.Rules = slices.DeleteFunc(slices.Clone(c.Rules), func(r WAFRule) bool { return r.Builtin })
-	if raw, err := json.Marshal(sized); err != nil || len(raw) > maxWAFPolicyBytes {
+	if raw, err := json.Marshal(c); err != nil || len(raw) > maxWAFPolicyBytes {
 		return c, fmt.Errorf("the WAF policy is larger than %d KiB; remove values or rules", maxWAFPolicyBytes/1024)
 	}
 	if len(c.Hosts) == 0 {
@@ -355,7 +359,7 @@ func wafHost(raw string) string {
 	if host, _, err := net.SplitHostPort(h); err == nil {
 		h = host
 	}
-	return strings.Trim(h, "[]")
+	return strings.TrimRight(strings.Trim(h, "[]"), ".")
 }
 
 // WAFScoreHit is a matched score-only rule and its points.
@@ -457,6 +461,14 @@ func wafPath(uri string) string {
 		segments[i], _, _ = strings.Cut(seg, ";")
 	}
 	p = strings.Join(segments, "/")
+	// Windows-style servers ignore trailing dots and spaces: "/x.php." is "/x.php".
+	segments = strings.Split(p, "/")
+	for i, seg := range segments {
+		if t := strings.TrimRight(seg, ". "); t != "" { // keeps "." and ".." for path.Clean
+			segments[i] = t
+		}
+	}
+	p = strings.Join(segments, "/")
 	if !strings.HasPrefix(p, "/") {
 		p = "/" + p
 	}
@@ -489,6 +501,10 @@ func containsAny(haystacks []string, needles []string) bool {
 func (m WAFMatch) matches(req WAFRequest, reqPath string, uris []string) bool {
 	if len(m.PathPrefixes) > 0 && !slices.ContainsFunc(m.PathPrefixes, func(p string) bool {
 		// "/.env" covers "/.env", "/.env.bak" and "/.env/x", never "/.environment".
+		// "/api/" is a directory prefix: "/api/x" only, not "/api" or "/api.bak".
+		if p != "/" && strings.HasSuffix(p, "/") {
+			return strings.HasPrefix(reqPath, p)
+		}
 		rest, ok := strings.CutPrefix(reqPath, strings.TrimSuffix(p, "/"))
 		return ok && (rest == "" || rest[0] == '/' || rest[0] == '.')
 	}) {
@@ -533,11 +549,11 @@ func (m WAFMatch) matches(req WAFRequest, reqPath string, uris []string) bool {
 }
 
 // WAFSkipsPath reports RAuth's own handoff routes, which the WAF never gates.
-// It uses the cleaned path, so "/_rauth/../.env" is not skipped.
-// Only the exact routes proxies delegate to RAuth are skipped, case-sensitively.
+// Only the exact raw routes proxies delegate to RAuth are skipped,
+// case-sensitively: no decoding or cleaning, so "/x/../_rauth/start" and
+// "/_rauth/%73tart" are still inspected.
 func WAFSkipsPath(uri string) bool {
 	p, _, _ := strings.Cut(uri, "?")
-	p = path.Clean("/" + strings.TrimPrefix(wafUnescape(p), "/"))
 	return slices.Contains(wafOwnRoutes, p)
 }
 
@@ -576,7 +592,9 @@ func (w *compiledWAF) hostSetting(host string) (WAFHost, bool) {
 	return best, found
 }
 
-// evaluate returns the first enforced match, after recording log-mode matches.
+// evaluate returns the first enforced deny, else the first enforced challenge,
+// after recording log-mode and score matches. A challenge never hides a later
+// deny, so a feed-listed client cannot pass a deny rule by solving a challenge.
 func (w *compiledWAF) evaluate(req WAFRequest) WAFVerdict {
 	var v WAFVerdict
 	if w == nil || !w.cfg.Enabled {
@@ -589,6 +607,7 @@ func (w *compiledWAF) evaluate(req WAFRequest) WAFVerdict {
 	}
 	reqPath := wafPath(req.URI)
 	uris := wafURIVariants(req.URI)
+	var challenge string
 	for _, r := range w.cfg.Rules {
 		if !r.Enabled || slices.Contains(setting.DisabledRules, r.ID) {
 			continue
@@ -607,8 +626,16 @@ func (w *compiledWAF) evaluate(req WAFRequest) WAFVerdict {
 			v.Scored = append(v.Scored, WAFScoreHit{Rule: r.ID, Points: r.Points})
 			continue
 		}
-		v.Rule, v.Action, v.Enforce = r.ID, r.Action, true
-		return v
+		if r.Action == WAFActionDeny {
+			v.Rule, v.Action, v.Enforce = r.ID, r.Action, true
+			return v
+		}
+		if challenge == "" {
+			challenge = r.ID
+		}
+	}
+	if challenge != "" {
+		v.Rule, v.Action, v.Enforce = challenge, WAFActionChallenge, true
 	}
 	return v
 }

@@ -68,6 +68,7 @@
      <div class="col-auto"><label><input class="form-check-input me-1" type="checkbox" name="enabled" {{if .Enabled}}checked{{end}}> Enabled</label></div>
      <div class="col-auto"><label class="form-label small" for="waf-mode-{{.ID}}">Mode</label><select class="form-select form-select-sm" id="waf-mode-{{.ID}}" name="mode"><option value="log" {{if eq .Mode "log"}}selected{{end}}>Log only</option><option value="enforce" {{if eq .Mode "enforce"}}selected{{end}}>Enforce</option></select></div>
      <div class="col-auto"><label class="form-label small" for="waf-action-{{.ID}}">Action</label><select class="form-select form-select-sm" id="waf-action-{{.ID}}" name="action"><option value="challenge" {{if eq .Action "challenge"}}selected{{end}}>Challenge</option><option value="deny" {{if eq .Action "deny"}}selected{{end}}>Deny (403)</option><option value="score" {{if eq .Action "score"}}selected{{end}}>Score only</option></select></div>
+     {{if not .Builtin}}<div class="col-auto"><label class="form-label small" for="waf-points-{{.ID}}">Points (score)</label><input class="form-control form-control-sm" id="waf-points-{{.ID}}" name="points" type="number" min="0" max="100" value="{{.Points}}"></div>{{end}}
      <div class="col"><label class="form-label small" for="waf-hosts-{{.ID}}">Only these hosts (blank = all)</label><input class="form-control form-control-sm" id="waf-hosts-{{.ID}}" name="hosts" value="{{range $i, $h := .Hosts}}{{if $i}}, {{end}}{{$h}}{{end}}" placeholder="app.example.com, *.example.com"></div>
      <div class="col-auto"><button class="btn btn-primary btn-sm" type="submit">Save</button></div>
     </form>
@@ -87,6 +88,7 @@
     <div class="col-md-6"><label class="form-label" for="wafName">Name</label><input class="form-control" id="wafName" name="name" required maxlength="120"></div>
     <div class="col-md-3"><label class="form-label" for="wafMode">Mode</label><select class="form-select" id="wafMode" name="mode"><option value="log">Log only</option><option value="enforce">Enforce</option></select></div>
     <div class="col-md-3"><label class="form-label" for="wafAction">Action</label><select class="form-select" id="wafAction" name="action"><option value="challenge">Challenge</option><option value="deny">Deny (403)</option><option value="score">Score only</option></select></div>
+    <div class="col-md-3"><label class="form-label" for="wafPoints">Points (score only)</label><input class="form-control" id="wafPoints" name="points" type="number" min="0" max="100" placeholder="5"></div>
     <div class="col-md-6"><label class="form-label" for="wafPaths">Path prefixes</label><input class="form-control" id="wafPaths" name="path_prefixes" placeholder="/admin, /.env"></div>
     <div class="col-md-6"><label class="form-label" for="wafExt">Extensions</label><input class="form-control" id="wafExt" name="extensions" placeholder=".php, .bak"></div>
     <div class="col-md-6"><label class="form-label" for="wafUri">URL contains</label><input class="form-control" id="wafUri" name="uri_contains" placeholder="../, ${jndi:"></div>

@@ -282,3 +282,37 @@ func TestWAFTrapIgnoresExemptClients(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, rec.Code)
 	require.Zero(t, core.WAFScoreOf("203.0.113.153"), "a forged cross-site visit never scores")
 }
+
+func TestWAFChallengeGETIsFreeAndFeedInUse(t *testing.T) {
+	cfg := wafTestConfig(t, nil)
+	cfg.TrustXRealIP = true
+	h := &AuthHandler{Cfg: cfg}
+	const client = "203.0.113.88"
+	e := echo.New()
+	e.Renderer = &mockRenderer{}
+	for range 70 { // above the 60-attempt bucket: showing the page never counts
+		c, rec := createTestContext(e, http.MethodGet, WAFChallengePath, nil)
+		c.Request().Header.Set("X-Real-IP", client)
+		require.NoError(t, h.WAFChallenge(c))
+		require.Equal(t, http.StatusOK, rec.Code)
+	}
+
+	// A custom feed named by a WAF rule cannot be deleted or disabled.
+	feed, err := core.AddIPFeed(core.Ctx, "audit feed", "https://example.com/list.txt", 60, "test")
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = core.PG.Exec(core.Ctx, "DELETE FROM ip_feeds WHERE id=$1", feed.ID) })
+	_, err = core.UpdateWAFConfig(core.Ctx, "test", func(c *core.WAFConfig) error {
+		c.Rules = append(c.Rules, core.WAFRule{ID: "custom-feed", Name: "F", Mode: core.WAFModeLog, Action: core.WAFActionDeny, Match: core.WAFMatch{NotInFeeds: []string{feed.ID}}})
+		return nil
+	})
+	require.NoError(t, err)
+	require.ErrorIs(t, core.DeleteIPFeed(core.Ctx, feed.ID), core.ErrIPFeedInUse)
+	require.ErrorIs(t, core.UpdateIPFeed(core.Ctx, feed.ID, "audit feed", "", 60, false, "test"), core.ErrIPFeedInUse)
+
+	// With the WAF off the challenge page is gone.
+	_, err = core.UpdateWAFConfig(core.Ctx, "test", func(c *core.WAFConfig) error { c.Enabled = false; return nil })
+	require.NoError(t, err)
+	c, rec := createTestContext(e, http.MethodGet, WAFChallengePath, nil)
+	require.NoError(t, h.WAFChallenge(c))
+	require.Equal(t, http.StatusNotFound, rec.Code)
+}

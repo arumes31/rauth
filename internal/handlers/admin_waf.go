@@ -1,8 +1,8 @@
 package handlers
 
 import (
-	"net"
 	"errors"
+	"net"
 	"net/http"
 	"rauth/internal/core"
 	"regexp"
@@ -28,7 +28,9 @@ func wafCustomID(name string, rules []core.WAFRule) string {
 	if base == "" {
 		base = "rule"
 	}
-	taken := func(id string) bool { return slices.ContainsFunc(rules, func(r core.WAFRule) bool { return r.ID == id }) }
+	taken := func(id string) bool {
+		return slices.ContainsFunc(rules, func(r core.WAFRule) bool { return r.ID == id })
+	}
 	id := "custom-" + base
 	for n := 2; taken(id) && n < 100; n++ {
 		id = "custom-" + base + "-" + strconv.Itoa(n)
@@ -44,6 +46,8 @@ func (h *AdminHandler) saveWAF(c *echo.Context, event string, detail map[string]
 	if _, err := core.UpdateWAFConfig(c.Request().Context(), c.Get("username").(string), change); err != nil {
 		var refused core.WAFChangeError
 		switch {
+		case errors.Is(err, errWAFHostNotFound):
+			return echo.NewHTTPError(http.StatusNotFound, errWAFHostNotFound.Error())
 		case errors.Is(err, core.ErrPolicySchemaV3):
 			return echo.NewHTTPError(http.StatusConflict, err.Error())
 		case errors.As(err, &refused):
@@ -53,6 +57,19 @@ func (h *AdminHandler) saveWAF(c *echo.Context, event string, detail map[string]
 	}
 	core.LogAudit(event, c.Get("username").(string), c.RealIP(), detail)
 	return c.Redirect(http.StatusSeeOther, "/rauthmgmt?success=waf_saved#waf")
+}
+
+// wafPoints reads the optional points field (0 = default for score rules).
+func wafPoints(c *echo.Context) (int, error) {
+	raw := strings.TrimSpace(c.FormValue("points"))
+	if raw == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 0 || n > 100 {
+		return 0, echo.NewHTTPError(http.StatusBadRequest, "points must be a number from 0 to 100")
+	}
+	return n, nil
 }
 
 func findWAFRule(cfg *core.WAFConfig, id string) (*core.WAFRule, error) {
@@ -76,7 +93,17 @@ func (h *AdminHandler) WAFSettings(c *echo.Context) error {
 // WAFRuleUpdate changes a rule's state, mode, action and host scope.
 func (h *AdminHandler) WAFRuleUpdate(c *echo.Context) error {
 	id := c.FormValue("rule_id")
-	return h.saveWAF(c, "ADMIN_WAF_RULE_UPDATE", map[string]any{"rule": id}, func(cfg *core.WAFConfig) error {
+	points, err := wafPoints(c)
+	if err != nil {
+		return err
+	}
+	_, setPoints := c.Request().PostForm["points"]
+	detail := map[string]any{"rule": id, "enabled": c.FormValue("enabled") == "on", "mode": c.FormValue("mode"),
+		"action": c.FormValue("action"), "hosts": splitList(c.FormValue("hosts"))}
+	if setPoints {
+		detail["points"] = points
+	}
+	return h.saveWAF(c, "ADMIN_WAF_RULE_UPDATE", detail, func(cfg *core.WAFConfig) error {
 		r, err := findWAFRule(cfg, id)
 		if err != nil {
 			return err
@@ -85,6 +112,9 @@ func (h *AdminHandler) WAFRuleUpdate(c *echo.Context) error {
 		r.Mode = c.FormValue("mode")
 		r.Action = c.FormValue("action")
 		r.Hosts = splitList(c.FormValue("hosts"))
+		if setPoints {
+			r.Points = points
+		}
 		return nil
 	})
 }
@@ -92,12 +122,17 @@ func (h *AdminHandler) WAFRuleUpdate(c *echo.Context) error {
 // WAFRuleAdd creates a custom rule from the condition fields.
 func (h *AdminHandler) WAFRuleAdd(c *echo.Context) error {
 	name := strings.TrimSpace(c.FormValue("name"))
-	var id string
-	return h.saveWAF(c, "ADMIN_WAF_RULE_ADD", map[string]any{"name": name}, func(cfg *core.WAFConfig) error {
-		id = wafCustomID(name, cfg.Rules)
+	points, err := wafPoints(c)
+	if err != nil {
+		return err
+	}
+	detail := map[string]any{"name": name, "mode": c.FormValue("mode"), "action": c.FormValue("action"), "points": points}
+	return h.saveWAF(c, "ADMIN_WAF_RULE_ADD", detail, func(cfg *core.WAFConfig) error {
+		id := wafCustomID(name, cfg.Rules)
+		detail["rule"] = id // saveWAF audits after the change ran
 		cfg.Rules = append(cfg.Rules, core.WAFRule{
 			ID: id, Name: name, Enabled: true, Mode: c.FormValue("mode"), Action: c.FormValue("action"),
-			Hosts: splitList(c.FormValue("hosts")),
+			Hosts: splitList(c.FormValue("hosts")), Points: points,
 			Match: core.WAFMatch{
 				PathPrefixes:      splitList(c.FormValue("path_prefixes")),
 				Extensions:        splitList(c.FormValue("extensions")),
@@ -134,14 +169,15 @@ func (h *AdminHandler) WAFRuleDelete(c *echo.Context) error {
 
 // WAFHostSave creates or replaces one host's WAF settings.
 func (h *AdminHandler) WAFHostSave(c *echo.Context) error {
-	host := strings.ToLower(strings.TrimSpace(c.FormValue("host")))
+	host := strings.ToLower(strings.TrimSpace(c.FormValue("host"))) // FormValue parses the form first
 	setting := core.WAFHost{
 		Host:          host,
 		Disabled:      c.FormValue("disabled") == "on",
 		FailClosed:    c.FormValue("fail_closed") == "on",
-		DisabledRules: c.Request().Form["disabled_rules"],
+		DisabledRules: c.Request().PostForm["disabled_rules"],
 	}
-	return h.saveWAF(c, "ADMIN_WAF_HOST_SAVE", map[string]any{"host": host}, func(cfg *core.WAFConfig) error {
+	detail := map[string]any{"host": host, "disabled": setting.Disabled, "fail_closed": setting.FailClosed, "disabled_rules": setting.DisabledRules}
+	return h.saveWAF(c, "ADMIN_WAF_HOST_SAVE", detail, func(cfg *core.WAFConfig) error {
 		cfg.Hosts = slices.DeleteFunc(cfg.Hosts, func(x core.WAFHost) bool { return x.Host == host })
 		cfg.Hosts = append(cfg.Hosts, setting)
 		return nil
@@ -152,10 +188,16 @@ func (h *AdminHandler) WAFHostSave(c *echo.Context) error {
 func (h *AdminHandler) WAFHostDelete(c *echo.Context) error {
 	host := strings.ToLower(strings.TrimSpace(c.FormValue("host")))
 	return h.saveWAF(c, "ADMIN_WAF_HOST_DELETE", map[string]any{"host": host}, func(cfg *core.WAFConfig) error {
+		before := len(cfg.Hosts)
 		cfg.Hosts = slices.DeleteFunc(cfg.Hosts, func(x core.WAFHost) bool { return x.Host == host })
+		if len(cfg.Hosts) == before {
+			return errWAFHostNotFound
+		}
 		return nil
 	})
 }
+
+var errWAFHostNotFound = errors.New("no WAF settings for this host")
 
 func policySchemaReady(c *echo.Context, schema int) bool {
 	if core.PolicySchemaReady == nil {
@@ -183,7 +225,7 @@ func (h *AdminHandler) WAFScoreSave(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "thresholds must be numbers")
 	}
 	enabled := c.FormValue("enabled") == "on"
-	return h.saveWAF(c, "WAF_SCORE_UPDATE", map[string]any{"enabled": enabled, "challenge_at": challenge, "ban_at": ban}, func(cfg *core.WAFConfig) error {
+	return h.saveWAF(c, "ADMIN_WAF_SCORE_UPDATE", map[string]any{"enabled": enabled, "challenge_at": challenge, "ban_at": ban}, func(cfg *core.WAFConfig) error {
 		cfg.Score = &core.WAFScore{Enabled: enabled, ChallengeAt: challenge, BanAt: ban}
 		return nil
 	})
@@ -194,13 +236,17 @@ func (h *AdminHandler) WAFUnban(c *echo.Context) error {
 	if err := requireBypassUnlock(c); err != nil {
 		return err
 	}
-	ip := strings.TrimSuffix(strings.TrimSpace(c.FormValue("ip")), "/64")
+	// A plain IP, or an IPv6 network as the ban list shows it ("2001:db8::/64").
+	ip := strings.TrimSpace(c.FormValue("ip"))
+	if v6, ok := strings.CutSuffix(ip, "/64"); ok && strings.Contains(v6, ":") {
+		ip = v6
+	}
 	if net.ParseIP(ip) == nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "enter an IP address")
 	}
 	if err := core.UnbanWAFClient(ip); err != nil {
 		return adminFormError(err)
 	}
-	core.LogAudit("WAF_UNBAN", c.Get("username").(string), c.RealIP(), map[string]any{"network": core.RateLimitIP(ip)})
+	core.LogAudit("ADMIN_WAF_UNBAN", c.Get("username").(string), c.RealIP(), map[string]any{"network": core.RateLimitIP(ip)})
 	return c.Redirect(http.StatusSeeOther, "/rauthmgmt?success=waf_saved#waf")
 }
