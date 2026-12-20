@@ -103,7 +103,7 @@ func AuthMiddleware(cfg *core.Config) echo.MiddlewareFunc {
 func AdminMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		username, ok := c.Get("username").(string)
-		if !ok {
+		if !ok || username == "" {
 			return c.Redirect(http.StatusFound, "/rauthlogin")
 		}
 

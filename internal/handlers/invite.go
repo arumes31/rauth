@@ -24,7 +24,7 @@ func (h *InviteHandler) Create(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
 	// An invitation becomes an account; see AdminHandler.requireAdminStepUp.
-	if herr := verifyStepUp(h.Cfg, c.Get("username").(string), c.FormValue("otp_code"), c.FormValue("current_password")); herr != nil {
+	if herr := verifyStepUp(h.Cfg, c.Get("username").(string), c.RealIP(), c.FormValue("otp_code"), c.FormValue("current_password")); herr != nil {
 		return herr
 	}
 

@@ -311,13 +311,12 @@ func TestProfileHandler_DisableTOTP(t *testing.T) {
 
 	t.Run("Disable refused without another factor", func(t *testing.T) {
 		seedAccount(t, "nofactor")
-		c, _ := createTestContext(e, http.MethodPost, "/rauthprofile/2fa/disable", url.Values{})
+		c, rec := createTestContext(e, http.MethodPost, "/rauthprofile/2fa/disable", url.Values{})
 		c.Set("username", "nofactor")
 
-		err := h.DisableTOTP(c)
-		if assert.Error(t, err) {
-			assert.Equal(t, http.StatusConflict, err.(*echo.HTTPError).Code)
-		}
+		// Without TOTP there is nothing to disable.
+		require.NoError(t, h.DisableTOTP(c))
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
 	})
 }
 
@@ -404,7 +403,7 @@ func TestVerifyStepUp_ConcurrentGuessesRespectLimit(t *testing.T) {
 	var checked atomic.Int32
 	for range 10 {
 		wg.Go(func() {
-			if herr := verifyStepUp(cfg, "stepupuser", "", "wrong-password"); herr != nil && herr.Code != http.StatusTooManyRequests {
+			if herr := verifyStepUp(cfg, "stepupuser", "127.0.0.1", "", "wrong-password"); herr != nil && herr.Code != http.StatusTooManyRequests {
 				checked.Add(1)
 			}
 		})

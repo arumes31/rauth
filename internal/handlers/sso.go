@@ -266,6 +266,10 @@ func (h *AuthHandler) SSOSignOut(c *echo.Context) error {
 	// Other devices first: if that fails, this browser is still signed in and
 	// the user can retry.
 	if username != "" {
+		// The generation bump also ends sessions the index misses.
+		if _, err = core.BumpAuthGeneration(username); err != nil {
+			return ssoFailure(err)
+		}
 		if err = core.InvalidateUserSessions(username); err != nil {
 			return ssoFailure(err)
 		}

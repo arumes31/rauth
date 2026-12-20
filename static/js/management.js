@@ -105,7 +105,7 @@ function initUserEditor() {
         $('#editUserTitle').textContent = u;
         $('#editUserMeta').textContent = `${btn.dataset.email || 'No email'} \u00B7 ${sessions} active session(s)`;
         $('#editUserAvatar').src = $(`img[data-identicon="${CSS.escape(u)}"]`)?.src || '';
-        ['#emailUsernameInput', '#passwordUsernameInput', '#reset2faUsernameInput', '#revokeSessionsUsernameInput'].forEach(id => { $(id).value = u; });
+        ['#emailUsernameInput', '#passwordUsernameInput', '#reset2faUsernameInput', '#revokeSessionsUsernameInput', '#deleteUsernameInput'].forEach(id => { $(id).value = u; });
         $('#emailInput').value = btn.dataset.email || '';
         $('#adminNewPassword').value = '';
 

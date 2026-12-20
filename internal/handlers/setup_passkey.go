@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"net/http"
 	"time"
@@ -21,12 +20,6 @@ import (
 // (password proven, no second factor yet) authorizes it, exactly as it
 // authorizes a TOTP enrollment; the challenge is bound to that token.
 
-// hasPasskey reports whether the account already has a passkey, which counts
-// as its second factor.
-func hasPasskey(username string) bool {
-	return len(core.GetStoredCredentials(username)) > 0
-}
-
 func setupBinding(setupToken string) string {
 	sum := sha256.Sum256([]byte("setup-passkey:" + setupToken))
 	return hex.EncodeToString(sum[:])
@@ -40,7 +33,14 @@ func (h *AuthHandler) setupEnrollee(c *echo.Context) (string, string, string, *c
 		return "", "", "", nil, echo.NewHTTPError(http.StatusUnauthorized, "Setup expired, sign in again")
 	}
 	userRecord, err := core.GetUser(username)
-	if err != nil || userRecord.TwoFactor != "" || hasPasskey(username) {
+	if err != nil {
+		return "", "", "", nil, userLookupError(err, http.StatusUnauthorized, "Setup expired, sign in again")
+	}
+	passkey, err := core.HasPasskey(username)
+	if err != nil {
+		return "", "", "", nil, userLookupError(err, http.StatusUnauthorized, "Setup expired, sign in again")
+	}
+	if userRecord.TwoFactor != "" || passkey {
 		return "", "", "", nil, echo.NewHTTPError(http.StatusUnauthorized, "Setup expired, sign in again")
 	}
 	return username, setupToken, authGen, &userRecord, nil
@@ -113,15 +113,15 @@ func (h *AuthHandler) SetupPasskeyFinish(c *echo.Context) error {
 		slog.Warn("Setup passkey FinishRegistration failed", "user", username, "error", err)
 		return echo.NewHTTPError(http.StatusBadRequest, "Passkey registration failed")
 	}
-	if err := core.SaveWebAuthnCredential(username, credential, authGen); err != nil {
-		if errors.Is(err, core.ErrStaleGeneration) {
-			return echo.NewHTTPError(http.StatusUnauthorized, "Setup expired, sign in again")
-		}
+	// Consumes the setup proof and stores the passkey only while the account
+	// still has no second factor, so a concurrent TOTP setup cannot also win.
+	stored, err := core.CompleteSetupPasskeyEnrollment(setupToken, username, authGen, credential)
+	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to save credential")
 	}
-
-	_ = core.DeleteAuthArtifact(core.PendingEnrollment, setupToken)
-	_ = core.DeleteAuthArtifact(core.EnrollmentSecret, setupToken)
+	if !stored {
+		return echo.NewHTTPError(http.StatusUnauthorized, "Setup expired, sign in again")
+	}
 	c.SetCookie(&http.Cookie{Name: "rauth_setup_pending", MaxAge: -1, Expires: time.Unix(0, 0), Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 	core.LogAudit("PASSKEY_REGISTER_SETUP", username, clientIP, nil)
 	if userRecord.Email != "" {
@@ -132,7 +132,7 @@ func (h *AuthHandler) SetupPasskeyFinish(c *echo.Context) error {
 		go core.Send2FAModifiedNotification(core.TwoFactorNotificationOptions{Email: userRecord.Email, Username: username, Action: "Added (Passkey)", IP: clientIP, Device: device})
 	}
 
-	redirect, err := h.issueSession(c, username, authGen)
+	redirect, err := h.issueSession(c, username, authGen, core.AuthMethodPasskey)
 	if err != nil {
 		return err
 	}

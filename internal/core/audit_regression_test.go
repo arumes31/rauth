@@ -192,7 +192,7 @@ func TestRegression_CreateUserIsAtomic(t *testing.T) {
 // Hardening: recovery codes are keyed hashes; legacy unkeyed codes still work.
 func TestRegression_RecoveryCodesKeyedAndBackwardCompatible(t *testing.T) {
 	newRegressionRedis(t)
-	require.NoError(t, CreateUser("hank", "Password123", "", false, ""))
+	require.NoError(t, CreateUser("hank", "Password123", "", false, "HANKSECRET"))
 	codes, err := GenerateRecoveryCodes("hank")
 	require.NoError(t, err)
 	require.Len(t, codes, recoveryCodeCount)
