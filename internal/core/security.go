@@ -229,7 +229,8 @@ func totpGCM(key string) (cipher.AEAD, error) {
 
 // Decrypt2FASecret returns the plaintext TOTP secret. Legacy unprefixed values
 // are returned as-is and legacy "enc:" values (shared key, no AAD) stay
-// readable; they are rewritten as "enc2:" on the next write. A value that
+// readable and are left as they are (only new enrollments write "enc2:",
+// so old nodes keep verifying existing secrets during a roll). A value that
 // fails to decrypt yields "", which callers must treat as "no usable secret"
 // (fail closed) rather than falling back to the stored ciphertext.
 func Decrypt2FASecret(secret, key, username string) string {
