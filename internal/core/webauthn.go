@@ -290,13 +290,6 @@ func UpdateWebAuthnSignCount(username string, credID []byte, newCount uint32, ba
 	})
 }
 
-// DeleteAllWebAuthnCredentials removes every passkey of a user (used by the
-// admin 2FA reset).
-func DeleteAllWebAuthnCredentials(username string) error {
-	_, err := PG.Exec(Ctx, "DELETE FROM webauthn_credentials WHERE username = $1", username)
-	return err
-}
-
 func DeleteWebAuthnCredential(username string, credID string) error {
 	_, err := PG.Exec(Ctx, "DELETE FROM webauthn_credentials WHERE username = $1 AND cred_id = $2", username, credID)
 	return err

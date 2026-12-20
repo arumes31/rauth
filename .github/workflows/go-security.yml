@@ -1,4 +1,4 @@
-name: gsec, govul, godep,
+name: Go Security (gosec, govulncheck, dependencies)
 
 on:
   push:
@@ -69,11 +69,13 @@ jobs:
           args: --timeout=5m
 
       - name: Run govulncheck
+        shell: bash
         run: |
           if ! command -v govulncheck >/dev/null 2>&1; then
             go install golang.org/x/vuln/cmd/govulncheck@v1.7.0
           fi
-          govulncheck ./...
+          # The gate fails on called vulnerabilities not accepted in .govulncheck-allow.json.
+          govulncheck -format json ./... | python3 scripts/govulncheck_gate.py
 
       - name: Run Gosec Security Scanner
         if: ${{ always() }}

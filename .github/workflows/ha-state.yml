@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -35,12 +35,13 @@ jobs:
   image:
     name: HA state image (amd64 and arm64)
     needs: test
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
       contents: read
       packages: write
-    steps:
+    steps: &image-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -67,3 +68,14 @@ jobs:
           cache-to: type=gha,mode=max,scope=ha-state
           provenance: mode=max
           sbom: true
+
+  # Same steps without registry write access; login and push are skipped on PRs.
+  image-pr:
+    name: HA state image (amd64 and arm64)
+    needs: test
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps: *image-steps

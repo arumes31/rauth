@@ -42,8 +42,8 @@ pidfile="/run/rauth-ha/openrc-{node}.pid"
 respawn_delay=10
 respawn_max=3
 respawn_period=300
-# Six possible ordered Docker stops have a 40-second ceiling each.
-retry="TERM/300/KILL/5"
+# Worst case: 10 s backup wait plus seven ordered Docker stops at 40 s each (290 s).
+retry="TERM/320/KILL/5"
 output_logger="/usr/bin/logger -t rauth-ha-{node}"
 error_logger="/usr/bin/logger -t rauth-ha-{node}"
 

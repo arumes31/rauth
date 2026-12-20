@@ -12,6 +12,7 @@ example.env
 bin
 rauth
 rauth.exe
+rauth-test
 *_test.go
 
 # Redis and Data

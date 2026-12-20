@@ -699,13 +699,6 @@ func UpdateBypassRule(oldRaw, newRaw, action, note, updatedBy string, policies .
 	return old, r, nil
 }
 
-// DeleteBypassRule removes a UI-managed rule and reloads the active set. It
-// reports whether the rule existed.
-func DeleteBypassRule(raw string) (bool, error) {
-	_, removed, err := RemoveBypassRule(raw)
-	return removed, err
-}
-
 // RemoveBypassRule deletes a UI-managed rule and returns its stored state, so
 // the caller can offer an undo.
 func RemoveBypassRule(raw string) (BypassRule, bool, error) {

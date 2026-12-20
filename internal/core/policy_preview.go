@@ -20,9 +20,6 @@ type PolicyPreview struct {
 	DryRun  bool   `json:"dry_run,omitempty"`
 }
 
-func PreviewURLPolicy(rawURL, clientIP string) (PolicyPreview, error) {
-	return PreviewURLPolicyForContext(context.Background(), rawURL, clientIP)
-}
 func PreviewURLPolicyForContext(ctx context.Context, rawURL, clientIP string) (PolicyPreview, error) {
 	if len(rawURL) > 2048 {
 		return PolicyPreview{}, errors.New("URL is too long")

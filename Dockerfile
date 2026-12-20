@@ -20,6 +20,10 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
+# Minify before the build: main.go embeds static/*. The minifier is pinned.
+RUN find static/js -type f -name '*.js' ! -name '*.min.js' -print0 \
+      | xargs -0 -r go run github.com/tdewolff/minify/v2/cmd/minify@v2.24.17 --inplace \
+    && test -z "$(find static/js -type f -name '*.js' -empty)"
 RUN CGO_ENABLED=0 GOOS=linux go build -v -o rauth . \
     && CGO_ENABLED=0 GOOS=linux go build -o rauth-feed-bootstrap ./cmd/rauth-feed-bootstrap \
     && CGO_ENABLED=0 GOOS=linux go build -o rauth-authstate-cutover ./cmd/rauth-authstate-cutover \

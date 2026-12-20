@@ -160,6 +160,7 @@ def prepare(expected, create=False):
                 "TARGET,UUID,FSTYPE,OPTIONS",
             ],
             encoding="utf-8",
+            timeout=5,
         )
     )
     verify_mount(expected, observed)
@@ -182,6 +183,7 @@ def prepare(expected, create=False):
                         "TARGET,UUID,FSTYPE,OPTIONS",
                     ],
                     encoding="utf-8",
+                    timeout=5,
                 )
             ),
         )

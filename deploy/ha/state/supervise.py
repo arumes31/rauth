@@ -87,6 +87,10 @@ class StorageFault(Fault):
     """The expected storage identity or writability is absent."""
 
 
+class Interrupted(Exception):
+    """SIGTERM arrived during a wait; not a Fault, so no failure is recorded."""
+
+
 def exact(value, keys):
     if not isinstance(value, dict) or set(value) != set(keys):
         raise Fault("invalid_configuration")
@@ -793,7 +797,13 @@ class Supervisor:
     ):
         self.config, self.docker, self.storage = config, docker or Docker(), storage
         self.ram, self.now = ram or RAM(config), now
-        self.wait = wait or STOP.wait
+        wait = wait or STOP.wait
+
+        def interruptible(seconds):
+            if wait(seconds):
+                raise Interrupted()
+
+        self.wait = interruptible
         self.backup_process, self.backup_started = None, None
         # Stagger the first backup per node so nodes do not start together.
         stagger = int(hashlib.sha256(config["storage"]["node"].encode()).hexdigest(), 16) % 3600
@@ -1121,6 +1131,8 @@ class Supervisor:
         for _ in range(36):
             try:
                 self.tick()
+            except StorageFault:
+                raise
             except Fault:
                 pass
             info = self.known.get(kind)
@@ -1168,6 +1180,8 @@ class Supervisor:
                 if gated:
                     self.await_healthy()
                 self.event(kind, "renewal_restarted")
+        except StorageFault:
+            raise
         except Fault:
             result = "failed"
         self.finish_renewal(request["generation"], result)
@@ -1185,7 +1199,9 @@ class Supervisor:
             if process.poll() is None:
                 if self.now() - self.backup_started > 4 * 3600:
                     process.kill()
-                    process.wait()
+                    # Bounded: a stuck child must not block the supervisor loop.
+                    with contextlib.suppress(subprocess.TimeoutExpired):
+                        process.wait(10)
                     self.backup_process = None
                     self.event("backup", "timed_out")
                 return
@@ -1315,6 +1331,8 @@ class Supervisor:
                         self.renewal()
                         self.backup()
                         self.failback()
+                except Interrupted:
+                    return
                 except StorageFault:
                     self.event("supervisor", "expected_storage_unavailable")
                     self.stop()

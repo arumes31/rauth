@@ -612,6 +612,17 @@ class RenewalTests(unittest.TestCase):
         self.actor.renewal()
         self.assertEqual(self.written, [])
 
+    def test_sigterm_during_wait_records_nothing_and_skips_switchover(self):
+        self.roles = {"state-a": "leader", "b": "sync_standby", "c": "replica"}
+        self.lags = iter([4096] * 100)  # no zero-lag candidate: step_down waits
+        self.actor.wait = supervise.Supervisor(
+            self.cfg, docker=self.docker, storage=self.storage, ram=self.ram, wait=lambda _s: True
+        ).wait
+        with self.assertRaises(supervise.Interrupted):
+            self.actor.renewal()
+        self.assertEqual(self.written, [])
+        self.assertEqual(self.switchovers, [])
+
     def test_restart_failure_is_reported(self):
         self.docker.fail_start = True
         self.actor.renewal()
