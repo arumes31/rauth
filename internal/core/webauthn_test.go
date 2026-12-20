@@ -68,6 +68,7 @@ func TestInitWebAuthn(t *testing.T) {
 			cfg: &Config{
 				CookieDomains: []string{"example.com"},
 				AllowedHosts:  []string{"auth.example.com"},
+				PublicURL:     "https://auth.example.com",
 			},
 			expectedOrigins: []string{
 				"https://example.com",
@@ -78,10 +79,6 @@ func TestInitWebAuthn(t *testing.T) {
 				"http://auth.example.com",
 				"https://auth.example.com:5980",
 				"http://auth.example.com:5980",
-				"http://localhost:5980",
-				"http://127.0.0.1:5980",
-				"http://localhost",
-				"http://127.0.0.1",
 			},
 		},
 		{
@@ -107,6 +104,17 @@ func TestInitWebAuthn(t *testing.T) {
 			assert.NotNil(t, WebAuthnInstance)
 		})
 	}
+}
+
+func TestInitWebAuthnRPID(t *testing.T) {
+	assert.Error(t, InitWebAuthn(&Config{}))
+
+	require.NoError(t, InitWebAuthn(&Config{CookieDomains: []string{".Example.COM"}, PublicURL: "https://auth.example.com"}))
+	assert.Equal(t, "example.com", WebAuthnInstance.Config.RPID)
+	assert.NotContains(t, WebAuthnInstance.Config.RPOrigins, "http://localhost")
+
+	require.NoError(t, InitWebAuthn(&Config{CookieDomains: []string{"localhost"}, PublicURL: "http://localhost:5980"}))
+	assert.Contains(t, WebAuthnInstance.Config.RPOrigins, "http://localhost")
 }
 
 // The RP ID is the cookie domain, so an accepted origin on a protected app
@@ -287,5 +295,13 @@ func TestStoredCredential_UnmarshalJSON(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestNormalizeWebAuthnOrigin(t *testing.T) {
+	for raw, want := range map[string]string{"HTTPS://AUTH.example.com/": "https://auth.example.com", "auth.example.com": "https://auth.example.com", "http://localhost:5980": "http://localhost:5980", " ": ""} {
+		if got := normalizeWebAuthnOrigin(raw); got != want {
+			t.Errorf("normalizeWebAuthnOrigin(%q) = %q, want %q", raw, got, want)
+		}
 	}
 }

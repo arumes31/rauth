@@ -64,6 +64,11 @@ func main() {
 		os.Exit(1)
 	}
 
+	if err := cfg.ValidateLimits(); err != nil {
+		slog.Error("Invalid configuration", "error", err)
+		os.Exit(1)
+	}
+
 	if err := cfg.ValidateSSO(); err != nil {
 		slog.Error("Invalid SSO enrollment configuration", "error", err)
 		os.Exit(1)
@@ -779,11 +784,6 @@ func (n noDirListingFS) Open(name string) (fs.File, error) {
 // lets callers (notably tests) tear down shared state without racing the loop.
 func initializeSystem(cfg *core.Config) func() { return initializeSystemMode(cfg, false) }
 func initializeSystemMode(cfg *core.Config, cluster bool) func() {
-	// Start GeoIP Updater
-	if !cluster || cfg.MaxMindDBPath != "" {
-		core.StartGeoUpdater(cfg)
-	}
-
 	// Backfill UIDs for legacy users so GetUser stays read-only at runtime.
 	core.EnsureUserUIDs()
 	// Encrypt TOTP secrets stored before at-rest encryption existed.
@@ -813,9 +813,18 @@ func initializeSystemMode(cfg *core.Config, cluster bool) func() {
 	// Background metrics and index synchronization
 	ctx, cancel := context.WithCancel(context.Background())
 
+	// GeoIP updater; stops with the other background loops.
+	if !cluster || cfg.MaxMindDBPath != "" {
+		core.StartGeoUpdater(ctx, cfg)
+	}
+
 	// Cloudflare edge ranges: seeded from config, refreshed at boot and daily.
 	if !cluster {
 		core.StartCloudflareUpdater(ctx, cfg)
+	} else {
+		// Cluster config is frozen (no auto-update), but IsCloudflareIP and
+		// WAFExempt must still use the configured list, not the built-in one.
+		core.SetCloudflareRanges(cfg.CloudflareIPRanges)
 	}
 
 	// Auth bypass rules: read-only ones from AUTH_BYPASS_RULES plus UI-managed

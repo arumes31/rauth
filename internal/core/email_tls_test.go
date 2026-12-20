@@ -81,3 +81,12 @@ func TestSMTPTLSMode(t *testing.T) {
 	assert.Equal(t, "none", (&Config{SMTPPort: 25, SMTPTLS: "none"}).SMTPTLSMode())
 	assert.Equal(t, "starttls", (&Config{SMTPPort: 25, SMTPTLS: "bogus"}).SMTPTLSMode(), "unknown values must not mean plain text")
 }
+
+func TestSendMailTLSDisplayNameSender(t *testing.T) {
+	addr, cmds := plainSMTPServer(t)
+	require.NoError(t, sendMailTLS("none", addr, nil, "RAuth Alerts <from@example.com>", []string{"to@example.com"}, []byte("Subject: x\r\n\r\nhi")))
+	assert.Contains(t, <-cmds, "DATA")
+
+	addr, _ = plainSMTPServer(t)
+	assert.Error(t, sendMailTLS("none", addr, nil, "not an address", []string{"to@example.com"}, []byte("x")))
+}

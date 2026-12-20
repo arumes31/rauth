@@ -82,6 +82,8 @@ func TestValidateWebhookURL(t *testing.T) {
 	for raw, ok := range map[string]bool{
 		"https://hooks.example.com/x": true, "http://10.0.0.1:8080/a": true,
 		"ftp://example.com": false, "javascript:alert(1)": false, "https://": false, "/relative": false, "": false,
+		"http://:8080/x": false, "http://127.0.0.1/x": false, "http://localhost:9/x": false,
+		"http://169.254.169.254/latest": false, "http://[fe80::1]/x": false, "http://[::1]/x": false,
 	} {
 		assert.Equal(t, ok, ValidateWebhookURL(raw) == nil, raw)
 	}

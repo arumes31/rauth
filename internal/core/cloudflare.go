@@ -3,6 +3,7 @@ package core
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -109,13 +110,24 @@ func StartCloudflareUpdater(ctx context.Context, cfg *Config) {
 }
 
 func refreshCloudflareRanges(ctx context.Context) {
-	ranges, err := fetchCloudflareRanges(ctx, http.DefaultClient, cloudflareRangeURLs)
+	ranges, err := fetchCloudflareRanges(ctx, cloudflareClient, cloudflareRangeURLs)
 	if err != nil {
 		slog.Warn("Cloudflare IP range refresh failed, keeping current list", "error", err)
 		return
 	}
 	SetCloudflareRanges(ranges)
 	slog.Info("Cloudflare IP ranges refreshed", "count", len(ranges))
+}
+
+// cloudflareClient ignores proxy env vars and only follows redirects to https.
+var cloudflareClient = &http.Client{
+	Transport: &http.Transport{Proxy: nil},
+	CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if req.URL.Scheme != "https" || len(via) >= 3 {
+			return errors.New("cloudflare: refusing redirect")
+		}
+		return nil
+	},
 }
 
 // fetchCloudflareRanges downloads and validates all lists. It fails if any list
@@ -134,7 +146,7 @@ func fetchCloudflareRanges(ctx context.Context, client *http.Client, urls []stri
 			cancel()
 			return nil, err
 		}
-		body, err := io.ReadAll(io.LimitReader(resp.Body, cloudflareMaxBody))
+		body, err := io.ReadAll(io.LimitReader(resp.Body, cloudflareMaxBody+1))
 		_ = resp.Body.Close()
 		cancel()
 		if err != nil {
@@ -143,16 +155,27 @@ func fetchCloudflareRanges(ctx context.Context, client *http.Client, urls []stri
 		if resp.StatusCode != http.StatusOK {
 			return nil, fmt.Errorf("%s: HTTP %d", u, resp.StatusCode)
 		}
+		if len(body) > cloudflareMaxBody {
+			return nil, fmt.Errorf("%s: response too large", u)
+		}
 		scanner := bufio.NewScanner(strings.NewReader(string(body)))
 		for scanner.Scan() {
 			line := strings.TrimSpace(scanner.Text())
 			if line == "" {
 				continue
 			}
-			if _, _, err := net.ParseCIDR(line); err != nil {
+			_, n, err := net.ParseCIDR(line)
+			if err != nil {
 				return nil, fmt.Errorf("%s: invalid range %q", u, line)
 			}
+			// A real edge range is never wider than /8 (IPv4) or /16 (IPv6).
+			if ones, bits := n.Mask.Size(); (bits == 32 && ones < 8) || (bits == 128 && ones < 16) {
+				return nil, fmt.Errorf("%s: range too wide %q", u, line)
+			}
 			all = append(all, line)
+		}
+		if err := scanner.Err(); err != nil {
+			return nil, fmt.Errorf("%s: %w", u, err)
 		}
 	}
 	if len(all) < cloudflareMinRanges {

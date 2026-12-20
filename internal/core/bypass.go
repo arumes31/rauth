@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -256,6 +257,22 @@ func requestPath(uri string, allowOpaqueFilenames bool) (string, bool) {
 	return path.Clean(decoded), true
 }
 
+// absoluteFormAuthority returns the authority of an http(s) absolute-form
+// request target (http://host/path) and whether uri is one.
+func absoluteFormAuthority(uri string) (string, bool) {
+	lower := strings.ToLower(uri)
+	for _, scheme := range []string{"http://", "https://"} {
+		if strings.HasPrefix(lower, scheme) {
+			rest := uri[len(scheme):]
+			if j := strings.IndexAny(rest, "/?#"); j >= 0 {
+				rest = rest[:j]
+			}
+			return rest, true
+		}
+	}
+	return "", false
+}
+
 // normalizeRequestHost lowercases the reported host and strips a port and a
 // trailing dot. It returns "" for anything that is not a valid hostname.
 func normalizeRequestHost(h string) string {
@@ -265,7 +282,10 @@ func normalizeRequestHost(h string) string {
 	if i := strings.Index(h, ","); i >= 0 {
 		h = strings.TrimSpace(h[:i])
 	}
-	if host, _, err := net.SplitHostPort(h); err == nil {
+	if host, port, err := net.SplitHostPort(h); err == nil {
+		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 || strings.Trim(port, "0123456789") != "" {
+			return ""
+		}
 		h = host
 	}
 	h = strings.TrimSuffix(strings.ToLower(h), ".")
@@ -361,6 +381,10 @@ func selectBypassRule(set *bypassSet, rawHost, rawURI string) (BypassRule, bool,
 	}
 	if !matchingHost {
 		return BypassRule{}, false, nil
+	}
+	// An absolute-form target naming another host is not a request for this one.
+	if authority, abs := absoluteFormAuthority(rawURI); abs && normalizeRequestHost(authority) != host {
+		return BypassRule{}, false, errBypassPath
 	}
 	reqPath, ok := safeRequestPath(rawURI)
 	opaquePath := !ok

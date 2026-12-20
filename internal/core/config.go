@@ -1,6 +1,8 @@
 package core
 
 import (
+	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/url"
@@ -200,9 +202,9 @@ func LoadConfig() *Config {
 		SMTPFrom: getEnv("SMTP_FROM", ""),
 		SMTPTLS:  strings.ToLower(strings.TrimSpace(getEnv("SMTP_TLS", ""))),
 		// Burst alerts
-		AlertWebhookURL:     strings.TrimSpace(getEnv("ALERT_WEBHOOK_URL", "")),
-		AlertBurstThreshold: getEnvInt("ALERT_BURST_THRESHOLD", 30),
-		LoginPowDifficulty:  getEnvInt("LOGIN_POW_DIFFICULTY", 16),
+		AlertWebhookURL:         strings.TrimSpace(getEnv("ALERT_WEBHOOK_URL", "")),
+		AlertBurstThreshold:     getEnvInt("ALERT_BURST_THRESHOLD", 30),
+		LoginPowDifficulty:      getEnvInt("LOGIN_POW_DIFFICULTY", 16),
 		WAFDisabled:             getEnvBool("WAF_DISABLED", false),
 		WAFChallengePassMinutes: min(max(getEnvInt("WAF_CHALLENGE_PASS_MINUTES", 60), 5), 1440),
 		WAFChallengeDifficulty:  min(max(getEnvInt("WAF_CHALLENGE_DIFFICULTY", 18), 8), 24),
@@ -247,9 +249,33 @@ func LoadConfig() *Config {
 	}
 }
 
+// ValidateLimits rejects rate-limit and token settings that would disable or
+// break limiting (0 max, 0 or huge decay windows, tokens that expire at once).
+func (c *Config) ValidateLimits() error {
+	if c.TokenValidityMinutes < 1 {
+		return errors.New("TOKEN_VALIDITY_MINUTES must be at least 1")
+	}
+	for name, v := range map[string][2]int{
+		"LOGIN":           {c.RateLimitLoginMax, c.RateLimitLoginDecay},
+		"REG":             {c.RateLimitRegistrationMax, c.RateLimitRegistrationDecay},
+		"VALIDATE":        {c.RateLimitValidateMax, c.RateLimitValidateDecay},
+		"LOGIN_ACCESS":    {c.RateLimitLoginAccessMax, c.RateLimitLoginAccessDecay},
+		"LOGIN_FAIL_USER": {c.RateLimitLoginFailUserMax, c.RateLimitLoginFailUserDecay},
+		"LOGIN_FAIL_IP":   {c.RateLimitLoginFailIPMax, c.RateLimitLoginFailIPDecay},
+	} {
+		if v[0] < 1 {
+			return fmt.Errorf("RATE_LIMIT_%s_MAX must be at least 1", name)
+		}
+		if v[1] < 1 || v[1] > 604800 {
+			return fmt.Errorf("RATE_LIMIT_%s_DECAY must be between 1 and 604800 seconds", name)
+		}
+	}
+	return nil
+}
+
 func (c *Config) IsAllowedHost(host string) bool {
 	host = normalizeHostname(host)
-	if host == "" {
+	if host == "" || (net.ParseIP(host) == nil && !validHostname(host)) {
 		return false
 	}
 

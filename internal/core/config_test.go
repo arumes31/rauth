@@ -4,6 +4,9 @@ import (
 	"os"
 	"slices"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestLoadConfig(t *testing.T) {
@@ -274,4 +277,28 @@ func TestNormalizeHostname(t *testing.T) {
 			t.Errorf("normalizeHostname(%s) = %s; want %s", tt.input, got, tt.expected)
 		}
 	}
+}
+
+func TestValidateLimits(t *testing.T) {
+	c := LoadConfig()
+	require.NoError(t, c.ValidateLimits())
+	bad := *c
+	bad.RateLimitLoginDecay = 0
+	assert.Error(t, bad.ValidateLimits())
+	bad = *c
+	bad.RateLimitValidateDecay = 604801
+	assert.Error(t, bad.ValidateLimits())
+	bad = *c
+	bad.RateLimitLoginFailIPMax = 0
+	assert.Error(t, bad.ValidateLimits())
+	bad = *c
+	bad.TokenValidityMinutes = 0
+	assert.Error(t, bad.ValidateLimits())
+}
+
+func TestIsAllowedHostRejectsInvalidLabels(t *testing.T) {
+	c := &Config{CookieDomains: []string{"example.com"}}
+	assert.True(t, c.IsAllowedHost("app.example.com"))
+	assert.False(t, c.IsAllowedHost("evil\\.example.com"))
+	assert.False(t, c.IsAllowedHost("a;b.example.com"))
 }

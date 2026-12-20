@@ -289,6 +289,11 @@ func ValidateRedirectURL(rd, defaultRedirect, username string, cfg *Config) stri
 		return defaultRedirect
 	}
 
+	if parsedURL.User != nil {
+		slog.Warn("Redirect with userinfo attempted", "user", username)
+		return defaultRedirect
+	}
+
 	if parsedURL.IsAbs() {
 		// Check for allowed host and scheme (http/https) to prevent XSS
 		if (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") || !cfg.IsAllowedHost(parsedURL.Hostname()) {

@@ -201,6 +201,7 @@ func TestValidateRedirectURL(t *testing.T) {
 		{"Missing leading slash", "dashboard", "/dashboard"},
 		{"Invalid scheme XSS", "javascript:alert(1)", "/default"},
 		{"Unallowed host", "https://evil.com/page", "/default"},
+		{"Userinfo", "https://user:pw@example.com/page", "/default"},
 	}
 
 	for _, tt := range tests {

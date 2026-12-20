@@ -7,6 +7,7 @@ import (
 	"html"
 	"log/slog"
 	"net"
+	"net/mail"
 	"net/smtp"
 	"strings"
 	"time"
@@ -35,16 +36,20 @@ func sendMailTLS(mode, addr string, a smtp.Auth, from string, to []string, msg [
 	tlsConfig := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
 	dialer := &net.Dialer{Timeout: smtpTimeout}
 
-	var conn net.Conn
-	if mode == "tls" {
-		conn, err = tls.DialWithDialer(dialer, "tcp", addr, tlsConfig)
-	} else {
-		conn, err = dialer.Dial("tcp", addr)
-	}
+	conn, err := dialer.Dial("tcp", addr)
 	if err != nil {
 		return err
 	}
+	// Set before the TLS handshake so a stalled server cannot hang it.
 	_ = conn.SetDeadline(time.Now().Add(smtpTimeout))
+	if mode == "tls" {
+		tlsConn := tls.Client(conn, tlsConfig)
+		if err := tlsConn.Handshake(); err != nil {
+			_ = conn.Close()
+			return err
+		}
+		conn = tlsConn
+	}
 	c, err := smtp.NewClient(conn, host)
 	if err != nil {
 		_ = conn.Close()
@@ -69,7 +74,11 @@ func sendMailTLS(mode, addr string, a smtp.Auth, from string, to []string, msg [
 			return err
 		}
 	}
-	if err := c.Mail(from); err != nil {
+	envelope, err := mail.ParseAddress(from)
+	if err != nil {
+		return fmt.Errorf("smtp: invalid sender: %w", err)
+	}
+	if err := c.Mail(envelope.Address); err != nil {
 		return err
 	}
 	for _, rcpt := range to {
@@ -132,6 +141,7 @@ func sanitizeEmailHeader(s string) string {
 	s = strings.TrimSpace(s)
 	s = strings.ReplaceAll(s, "\r", "")
 	s = strings.ReplaceAll(s, "\n", "")
+	s = strings.ReplaceAll(s, "\x00", "")
 	return s
 }
 
@@ -143,7 +153,11 @@ func SendEmail(to, subject, body string) error {
 	}
 
 	to = sanitizeEmailHeader(to)
+	if to == "" {
+		return errors.New("email: empty recipient")
+	}
 	subject = sanitizeEmailHeader(subject)
+	from := sanitizeEmailHeader(cfg.SMTPFrom)
 
 	// Only authenticate when credentials are configured; otherwise an
 	// unauthenticated relay would be sent an empty-credential AUTH and refuse.
@@ -153,24 +167,23 @@ func SendEmail(to, subject, body string) error {
 	}
 
 	// If body doesn't look like HTML, wrap it in our base template
+	// Fill the logo first so content can never inject or receive a placeholder.
 	if !strings.Contains(body, "<html>") {
-		body = strings.Replace(emailBaseTemplate, "{{.Content}}", body, 1)
+		tpl := strings.ReplaceAll(emailBaseTemplate, "{{.LogoURL}}", html.EscapeString(cfg.PublicURL+"/static/favicon.png"))
+		body = strings.Replace(tpl, "{{.Content}}", body, 1)
 	}
-
-	logoURL := cfg.PublicURL + "/static/favicon.png"
-	body = strings.ReplaceAll(body, "{{.LogoURL}}", logoURL)
 
 	msg := []byte(fmt.Sprintf("From: %s\r\n"+
 		"To: %s\r\n"+
 		"Subject: %s\r\n"+
-		"MIME-version: 1.0;\r\n"+
-		"Content-Type: text/html; charset=\"UTF-8\";\r\n"+
+		"MIME-Version: 1.0\r\n"+
+		"Content-Type: text/html; charset=\"UTF-8\"\r\n"+
 		"\r\n"+
-		"%s\r\n", cfg.SMTPFrom, to, subject, body))
+		"%s\r\n", from, to, subject, body))
 
 	addr := fmt.Sprintf("%s:%d", cfg.SMTPHost, cfg.SMTPPort)
 
-	err := sendMail(addr, auth, cfg.SMTPFrom, []string{to}, msg)
+	err := sendMail(addr, auth, from, []string{to}, msg)
 
 	if err != nil {
 		slog.Error("Failed to send email", "error", err, "to", to)
@@ -204,7 +217,7 @@ func SendLoginNotification(email, username, ip, country, device string) {
 			<strong>Wasn't you?</strong> If you don't recognize this activity, please change your password immediately and terminate all active sessions from your profile dashboard.
 		</div>
 		<a href="%s/rauthprofile" class="btn">Manage Account</a>
-	`, eUsername, eUsername, eDevice, eIP, eCountry, time.Now().Format("Jan 02, 2006 15:04:05 MST"), LoadConfig().PublicURL)
+	`, eUsername, eUsername, eDevice, eIP, eCountry, time.Now().Format("Jan 02, 2006 15:04:05 MST"), html.EscapeString(LoadConfig().PublicURL))
 
 	_ = SendEmail(email, subject, body)
 }
@@ -245,7 +258,7 @@ func SendAccountCreatedNotification(email, username string) {
 		<p style="margin-top: 20px; font-size: 13px; color: #666;">
 			Note: For your security, please change your password and set up 2FA after your first login.
 		</p>
-	`, eUsername, LoadConfig().PublicURL)
+	`, eUsername, html.EscapeString(LoadConfig().PublicURL))
 
 	_ = SendEmail(email, subject, body)
 }
@@ -294,6 +307,6 @@ func Send2FASetupReminder(email, username string) error {
 		<p>Hello <strong>%s</strong>,</p>
 		<p>An administrator asked you to protect your account with a second factor (an authenticator app or a passkey).</p>
 		<a href="%s/rauthprofile" class="btn">Open my profile</a>
-	`, html.EscapeString(username), LoadConfig().PublicURL)
+	`, html.EscapeString(username), html.EscapeString(LoadConfig().PublicURL))
 	return SendEmail(email, subject, body)
 }

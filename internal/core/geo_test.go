@@ -319,3 +319,17 @@ func TestGeoMetadataReportsOpenedMasterPath(t *testing.T) {
 	t.Cleanup(func() { geoLock.Lock(); geoReader, geoReaderPath = previous, path; geoLock.Unlock() })
 	assert.Equal(t, "/master/source/GeoLite2-Country.mmdb", GetGeoMetadata()["path"])
 }
+
+func TestGeoLRUCachePurgeAndZeroCapacity(t *testing.T) {
+	c := NewGeoLRUCache(0)
+	c.Put("a", "1")
+	_, ok := c.Get("a")
+	assert.False(t, ok)
+
+	c = NewGeoLRUCache(2)
+	c.Put("a", "1")
+	c.Purge()
+	_, ok = c.Get("a")
+	assert.False(t, ok)
+	assert.Equal(t, geoCacheKey(net.ParseIP("1.2.3.4")), geoCacheKey(net.ParseIP("::ffff:1.2.3.4")))
+}

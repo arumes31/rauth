@@ -99,24 +99,28 @@ func (s *StoredCredential) UnmarshalJSON(data []byte) error {
 
 var WebAuthnInstance *webauthn.WebAuthn
 
+// webAuthnRPID is the first cookie domain, lowercased and without a leading dot.
+func webAuthnRPID(cfg *Config) string {
+	if len(cfg.CookieDomains) == 0 {
+		return ""
+	}
+	return strings.ToLower(strings.TrimPrefix(strings.TrimSpace(cfg.CookieDomains[0]), "."))
+}
+
 func InitWebAuthn(cfg *Config) error {
 	var err error
+	rpID := webAuthnRPID(cfg)
+	if rpID == "" {
+		return errors.New("webauthn: COOKIE_DOMAIN must contain at least one domain")
+	}
 
-	// Collect origins
+	// Collect origins (normalized as ValidateSSO does, so both agree)
 	originMap := make(map[string]bool)
 
 	if len(cfg.WebAuthnOrigins) > 0 {
 		for _, o := range cfg.WebAuthnOrigins {
-			trimmed := strings.TrimSuffix(strings.TrimSpace(o), "/")
-			if trimmed == "" {
-				continue
-			}
-			if !strings.HasPrefix(trimmed, "http://") && !strings.HasPrefix(trimmed, "https://") {
-				// WebAuthn only works in a secure context, so a bare host means
-				// https. Plain http is accepted only when spelled out explicitly.
-				originMap["https://"+trimmed] = true
-			} else {
-				originMap[trimmed] = true
+			if origin := normalizeWebAuthnOrigin(o); origin != "" {
+				originMap[origin] = true
 			}
 		}
 	} else {
@@ -133,14 +137,14 @@ func InitWebAuthn(cfg *Config) error {
 		if own != "" {
 			originMap[own] = true
 		}
-		if u, err := url.Parse(own); cfg.CookieDomains[0] != "localhost" && (err != nil || (u.Hostname() != cfg.CookieDomains[0] && !strings.HasSuffix(u.Hostname(), "."+cfg.CookieDomains[0]))) {
-			slog.Error("Passkeys will be refused: PUBLIC_URL is not an origin under the cookie domain. Set PUBLIC_URL to the login URL or list the origins in WEBAUTHN_ORIGINS.", "public_url", cfg.PublicURL, "rp_id", cfg.CookieDomains[0])
+		if u, err := url.Parse(own); rpID != "localhost" && (err != nil || (u.Hostname() != rpID && !strings.HasSuffix(u.Hostname(), "."+rpID))) {
+			slog.Error("Passkeys will be refused: PUBLIC_URL is not an origin under the cookie domain. Set PUBLIC_URL to the login URL or list the origins in WEBAUTHN_ORIGINS.", "public_url", cfg.PublicURL, "rp_id", rpID)
 		}
-		// Always include standard local dev
-		originMap["http://localhost:5980"] = true
-		originMap["http://127.0.0.1:5980"] = true
-		originMap["http://localhost"] = true
-		originMap["http://127.0.0.1"] = true
+		// Local dev origins only make sense when the RP ID itself is localhost.
+		if rpID == "localhost" {
+			originMap["http://localhost:5980"] = true
+			originMap["http://localhost"] = true
+		}
 	}
 
 	origins := slices.Collect(maps.Keys(originMap))
@@ -157,7 +161,7 @@ func InitWebAuthn(cfg *Config) error {
 
 	WebAuthnInstance, err = webauthn.New(&webauthn.Config{
 		RPDisplayName: "RAuth",
-		RPID:          cfg.CookieDomains[0],
+		RPID:          rpID,
 		RPOrigins:     origins,
 		AuthenticatorSelection: protocol.AuthenticatorSelection{
 			ResidentKey:      protocol.ResidentKeyRequirementPreferred,
@@ -329,4 +333,18 @@ func UpdateWebAuthnCredential(username string, cred *webauthn.Credential) error 
 		c.Credential = *cred
 		c.LastUsed = time.Now().Unix()
 	})
+}
+
+// normalizeWebAuthnOrigin lowercases and trims an origin; a bare host means
+// https, since WebAuthn only works in a secure context. Plain http is kept
+// only when spelled out. "" for an empty value.
+func normalizeWebAuthnOrigin(raw string) string {
+	origin := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(raw), "/"))
+	if origin == "" {
+		return ""
+	}
+	if !strings.HasPrefix(origin, "http://") && !strings.HasPrefix(origin, "https://") {
+		origin = "https://" + origin
+	}
+	return origin
 }

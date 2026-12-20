@@ -2,9 +2,11 @@ package core
 
 import (
 	"container/list"
+	"context"
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -60,6 +62,9 @@ func (c *GeoLRUCache) Put(key, value string) {
 		elem.Value.(*lruEntry).value = value
 		return
 	}
+	if c.capacity <= 0 {
+		return
+	}
 	if c.list.Len() >= c.capacity {
 		oldest := c.list.Back()
 		if oldest != nil {
@@ -70,6 +75,20 @@ func (c *GeoLRUCache) Put(key, value string) {
 	entry := &lruEntry{key, value}
 	elem := c.list.PushFront(entry)
 	c.cache[key] = elem
+}
+
+// Purge drops every entry, e.g. after the database behind them changed.
+func (c *GeoLRUCache) Purge() {
+	c.lock.Lock()
+	defer c.lock.Unlock()
+	c.cache = make(map[string]*list.Element)
+	c.list.Init()
+}
+
+// geoCacheKey is the canonical form of ip, so ::ffff:1.2.3.4 and 1.2.3.4 share an entry.
+func geoCacheKey(ip net.IP) string {
+	addr, _ := netip.AddrFromSlice(ip)
+	return addr.Unmap().String()
 }
 
 // geoCacheCapacity is the maximum number of IP->country entries cached in memory.
@@ -119,6 +138,7 @@ func reloadReader(path string) {
 	old := geoReader
 	geoReader = reader
 	geoReaderPath = path
+	GeoCache.Purge()
 	if old != nil {
 		if err := old.Close(); err != nil {
 			slog.Warn("Failed to close MaxMind database", "error", err)
@@ -149,6 +169,7 @@ func reloadCityReader(path string) {
 	geoLock.Lock()
 	old := cityReader
 	cityReader = reader
+	CityCache.Purge()
 	if old != nil {
 		if err := old.Close(); err != nil {
 			slog.Warn("Failed to close MaxMind City database", "error", err)
@@ -164,6 +185,7 @@ func GetCity(ipStr string) string {
 	if parsedIP == nil || privateNetworkLabel(parsedIP) != "" {
 		return ""
 	}
+	ipStr = geoCacheKey(parsedIP)
 	if city, ok := CityCache.Get(ipStr); ok {
 		return city
 	}
@@ -184,7 +206,13 @@ func GetCity(ipStr string) string {
 	return city
 }
 
-func StartGeoUpdater(cfg *Config) {
+// StartGeoUpdater downloads missing databases, loads them and refreshes them
+// every 72h until ctx is cancelled.
+func StartGeoUpdater(ctx context.Context, cfg *Config) {
+	if cfg.MaxMindDBPath == "" {
+		slog.Warn("MAXMIND_DB_PATH is empty, GeoIP updater disabled")
+		return
+	}
 	dbDir := filepath.Dir(cfg.MaxMindDBPath)
 
 	// Ensure directory exists and has correct permissions
@@ -218,7 +246,12 @@ func StartGeoUpdater(cfg *Config) {
 	go func() {
 		ticker := time.NewTicker(72 * time.Hour)
 		defer ticker.Stop()
-		for range ticker.C {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
 			slog.Info("Running scheduled GeoIP update")
 			if err := geoUpdateFunc(cfg); err != nil {
 				slog.Error("Scheduled GeoIP update failed", "error", err)
@@ -234,6 +267,15 @@ func UpdateGeoDB(cfg *Config) error {
 	if cfg.MaxMindAccountID == "" || cfg.MaxMindLicenseKey == "" {
 		return fmt.Errorf("MAXMIND_ACCOUNT_ID or MAXMIND_LICENSE_KEY not set")
 	}
+	if cfg.MaxMindDBPath == "" {
+		return fmt.Errorf("MAXMIND_DB_PATH not set")
+	}
+	// A newline would inject extra directives into GeoIP.conf.
+	for _, v := range []string{cfg.MaxMindAccountID, cfg.MaxMindLicenseKey, cfg.MaxMindEditionIDs, cfg.MaxMindDBPath} {
+		if strings.ContainsAny(v, "\r\n") {
+			return fmt.Errorf("MaxMind settings must not contain line breaks")
+		}
+	}
 
 	dbDir := filepath.Dir(cfg.MaxMindDBPath)
 	confPath := filepath.Join(dbDir, "GeoIP.conf")
@@ -247,9 +289,9 @@ func UpdateGeoDB(cfg *Config) error {
 
 	// #nosec G204 - These paths are derived from trusted internal configuration
 	cmd := exec.Command("geoipupdate", "-v", "-f", confPath, "-d", dbDir)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("geoipupdate failed: %w, output: %s", err, string(output))
+	// Verbose output can echo account details, so it is never logged.
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("geoipupdate failed: %w", err)
 	}
 
 	slog.Info("GeoIP database updated successfully")
@@ -269,6 +311,7 @@ func GetCountryCode(ipStr string) string {
 	}
 
 	// Memory Cache Check
+	ipStr = geoCacheKey(parsedIP)
 	if code, ok := GeoCache.Get(ipStr); ok {
 		GeoIPLookupsTotal.WithLabelValues("hit").Inc()
 		return code

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -27,23 +28,26 @@ func (c *Config) ValidateSSO() error {
 	// Do not derive a new passkey realm from application domains. The existing
 	// RP ID and registered origins must already cover the canonical login.
 	host := strings.TrimPrefix(c.SSOCanonicalOrigin, "https://")
-	if len(c.CookieDomains) == 0 || !authstate.SSOOrigin("https://"+c.CookieDomains[0]) || (host != c.CookieDomains[0] && !strings.HasSuffix(host, "."+c.CookieDomains[0])) {
+	rpID := webAuthnRPID(c)
+	if rpID == "" || !authstate.SSOOrigin("https://"+rpID) || (host != rpID && !strings.HasSuffix(host, "."+rpID)) {
 		return errors.New("SSO canonical origin must be within the existing WebAuthn RP ID (first COOKIE_DOMAIN)")
 	}
 	registered := false
 	if len(c.WebAuthnOrigins) > 0 {
 		for _, raw := range c.WebAuthnOrigins {
-			origin := strings.TrimSuffix(strings.TrimSpace(raw), "/")
-			if !strings.HasPrefix(origin, "http://") && !strings.HasPrefix(origin, "https://") {
-				origin = "https://" + origin
-			}
-			if origin == c.SSOCanonicalOrigin {
+			if normalizeWebAuthnOrigin(raw) == c.SSOCanonicalOrigin {
 				registered = true
 			}
 		}
 	} else {
-		for _, allowed := range append(append([]string{}, c.CookieDomains...), c.AllowedHosts...) {
-			if "https://"+allowed == c.SSOCanonicalOrigin {
+		// InitWebAuthn then registers the canonical (or PUBLIC_URL) origin;
+		// keep it on a host the deployment already serves.
+		candidates := append(append([]string{}, c.CookieDomains...), c.AllowedHosts...)
+		if u, err := url.Parse(strings.TrimSpace(c.PublicURL)); err == nil && u.Host != "" {
+			candidates = append(candidates, u.Host)
+		}
+		for _, allowed := range candidates {
+			if "https://"+strings.ToLower(strings.Trim(strings.TrimSpace(allowed), "./")) == c.SSOCanonicalOrigin {
 				registered = true
 			}
 		}

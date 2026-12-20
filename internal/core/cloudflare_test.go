@@ -48,6 +48,18 @@ func TestFetchCloudflareRanges(t *testing.T) {
 		assert.Error(t, err)
 	})
 
+	t.Run("too wide range is rejected", func(t *testing.T) {
+		urls := cloudflareListServer(t, v4+"0.0.0.0/0\n", v6, http.StatusOK)
+		_, err := fetchCloudflareRanges(context.Background(), http.DefaultClient, urls)
+		assert.Error(t, err)
+	})
+
+	t.Run("oversized body is rejected", func(t *testing.T) {
+		urls := cloudflareListServer(t, v4+strings.Repeat(" ", cloudflareMaxBody), v6, http.StatusOK)
+		_, err := fetchCloudflareRanges(context.Background(), http.DefaultClient, urls)
+		assert.Error(t, err)
+	})
+
 	t.Run("HTTP error is rejected", func(t *testing.T) {
 		urls := cloudflareListServer(t, v4, v6, http.StatusInternalServerError)
 		_, err := fetchCloudflareRanges(context.Background(), http.DefaultClient, urls)
