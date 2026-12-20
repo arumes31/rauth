@@ -100,9 +100,6 @@ document.getElementById('webauthn-login')?.addEventListener('click', async () =>
         const isNowDisabled = !document.body.classList.contains('no-animations');
         setCookie('rauth_no_anim', isNowDisabled, 365);
         applyPreference(isNowDisabled.toString());
-        if (!isNowDisabled && typeof initMatrix === 'function') {
-            initMatrix(); // Restart matrix if it was disabled
-        }
     });
 })();
 

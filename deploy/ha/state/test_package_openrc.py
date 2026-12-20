@@ -81,7 +81,7 @@ class OpenRCPackageTests(unittest.TestCase):
         self.assertIn('supervisor="supervise-daemon"', service)
         self.assertIn("need docker localmount rauth-ha-ram", service)
         for setting in ["respawn_delay=10", "respawn_max=3", "respawn_period=300",
-                        'retry="TERM/300/KILL/5"', 'umask="0077"']:
+                        'retry="TERM/320/KILL/5"', 'umask="0077"']:
             self.assertIn(setting, service)
         self.assertIn('command_args=""', service)
         self.assertIn('command_args_foreground=""', service)

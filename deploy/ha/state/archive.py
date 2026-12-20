@@ -31,7 +31,11 @@ def archive(source, name, directory="/var/lib/rauth-archive"):
     if not NAME.fullmatch(name):
         raise ValueError("Invalid archive filename")
     target = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    original = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        original = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except BaseException:
+        os.close(target)
+        raise
     temporary = None
     try:
         st = os.fstat(original)
@@ -64,13 +68,14 @@ def archive(source, name, directory="/var/lib/rauth-archive"):
         fs = os.statvfs(target)
         if fs.f_bavail * fs.f_frsize - st.st_size < FREE_FLOOR:
             raise ValueError("Archive free-space floor reached")
-        temporary = ".pending-" + uuid.uuid4().hex
+        pending = ".pending-" + uuid.uuid4().hex
         out = os.open(
-            temporary,
+            pending,
             os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
             0o600,
             dir_fd=target,
         )
+        temporary = pending  # only unlink a file this call created
         try:
             while chunk := os.read(original, 1024 * 1024):
                 view = memoryview(chunk)

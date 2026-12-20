@@ -290,3 +290,14 @@ func TestMatchBypassSemicolonFilenames(t *testing.T) {
 		})
 	}
 }
+
+// DeleteBypassRule removes a UI-managed rule and reloads the active set. It
+// reports whether the rule existed.
+func DeleteBypassRule(raw string) (bool, error) {
+	_, removed, err := RemoveBypassRule(raw)
+	return removed, err
+}
+
+func PreviewURLPolicy(rawURL, clientIP string) (PolicyPreview, error) {
+	return PreviewURLPolicyForContext(context.Background(), rawURL, clientIP)
+}

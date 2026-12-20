@@ -23,7 +23,13 @@ fi
 
 if command -v golangci-lint >/dev/null 2>&1; then
     echo "--> Running golangci-lint on modified code..."
-    golangci-lint run --new-from-rev=HEAD~1
+    # Lint everything not yet on the remote's main; whole tree if there is no base.
+    base=$(git merge-base HEAD "${1:-origin}/main" 2>/dev/null || git merge-base HEAD origin/main 2>/dev/null || true)
+    if [ -n "$base" ]; then
+        golangci-lint run --new-from-rev="$base"
+    else
+        golangci-lint run
+    fi
 fi
 
 echo "==> All local pre-push checks passed!"

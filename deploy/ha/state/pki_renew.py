@@ -421,7 +421,8 @@ class IssuerState:
             return s["lease"]["id"]
 
     def holds(self, node, lease_id, now):
-        s = self.load()
+        with self.lock:
+            s = self.load()
         lease = s["lease"]
         return bool(lease and lease["node"] == node and lease["id"] == lease_id and now - lease["since"] < LEASE_SECONDS)
 
@@ -508,6 +509,8 @@ def make_issuer(cfg):
                 if kind is None or not known or not 0 < length <= LIMIT:
                     raise Refused("unauthenticated_or_oversized")
                 body = json.loads(self.rfile.read(length))
+                if not isinstance(body, dict):
+                    raise ValueError("body must be an object")
                 if self.path == "/v1/begin":
                     self.reply(200, {"lease": state.begin(node, now)})
                 elif self.path == "/v1/identity":
@@ -515,6 +518,9 @@ def make_issuer(cfg):
                         raise Refused("no_lease")
                     pem = check_identity(identity, node, body["current"], body["csr"], leaf_days=cfg.get("leaf_days", 90))
                     cert = x509.load_pem_x509_certificate(pem.encode())
+                    # The CA expiry caps leaves: never record a renewal that gains nothing.
+                    if expiry(cert) <= expiry(x509.load_pem_x509_certificate(body["current"].encode())):
+                        raise Refused("renewal_cannot_extend_expiry")
                     state.record(node, common_name(cert), cert.fingerprint(hashes.SHA256()).hex(), now)
                     self.reply(200, {"certificate": pem})
                 elif self.path == "/v1/renew":
@@ -524,6 +530,9 @@ def make_issuer(cfg):
                         raise Refused("no_lease")
                     pem = check_and_issue(authority, policy, node, body["current"], body["csr"], leaf_days=cfg.get("leaf_days", 90))
                     cert = x509.load_pem_x509_certificate(pem.encode())
+                    # The CA expiry caps leaves: never record a renewal that gains nothing.
+                    if expiry(cert) <= expiry(x509.load_pem_x509_certificate(body["current"].encode())):
+                        raise Refused("renewal_cannot_extend_expiry")
                     state.record(node, common_name(cert), cert.fingerprint(hashes.SHA256()).hex(), now)
                     self.reply(200, {"certificate": pem})
                 elif self.path == "/v1/done":

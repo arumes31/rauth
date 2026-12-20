@@ -34,58 +34,17 @@ jobs:
   build:
     name: Build and Push
     runs-on: ubuntu-24.04
+    if: github.event_name != 'pull_request'
     timeout-minutes: 45
     permissions:
       contents: read
       packages: write
 
-    steps:
+    steps: &build-steps
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Set up Go for asset minification
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Minify JavaScript assets
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          mapfile -d '' js_files < <(
-            find static/js -type f -name '*.js' ! -name '*.min.js' -print0
-          )
-          if (( ${#js_files[@]} == 0 )); then
-            echo '::error::No non-minified JavaScript assets were found.'
-            exit 1
-          fi
-
-          before_bytes=0
-          for file in "${js_files[@]}"; do
-            before_bytes=$((before_bytes + $(wc -c < "$file")))
-          done
-
-          go run github.com/tdewolff/minify/v2/cmd/minify@v2.24.17 \
-            --inplace "${js_files[@]}"
-
-          after_bytes=0
-          for file in "${js_files[@]}"; do
-            if [[ ! -s "$file" ]]; then
-              echo "::error file=$file::Minification produced an empty asset."
-              exit 1
-            fi
-            after_bytes=$((after_bytes + $(wc -c < "$file")))
-          done
-
-          if (( after_bytes > before_bytes )); then
-            echo "::error::Minified assets grew from $before_bytes to $after_bytes bytes."
-            exit 1
-          fi
-          echo "Minified ${#js_files[@]} JavaScript asset(s): $before_bytes -> $after_bytes bytes."
 
       - name: Set up QEMU
         if: github.event_name != 'pull_request'
@@ -136,3 +95,13 @@ jobs:
           no-cache-filters: runtime
           provenance: mode=max
           sbom: true
+
+  # Same steps without registry write access; login and push are skipped on PRs.
+  build-pr:
+    name: Build and Push
+    runs-on: ubuntu-24.04
+    if: github.event_name == 'pull_request'
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps: *build-steps

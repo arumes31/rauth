@@ -127,7 +127,7 @@ def remove_stale_pending(base, now):
     if not base.is_dir():
         return removed
     for entry in base.iterdir():
-        if entry.name.endswith(".pending") and now.timestamp() - entry.stat().st_mtime > STALE_PENDING:
+        if entry.name.endswith(".pending") and now.timestamp() - entry.stat(follow_symlinks=False).st_mtime > STALE_PENDING:
             shutil.rmtree(entry, ignore_errors=True)
             removed.append(entry.name)
     return removed
@@ -320,6 +320,6 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         print(json.dumps({"backup": "failed"}))
         sys.exit(1)

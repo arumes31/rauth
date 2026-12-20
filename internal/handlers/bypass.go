@@ -15,11 +15,6 @@ import (
 // unlocked for the admin session that performed it.
 const bypassUnlockTTL = 15 * time.Minute
 
-// bypassUnlockKey is the TokenDB key marking a session as unlocked for bypass
-// rule changes. It is bound to the session token, so another session (or a
-// stolen cookie from before the step-up) does not inherit it.
-func bypassUnlockKey(token string) string { return "bypass_unlock:" + token }
-
 // BypassRuleView is what the admin dashboard renders for a bypass rule.
 type BypassRuleView struct {
 	core.BypassRule

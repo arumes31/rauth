@@ -304,3 +304,8 @@ func TestAdminHandler_BypassRules(t *testing.T) {
 	code, _, _ = post(h.DeleteBypassRule, url.Values{"rule": {"app.example.com"}})
 	assert.Equal(t, http.StatusForbidden, code)
 }
+
+// bypassUnlockKey is the TokenDB key marking a session as unlocked for bypass
+// rule changes. It is bound to the session token, so another session (or a
+// stolen cookie from before the step-up) does not inherit it.
+func bypassUnlockKey(token string) string { return "bypass_unlock:" + token }

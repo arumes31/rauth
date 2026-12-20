@@ -206,7 +206,8 @@ jobs:
             echo "Details are in the workflow run log."
           } > comment.md
           existing=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
-            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n1)
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id")
+          existing=${existing%%$'\n'*}  # first match; no head, which SIGPIPEs under pipefail
           if [[ -n "$existing" ]]; then
             gh api --method PATCH "repos/$REPO/issues/comments/$existing" -F body=@comment.md > /dev/null
           elif [[ "$OUTCOME" != skipped ]]; then

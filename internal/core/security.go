@@ -374,7 +374,7 @@ func IsUserAgentCompatible(oldUA, newUA string) bool {
 	// Fallback to strict string matching if browser or OS cannot be reliably parsed/identified
 	if oldParsed.Browser == "Unknown Browser" || oldParsed.OS == "Unknown OS" ||
 		newParsed.Browser == "Unknown Browser" || newParsed.OS == "Unknown OS" {
-		return oldUA == newUA
+		return false // identical strings already returned true above
 	}
 
 	if oldParsed.Browser != newParsed.Browser {
