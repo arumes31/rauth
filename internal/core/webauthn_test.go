@@ -297,3 +297,11 @@ func TestStoredCredential_UnmarshalJSON(t *testing.T) {
 		})
 	}
 }
+
+func TestNormalizeWebAuthnOrigin(t *testing.T) {
+	for raw, want := range map[string]string{"HTTPS://AUTH.example.com/": "https://auth.example.com", "auth.example.com": "https://auth.example.com", "http://localhost:5980": "http://localhost:5980", " ": ""} {
+		if got := normalizeWebAuthnOrigin(raw); got != want {
+			t.Errorf("normalizeWebAuthnOrigin(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}

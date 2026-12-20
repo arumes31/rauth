@@ -114,21 +114,13 @@ func InitWebAuthn(cfg *Config) error {
 		return errors.New("webauthn: COOKIE_DOMAIN must contain at least one domain")
 	}
 
-	// Collect origins
+	// Collect origins (normalized as ValidateSSO does, so both agree)
 	originMap := make(map[string]bool)
 
 	if len(cfg.WebAuthnOrigins) > 0 {
 		for _, o := range cfg.WebAuthnOrigins {
-			trimmed := strings.TrimSuffix(strings.TrimSpace(o), "/")
-			if trimmed == "" {
-				continue
-			}
-			if !strings.HasPrefix(trimmed, "http://") && !strings.HasPrefix(trimmed, "https://") {
-				// WebAuthn only works in a secure context, so a bare host means
-				// https. Plain http is accepted only when spelled out explicitly.
-				originMap["https://"+trimmed] = true
-			} else {
-				originMap[trimmed] = true
+			if origin := normalizeWebAuthnOrigin(o); origin != "" {
+				originMap[origin] = true
 			}
 		}
 	} else {
@@ -348,4 +340,18 @@ func UpdateWebAuthnCredential(username string, cred *webauthn.Credential) error 
 		c.Credential = *cred
 		c.LastUsed = time.Now().Unix()
 	})
+}
+
+// normalizeWebAuthnOrigin lowercases and trims an origin; a bare host means
+// https, since WebAuthn only works in a secure context. Plain http is kept
+// only when spelled out. "" for an empty value.
+func normalizeWebAuthnOrigin(raw string) string {
+	origin := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(raw), "/"))
+	if origin == "" {
+		return ""
+	}
+	if !strings.HasPrefix(origin, "http://") && !strings.HasPrefix(origin, "https://") {
+		origin = "https://" + origin
+	}
+	return origin
 }

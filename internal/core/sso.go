@@ -35,11 +35,7 @@ func (c *Config) ValidateSSO() error {
 	registered := false
 	if len(c.WebAuthnOrigins) > 0 {
 		for _, raw := range c.WebAuthnOrigins {
-			origin := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(raw), "/"))
-			if !strings.HasPrefix(origin, "http://") && !strings.HasPrefix(origin, "https://") {
-				origin = "https://" + origin
-			}
-			if origin == c.SSOCanonicalOrigin {
+			if normalizeWebAuthnOrigin(raw) == c.SSOCanonicalOrigin {
 				registered = true
 			}
 		}
