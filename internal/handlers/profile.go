@@ -404,7 +404,7 @@ func (h *ProfileHandler) validateTOTP(username, otpCode, encryptedSecret string)
 	if exceeded {
 		return echo.NewHTTPError(http.StatusTooManyRequests, "Too many failed attempts. Please try again later.")
 	}
-	secret := core.Decrypt2FASecret(encryptedSecret, h.Cfg.ServerSecret)
+	secret := core.Decrypt2FASecret(encryptedSecret, h.Cfg.ServerSecret, username)
 	// An undecryptable secret must never validate: an empty TOTP key would
 	// make codes trivially computable.
 	if secret == "" {

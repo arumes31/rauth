@@ -242,7 +242,7 @@ func (s *PostgresSessions) ActiveCount(ctx context.Context) (int64, error) {
 	return count, err
 }
 func (s *PostgresSessions) UpdateCountry(ctx context.Context, token, country string) (bool, error) {
-	if country != "unknown" && (len(country) != 2 || strings.IndexFunc(country, func(r rune) bool { return r < 'A' || r > 'Z' }) >= 0) {
+	if country != "unknown" && country != "Tailscale" && country != "Internal" && (len(country) != 2 || strings.IndexFunc(country, func(r rune) bool { return r < 'A' || r > 'Z' }) >= 0) {
 		return false, errors.New("invalid session country")
 	}
 	hash, err := s.keys.tokenHash(token)
@@ -303,7 +303,7 @@ func (s *PostgresSessions) FamilyAudiences(ctx context.Context, token string) ([
 	}
 	ctx, cancel := context.WithTimeout(ctx, mutationTimeout)
 	defer cancel()
-	rows, err := s.pool.Query(ctx, `SELECT DISTINCT audience FROM auth_sessions WHERE audience<>'' AND family_id=(SELECT family_id FROM auth_session_tokens WHERE token_hash=$1) ORDER BY audience LIMIT 50`, hash)
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT audience FROM auth_sessions WHERE audience<>'' AND NOT retired AND idle_expires_at>clock_timestamp() AND family_id=(SELECT family_id FROM auth_session_tokens WHERE token_hash=$1) ORDER BY audience LIMIT 50`, hash)
 	if err != nil {
 		return nil, err
 	}

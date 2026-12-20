@@ -110,7 +110,7 @@ func RevokeAuthSession(ctx context.Context, token string) error {
 // the old hash gone and does nothing (rotateScript requires it to exist).
 //
 // KEYS: session hash. ARGV: token.
-var revokeFamilyScript = redis.NewScript(`
+const revokeFamilyLua = `
 local f = redis.call("HMGET", KEYS[1], "username", "ip", "rotated_to", "session_family")
 local user, family = f[1], f[4]
 local victims = {ARGV[1]}
@@ -130,7 +130,9 @@ for _, t in ipairs(victims) do
 	if ip then redis.call("SREM", "ip_sessions:" .. ip, t) end
 end
 return #victims
-`)
+`
+
+var revokeFamilyScript = redis.NewScript(revokeFamilyLua)
 
 func storeSQLSession(token, username, ip string, fields map[string]interface{}, validity time.Duration) error {
 	data := make(map[string]string, len(fields))

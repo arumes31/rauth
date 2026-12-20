@@ -109,6 +109,9 @@ func ListManagedSessions(ctx context.Context, user, currentToken, after string, 
 			fields["is_current"] = "1"
 		}
 		result.Sessions = append(result.Sessions, fields)
+		if len(result.Sessions) >= limit {
+			break
+		}
 	}
 	return result, nil
 }
@@ -190,13 +193,12 @@ func findLegacyManagedToken(ctx context.Context, owner, handle string) (string, 
 	}
 }
 
+// revokeManagedSessionScript checks ownership, then revokes the whole family
+// like revokeFamilyScript. KEYS: session hash. ARGV: token, owner.
 var revokeManagedSessionScript = redis.NewScript(`
 local owner=redis.call("HGET",KEYS[1],"username")
-if not owner or (ARGV[1]~="" and owner~=ARGV[1]) then return 0 end
-local ip=redis.call("HGET",KEYS[1],"ip")
-redis.call("DEL",KEYS[1],KEYS[2]);redis.call("SREM","user_sessions:"..owner,ARGV[2])
-if ip then redis.call("SREM","ip_sessions:"..ip,ARGV[2]) end
-return 1`)
+if not owner or (ARGV[2]~="" and owner~=ARGV[2]) then return 0 end
+` + revokeFamilyLua)
 
 // Empty owner is reserved for an already-authorized administrator. Profile
 // handlers always pass their authenticated account, never a submitted owner.
@@ -231,6 +233,6 @@ func RevokeManagedSession(ctx context.Context, handle, owner string) (bool, erro
 	}
 	// Old forms remain accepted by the legacy authority during rolling upgrades.
 	// SQL never interprets a submitted bearer token as a management identifier.
-	n, err := revokeManagedSessionScript.Run(ctx, TokenDB, []string{"X-rauth-authtoken=" + token, "bypass_unlock:" + token}, owner, token).Int()
-	return n == 1, err
+	n, err := revokeManagedSessionScript.Run(ctx, TokenDB, []string{"X-rauth-authtoken=" + token}, token, owner).Int()
+	return n > 0, err
 }

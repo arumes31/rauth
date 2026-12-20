@@ -104,6 +104,20 @@ func TestUpdateUser(t *testing.T) {
 		require.Error(t, UpdateUser(username, map[string]interface{}{"uid": "x"}))
 		require.ErrorIs(t, UpdateUser("nobody", map[string]interface{}{"email": "x"}), ErrUserNotFound)
 	})
+
+	t.Run("Bool admin flag, pending token and missing user delete", func(t *testing.T) {
+		require.NoError(t, UpdateUser(username, map[string]interface{}{"is_admin": false}))
+		require.NoError(t, UpdateUser(username, map[string]interface{}{"is_admin": true}))
+		admin, err := UserIsAdmin(username)
+		require.NoError(t, err)
+		require.True(t, admin)
+		_, _, ok := ResolvePendingToken("")
+		require.False(t, ok)
+		require.NoError(t, DeleteUser("never-existed"))
+		var n int
+		require.NoError(t, PG.QueryRow(Ctx, "SELECT count(*) FROM auth_generations WHERE username='never-existed'").Scan(&n))
+		require.Zero(t, n)
+	})
 }
 
 func TestGetUsernameByUID(t *testing.T) {

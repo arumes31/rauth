@@ -73,7 +73,7 @@ func InvalidateUserSessions(username string) error {
 	// ⚡ Bolt optimization: Batch variadic string keys to delete in one round trip, avoiding pipeline overhead.
 	var toDel []string
 	for _, token := range tokens {
-		toDel = append(toDel, "X-rauth-authtoken="+token)
+		toDel = append(toDel, "X-rauth-authtoken="+token, "bypass_unlock:"+token)
 	}
 	toDel = append(toDel, indexKey)
 
@@ -122,6 +122,9 @@ func HasActiveSessions(ip string) bool {
 		active, err := securitySessions.HasActiveForIP(Ctx, ip)
 		return err == nil && active
 	}
+	if TokenDB == nil {
+		return false
+	}
 	indexKey := "ip_sessions:" + ip
 	tokens, err := TokenDB.SMembers(Ctx, indexKey).Result()
 	if err != nil {
@@ -161,7 +164,7 @@ func HasActiveSessions(ip string) bool {
 }
 
 func RemoveSessionIndex(username, token string) {
-	if securitySessions != nil {
+	if securitySessions != nil || TokenDB == nil {
 		return
 	}
 	TokenDB.SRem(Ctx, "user_sessions:"+username, token)
@@ -169,7 +172,7 @@ func RemoveSessionIndex(username, token string) {
 
 // RemoveIPSessionIndex removes a token from its per-IP session index.
 func RemoveIPSessionIndex(ip, token string) {
-	if securitySessions != nil {
+	if securitySessions != nil || TokenDB == nil {
 		return
 	}
 	TokenDB.SRem(Ctx, "ip_sessions:"+ip, token)
@@ -203,12 +206,20 @@ func reconcileIndexSets(pattern string) int64 {
 	}
 	var live int64
 	var cursor uint64
+	seen := make(map[string]struct{}) // SCAN may return a key more than once
 
 	for {
-		keys, nextCursor, err := TokenDB.Scan(Ctx, cursor, pattern, 100).Result()
+		scanned, nextCursor, err := TokenDB.Scan(Ctx, cursor, pattern, 100).Result()
 		if err != nil {
 			slog.Error("SyncSessionIndexes: Scan failed", "pattern", pattern, "error", err)
 			break
+		}
+		keys := scanned[:0]
+		for _, key := range scanned {
+			if _, dup := seen[key]; !dup {
+				seen[key] = struct{}{}
+				keys = append(keys, key)
+			}
 		}
 
 		if len(keys) == 0 {

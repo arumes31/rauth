@@ -47,6 +47,10 @@ func StoreAuthArtifact(kind AuthArtifactKind, id string, data []byte, user, gen 
 	if (kind == PendingSecondFactor || kind == PendingEnrollment) && string(data) != PendingTokenValue(user, gen) {
 		return errors.New("pending proof does not match its owner")
 	}
+	// Same checks as PostgresArtifacts, so the Redis adapter accepts no more.
+	if len(id) < 32 || kind.OwnerRequired() && user == "" {
+		return errors.New("invalid challenge parameters")
+	}
 	var generation int64
 	var err error
 	if user != "" {
@@ -358,7 +362,7 @@ func RedeemInvitation(id, user, password string) error {
 			return err
 		})
 		var pg *pgconn.PgError
-		if errors.As(err, &pg) && pg.Code == "23505" {
+		if errors.As(err, &pg) && pg.Code == "23505" && pg.ConstraintName == "users_pkey" {
 			return errUserExists
 		}
 		return err

@@ -389,6 +389,10 @@ func TestDecrypt2FASecret(t *testing.T) {
 	encryptedSecret, err := EncryptToken(plainSecret, key)
 	require.NoError(t, err)
 	encSecret := "enc:" + encryptedSecret
+	enc2Secret, err := Encrypt2FASecret(plainSecret, key, "u")
+	require.NoError(t, err)
+	otherUser, err := Encrypt2FASecret(plainSecret, key, "other")
+	require.NoError(t, err)
 
 	tests := []struct {
 		name   string
@@ -400,11 +404,14 @@ func TestDecrypt2FASecret(t *testing.T) {
 		{"Plain Secret", "plain_secret", key, "plain_secret"},
 		{"Valid Encrypted Secret", encSecret, key, plainSecret},
 		{"Invalid Encrypted Secret fails closed", "enc:invalid_data", key, ""},
+		{"enc2 Secret", enc2Secret, key, plainSecret},
+		{"enc2 bound to another user fails closed", otherUser, key, ""},
+		{"enc2 body is not readable as a cookie", "enc:" + enc2Secret[5:], key, ""},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := Decrypt2FASecret(tt.secret, tt.key)
+			got := Decrypt2FASecret(tt.secret, tt.key, "u")
 			require.Equal(t, tt.want, got)
 		})
 	}
@@ -608,21 +615,21 @@ func TestEncrypt2FASecret(t *testing.T) {
 			name:       "Valid Secret",
 			secret:     plainSecret,
 			key:        key,
-			wantPrefix: "enc:",
+			wantPrefix: "enc2:",
 			wantExact:  "", // Exact value changes due to IV, we verify decryption later
 		},
 		{
 			name:       "Plain Secret containing enc:",
 			secret:     "enc:dummy-plain-text-already",
 			key:        key,
-			wantPrefix: "enc:",
+			wantPrefix: "enc2:",
 			wantExact:  "", // Exact value changes due to IV, we verify decryption later
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := Encrypt2FASecret(tt.secret, tt.key)
+			got, err := Encrypt2FASecret(tt.secret, tt.key, "u")
 			require.NoError(t, err)
 
 			if tt.wantExact != "" {
@@ -635,7 +642,7 @@ func TestEncrypt2FASecret(t *testing.T) {
 
 			// For a successfully encrypted valid secret, verify it decrypts back correctly
 			if tt.name == "Valid Secret" {
-				decrypted := Decrypt2FASecret(got, tt.key)
+				decrypted := Decrypt2FASecret(got, tt.key, "u")
 				require.Equal(t, tt.secret, decrypted, "Decrypted secret should match original plain secret")
 			}
 		})

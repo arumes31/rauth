@@ -158,7 +158,7 @@ func EnsureUserUIDs() {
 func MigratePlaintextTOTPSecrets() {
 	ctx, cancel := dbCtx()
 	defer cancel()
-	rows, err := PG.Query(ctx, "SELECT username, totp_secret FROM users WHERE totp_secret <> '' AND totp_secret NOT LIKE 'enc:%'")
+	rows, err := PG.Query(ctx, "SELECT username, totp_secret FROM users WHERE totp_secret <> '' AND totp_secret NOT LIKE 'enc:%' AND totp_secret NOT LIKE 'enc2:%'")
 	if err != nil {
 		slog.Error("MigratePlaintextTOTPSecrets: failed to list users", "error", err)
 		return
@@ -179,7 +179,7 @@ func MigratePlaintextTOTPSecrets() {
 	}
 
 	for _, l := range pending {
-		encrypted, err := Encrypt2FASecret(l.secret, ServerSecret)
+		encrypted, err := Encrypt2FASecret(l.secret, ServerSecret, l.username)
 		if err != nil {
 			slog.Error("MigratePlaintextTOTPSecrets: encryption failed", "user", l.username, "error", err)
 			continue
@@ -204,7 +204,7 @@ func CreateUser(username, password, email string, isAdmin bool, twoFactor string
 	if err != nil {
 		return err
 	}
-	encryptedSecret, err := Encrypt2FASecret(twoFactor, ServerSecret)
+	encryptedSecret, err := Encrypt2FASecret(twoFactor, ServerSecret, username)
 	if err != nil {
 		return err
 	}
@@ -235,12 +235,12 @@ func DeleteUser(username string) error {
 	// removed by ON DELETE CASCADE. Audit entries are kept; profile views only
 	// show entries of the current account.
 	if _, err := RevokeAuth(username, func(tx pgx.Tx) error {
-		ctx, cancel := dbCtx()
-		defer cancel()
-		_, err := tx.Exec(ctx, "DELETE FROM users WHERE username = $1", username)
-		return err
+		return updateExactlyOne(tx, "DELETE FROM users WHERE username = $1", username)
 	}); err != nil {
-		return err
+		if !errors.Is(err, ErrUserNotFound) {
+			return err
+		}
+		// Nothing deleted, so the rollback left auth_generations alone.
 	}
 	// A deleted user must not retain a usable session until token expiry.
 	_ = InvalidateUserSessions(username)
@@ -312,7 +312,7 @@ func UpdateUser(username string, updates map[string]interface{}) error {
 			return fmt.Errorf("unknown user field %q", field)
 		}
 		if col == "is_admin" {
-			value = fmt.Sprint(value) == "1"
+			value = value == true || fmt.Sprint(value) == "1"
 		}
 		args = append(args, value)
 		sets = append(sets, fmt.Sprintf("%s = $%d", col, len(args)))

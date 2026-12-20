@@ -70,12 +70,14 @@ func (s *PostgresSessions) ssoHash(kind, value string) ([]byte, error) {
 	}
 	return s.keys.stateHash("sso:"+kind, value), nil
 }
+
+
 func (s *PostgresSessions) sealSSO(hash []byte, p ssoPayload) (string, []byte, error) {
 	b, err := json.Marshal(p)
 	if err != nil {
 		return "", nil, err
 	}
-	if len(b) > 16000 {
+	if len(b) > maxSessionPayload-64 { // carries session fields; CHECK widened in 0020
 		return "", nil, ErrSSOInvalid
 	}
 	return s.keys.sealFor("rauth-sso-v1", hash, b)
