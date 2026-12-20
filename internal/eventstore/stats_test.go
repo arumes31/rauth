@@ -353,3 +353,10 @@ func TestVersionTwoAccountingUpgradeAndIPv6Drilldown(t *testing.T) {
 	require.EqualValues(t, 1, view.Total)
 	require.Equal(t, "2001:db8::1", view.Top["domains"][0].Key)
 }
+
+func TestEventDomainCanonicalIPMatchesWindow(t *testing.T) {
+	domain := eventDomain("https://[0:0::1]/x")
+	require.Equal(t, "::1", domain)
+	_, _, err := StatsQuery{Range: "5m", Domain: domain}.Window(time.Now())
+	require.NoError(t, err)
+}

@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"math"
+	"net/netip"
 	"net/url"
 	"rauth/internal/requestevent"
 	"strings"
@@ -806,7 +807,11 @@ func eventDomain(raw string) string {
 	if err != nil {
 		return ""
 	}
-	return strings.ToLower(u.Hostname())
+	host := strings.ToLower(u.Hostname())
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return ip.String() // canonical, matching StatsQuery.Window validation
+	}
+	return host
 }
 
 var latencyEdges = []int64{1000, 3000, 10000, 30000, 100000, 300000, 1000000, 3000000, 10000000, 30000000, 60000000, 120000000, 600000000}

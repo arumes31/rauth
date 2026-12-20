@@ -493,3 +493,23 @@ func TestAsyncBisectsRejectedBatchKeepingValidDecisions(t *testing.T) {
 	}
 	require.Equal(t, 4, decisions)
 }
+func TestAsyncRejectedLossMarkerKeepsOverflowCount(t *testing.T) {
+	store := open(t, directory(t), options())
+	write := func(ctx context.Context, events []requestevent.Event) ([]string, error) {
+		for _, e := range events {
+			if e.Kind == "gap" {
+				return nil, ErrInvalid
+			}
+		}
+		return store.Append(ctx, events)
+	}
+	a, err := newAsync(store, 8, write)
+	require.NoError(t, err)
+	a.NoteDropped(3)
+	require.True(t, a.Offer(decision()))
+	require.Eventually(t, func() bool { return len(pending(t, store)) == 1 }, 3*time.Second, 10*time.Millisecond)
+	require.EqualValues(t, 3, a.UncommittedDrops(), "an unwritten marker must not erase the loss count")
+	ctx, cancel := context.WithTimeout(background, 200*time.Millisecond)
+	defer cancel()
+	_ = a.Close(ctx)
+}

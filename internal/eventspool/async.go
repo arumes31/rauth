@@ -90,36 +90,39 @@ func (a *Async) UncommittedDrops() uint64 { return a.overflow.Load() }
 
 // split writes events, bisecting a permanently rejected or over-budget batch so
 // one bad record (or oversized telemetry share) does not drop its neighbours.
-// It returns the number of discarded decisions; on a retryable error nothing is
-// counted and the caller retries the whole batch (rewrites are idempotent).
-func (a *Async) split(ctx context.Context, events []requestevent.Event) (uint64, error) {
+// settle reports each event that is finished: committed, or dropped (discarded
+// decisions are already counted). On a retryable error the caller keeps only
+// the unsettled remainder, so committed events are never appended twice.
+func (a *Async) split(ctx context.Context, events []requestevent.Event, settle func(e requestevent.Event, committed bool)) error {
 	attempt, cancel := context.WithTimeout(ctx, 2*time.Second)
 	_, err := a.write(attempt, events)
 	cancel()
+	if err == nil {
+		for _, e := range events {
+			settle(e, true)
+		}
+		return nil
+	}
 	capacity := errors.Is(err, ErrTelemetryCapacity)
-	if err == nil || !capacity && !errors.Is(err, ErrInvalid) && !errors.Is(err, ErrConflict) {
-		return 0, err
+	if !capacity && !errors.Is(err, ErrInvalid) && !errors.Is(err, ErrConflict) {
+		return err
 	}
 	if len(events) == 1 {
 		switch {
 		case capacity && events[0].Kind != "telemetry":
 			// Capacity errors must never discard decisions or loss markers.
-			return 0, ErrUnavailable
+			return ErrUnavailable
 		case !capacity && events[0].Kind == "decision":
-			return 1, nil
+			a.rejected.Add(1)
 		}
-		return 0, nil
+		settle(events[0], false)
+		return nil
 	}
 	mid := len(events) / 2
-	left, err := a.split(ctx, events[:mid])
-	if err != nil {
-		return 0, err
+	if err := a.split(ctx, events[:mid], settle); err != nil {
+		return err
 	}
-	right, err := a.split(ctx, events[mid:])
-	if err != nil {
-		return 0, err
-	}
-	return left + right, nil
+	return a.split(ctx, events[mid:], settle)
 }
 
 func (a *Async) run(ctx context.Context) {
@@ -128,6 +131,7 @@ func (a *Async) run(ctx context.Context) {
 	defer ticker.Stop()
 	var pending []requestevent.Event
 	var gapCount, rejectedCount uint64
+	var overflowID, rejectedID string
 	lastMaintenance := time.Now()
 	stopping := false
 	for {
@@ -146,29 +150,44 @@ func (a *Async) run(ctx context.Context) {
 				gapCount = 1 << 40
 			}
 			if gapCount > 0 {
-				pending = append(pending, a.store.Gap("queue_overflow", gapCount))
+				marker := a.store.Gap("queue_overflow", gapCount)
+				overflowID = marker.EventID
+				pending = append(pending, marker)
 			}
 			rejectedCount = min(a.rejected.Load(), 1<<40)
 			if rejectedCount > 0 {
-				pending = append(pending, a.store.Gap("queue_invalid", rejectedCount))
+				marker := a.store.Gap("queue_invalid", rejectedCount)
+				rejectedID = marker.EventID
+				pending = append(pending, marker)
 			}
 		}
 		if len(pending) > 0 {
-			discarded, err := a.split(ctx, pending)
-			a.available.Store(err == nil)
-			if err == nil {
-				a.rejected.Add(discarded)
-				if gapCount > 0 {
-					// Subtract the committed gap count using unsigned wraparound.
-					a.overflow.Add(^uint64(gapCount - 1))
+			settled := map[string]bool{}
+			err := a.split(ctx, pending, func(e requestevent.Event, committed bool) {
+				settled[e.EventID] = true
+				// Only a committed marker clears its count; an uncommitted
+				// one stays in the atomic total and is re-emitted later.
+				if committed && e.EventID == overflowID {
+					a.overflow.Add(^uint64(gapCount - 1)) // unsigned subtract
 				}
-				if rejectedCount > 0 {
+				if committed && e.EventID == rejectedID {
 					a.rejected.Add(^uint64(rejectedCount - 1))
 				}
-				rejectedCount = 0
-				gapCount = 0
-				pending = nil
+			})
+			a.available.Store(err == nil)
+			if settled[overflowID] {
+				gapCount, overflowID = 0, ""
 			}
+			if settled[rejectedID] {
+				rejectedCount, rejectedID = 0, ""
+			}
+			keep := pending[:0]
+			for _, e := range pending {
+				if !settled[e.EventID] {
+					keep = append(keep, e)
+				}
+			}
+			pending = keep
 		}
 		if stopping && len(pending) == 0 && len(a.queue) == 0 && a.overflow.Load() == 0 && a.rejected.Load() == 0 {
 			clean, cancel := context.WithTimeout(ctx, 2*time.Second)
