@@ -90,27 +90,7 @@
         </div>
     </div>
     {{else}}
-    <div class="panel mb-4">
-        <div class="panel-body">
-            <form method="POST" action="/rauthmgmt/bypass/unlock" class="d-flex flex-wrap align-items-end gap-3">
-                <input type="hidden" name="csrf" value="{{.csrf}}">
-                <div class="flex-grow-1" style="min-width: 240px;">
-                    <div class="fw-semibold"><i class="bi bi-lock-fill text-warning me-1"></i>Changes are locked</div>
-                    <div class="text-muted small">Confirm your identity once to add, edit or remove rules. The unlock lasts 15 minutes for this session.</div>
-                </div>
-                <div>
-                    {{if .admin_has_2fa}}
-                    <label class="form-label" for="unlockCode">Your 2FA code</label>
-                    <input type="text" name="otp_code" id="unlockCode" class="form-control otp-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" required>
-                    {{else}}
-                    <label class="form-label" for="unlockPassword">Your password</label>
-                    <input type="password" name="current_password" id="unlockPassword" class="form-control" autocomplete="current-password" required>
-                    {{end}}
-                </div>
-                <button type="submit" class="btn btn-primary"><i class="bi bi-unlock me-1"></i>Unlock</button>
-            </form>
-        </div>
-    </div>
+    {{template "admin_unlock_form" (unlockForm . "bypass")}}
     {{end}}
 
     <div class="panel">
@@ -209,4 +189,29 @@
  </div>
 </div>
 </section>
+{{end}}
+
+{{define "admin_unlock_form"}}
+    <div class="panel mb-4">
+        <div class="panel-body">
+            <form method="POST" action="/rauthmgmt/bypass/unlock" class="d-flex flex-wrap align-items-end gap-3">
+                <input type="hidden" name="csrf" value="{{.d.csrf}}">
+                <input type="hidden" name="back" value="{{.back}}">
+                <div class="flex-grow-1" style="min-width: 240px;">
+                    <div class="fw-semibold"><i class="bi bi-lock-fill text-warning me-1"></i>Changes are locked</div>
+                    <div class="text-muted small">Confirm your identity once to change Public Access, IP feeds and the WAF. One unlock covers all three for 15 minutes in this session.</div>
+                </div>
+                <div>
+                    {{if .d.admin_has_2fa}}
+                    <label class="form-label" for="unlockCode-{{.back}}">Your 2FA code</label>
+                    <input type="text" name="otp_code" id="unlockCode-{{.back}}" class="form-control otp-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" required>
+                    {{else}}
+                    <label class="form-label" for="unlockPassword-{{.back}}">Your password</label>
+                    <input type="password" name="current_password" id="unlockPassword-{{.back}}" class="form-control" autocomplete="current-password" required>
+                    {{end}}
+                </div>
+                <button type="submit" class="btn btn-primary"><i class="bi bi-unlock me-1"></i>Unlock</button>
+            </form>
+        </div>
+    </div>
 {{end}}

@@ -233,10 +233,10 @@ func TestAdminHandler_BypassRules(t *testing.T) {
 	code, _, _ = postAs("", h.UnlockBypass, url.Values{"current_password": {"AdminPass1!"}})
 	assert.Equal(t, http.StatusUnauthorized, code, "no session token")
 
-	code, loc, err := post(h.UnlockBypass, url.Values{"current_password": {"AdminPass1!"}})
+	code, loc, err := post(h.UnlockBypass, url.Values{"current_password": {"AdminPass1!"}, "back": {"waf"}})
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusFound, code)
-	assert.Equal(t, "/rauthmgmt?success=bypass_unlocked#bypass", loc)
+	assert.Equal(t, "/rauthmgmt?success=bypass_unlocked#waf", loc, "the unlock returns to the page it was made on")
 	// The unlock moved the session to a new token, delivered only in this
 	// response. A copy of the old cookie is neither unlocked nor valid.
 	require.Len(t, lastCookies, 1)

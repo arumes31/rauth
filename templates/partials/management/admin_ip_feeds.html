@@ -2,7 +2,7 @@
 <section data-panel="ip-feeds" data-title="IP Feeds" hidden>
  <p class="section-intro">The Eworx blocklist is enabled by default for public URL rules. Administrators can explicitly change a rule’s selection. Manage additional IP blocklists, then attach them to URL rules in <a href="#bypass" data-nav="bypass">Public Access</a>. Adding a feed alone does not block every site.</p>
  {{if not .bypass_unlock_m}}
- <div class="callout warn mb-4"><i class="bi bi-lock-fill"></i><div>Unlock <a href="#bypass" data-nav="bypass">Public Access management</a> to change feeds. Changes require your current 2FA code or password.</div></div>
+ {{template "admin_unlock_form" (unlockForm . "ip-feeds")}}
  {{else}}
  <div class="panel mb-4">
   <div class="panel-header"><div><h2>Add IP feed</h2><div class="sub">HTTPS text with one IP address or CIDR per line</div></div></div>
