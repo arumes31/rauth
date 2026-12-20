@@ -503,7 +503,9 @@ func (m WAFMatch) matches(req WAFRequest, reqPath string, uris []string) bool {
 		// "/.env" covers "/.env", "/.env.bak" and "/.env/x", never "/.environment".
 		// "/api/" is a directory prefix: "/api/x" only, not "/api" or "/api.bak".
 		if p != "/" && strings.HasSuffix(p, "/") {
-			return strings.HasPrefix(reqPath, p)
+			// reqPath is cleaned, so "/api/" arrives as "/api": match the
+			// directory itself and below it, never "/api.bak".
+			return reqPath == strings.TrimSuffix(p, "/") || strings.HasPrefix(reqPath, p)
 		}
 		rest, ok := strings.CutPrefix(reqPath, strings.TrimSuffix(p, "/"))
 		return ok && (rest == "" || rest[0] == '/' || rest[0] == '.')

@@ -70,6 +70,8 @@ Each client network (IPv4 address or IPv6 /64) earns points on the node that see
 - Scoring is on by default for new installs (no WAF policy saved yet). A WAF policy stored before scoring existed keeps scoring off until you save the score settings once. Switch it off in the WAF section if you only want rule actions.
 - Score settings ship as policy schema 5; WAF changes stay locked until every node supports it. A WAF policy saved before scoring existed keeps scoring off until you save the score settings once.
 
+Rules are checked in order: a deny rule always wins, even after a challenge rule matched, and score-only rules after a challenge still add their points. When the security counters are unavailable, a solved challenge answers 503 instead of passing the client through.
+
 ## Trap link and tarpit
 
 The login page carries a link hidden from people and assistive technology, and `/robots.txt` disallows `/_rauth/`. A client that still requests `/_rauth/t/…` earns 30 points (a ban at the default threshold) and is held for 20 seconds with a slow trickle. At most 32 tarpits run per node and 2 per client network; beyond that the trap answers 404 at once. Private, Tailscale, proxy and Cloudflare addresses are never scored. Security scanners and spiders (ZAP, Burp, katana) follow hidden links: run them from a private or Tailscale address, or unban your address afterwards.

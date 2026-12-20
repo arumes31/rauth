@@ -427,7 +427,7 @@ func TestWAFAuditEdgeCases(t *testing.T) {
 	if v := w.evaluate(wafReq("/x")); v.Rule != "b-deny" || v.Action != WAFActionDeny {
 		t.Fatalf("deny must win over an earlier challenge: %+v", v)
 	}
-	for uri, want := range map[string]string{"/api": "", "/api.bak": "", "/api/v1": "c-dir", "/index.php.": "d-ext", "/index.php%20": "d-ext", "/ok": ""} {
+	for uri, want := range map[string]string{"/api": "c-dir", "/api/": "c-dir", "/api.bak": "", "/api/v1": "c-dir", "/index.php.": "d-ext", "/index.php%20": "d-ext", "/ok": ""} {
 		if v := w.evaluate(wafReq(uri)); v.Rule != want {
 			t.Errorf("%s: got %q want %q", uri, v.Rule, want)
 		}
