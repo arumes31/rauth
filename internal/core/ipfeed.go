@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -198,6 +199,11 @@ func UpdateIPFeed(ctx context.Context, id, name, source string, minutes int, ena
 			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM bypass_rule_feeds WHERE feed_id=$1)", id).Scan(&used); err != nil {
 				return err
 			}
+			if !used {
+				if used, err = wafRulesUseFeed(ctx, tx, id); err != nil {
+					return err
+				}
+			}
 			if used {
 				return ErrIPFeedInUse
 			}
@@ -228,6 +234,11 @@ func DeleteIPFeed(ctx context.Context, id string) error {
 		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM bypass_rule_feeds WHERE feed_id=$1)", id).Scan(&used); err != nil {
 			return err
 		}
+		if !used {
+			if used, err = wafRulesUseFeed(ctx, tx, id); err != nil {
+				return err
+			}
+		}
 		if used {
 			return ErrIPFeedInUse
 		}
@@ -238,6 +249,19 @@ func DeleteIPFeed(ctx context.Context, id string) error {
 		return err
 	})
 }
+
+// wafRulesUseFeed reports a stored WAF rule that names the feed. An unreadable
+// WAF config counts as a use, so a feed is never dropped under a rule.
+func wafRulesUseFeed(ctx context.Context, tx pgx.Tx, id string) (bool, error) {
+	c, _, err := readWAFConfig(ctx, tx)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(c.Rules, func(r WAFRule) bool {
+		return slices.Contains(r.Match.Feeds, id) || slices.Contains(r.Match.NotInFeeds, id)
+	}), nil
+}
+
 func syncRuleFeedReferences(ctx context.Context, tx pgx.Tx, rule string, ids []string) error {
 	if _, err := tx.Exec(ctx, "DELETE FROM bypass_rule_feeds WHERE rule=$1", rule); err != nil {
 		return err

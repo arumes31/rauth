@@ -43,7 +43,15 @@ func parseFeed(body []byte, allowEmpty bool) (*compiledIPFeed, []byte, error) {
 		}
 		var lines []string
 		for _, p := range doc.Prefixes {
-			lines = append(lines, p.IPv4, p.IPv6) // empty fields are skipped as blank lines
+			for _, v := range []string{p.IPv4, p.IPv6} {
+				if v == "" {
+					continue
+				}
+				if len(lines) >= MaxFeedPrefixes {
+					return nil, nil, errors.New("feed exceeds prefix limit")
+				}
+				lines = append(lines, v)
+			}
 		}
 		body = []byte(strings.Join(lines, "\n"))
 	}

@@ -46,6 +46,7 @@ func WAFChallengePending(ip string) bool {
 
 // GrantWAFPass stores a solved challenge for ttl and clears the pending mark.
 func GrantWAFPass(ip string, ttl time.Duration) error {
+	ttl = max(ttl, time.Second) // int(ttl.Seconds()) of a sub-second TTL is 0
 	if _, err := incrAndExpire("rate_limit:"+wafKey("pass", ip), int(ttl.Seconds())); err != nil {
 		return err
 	}
@@ -56,6 +57,7 @@ func GrantWAFPass(ip string, ttl time.Duration) error {
 // UseWAFNonce consumes a challenge nonce. fresh is false for a replay; err
 // means the counters are unavailable, which is not a replay.
 func UseWAFNonce(nonce string, ttl time.Duration) (fresh bool, err error) {
+	ttl = max(ttl, time.Second)
 	n, err := incrAndExpire("rate_limit:waf_pow_used:"+nonce, int(ttl.Seconds()))
 	return err == nil && n == 1, err
 }

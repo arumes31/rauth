@@ -73,7 +73,9 @@ func (c WAFConfig) score() WAFScore {
 }
 
 // mergeBuiltinWAFRules keeps templates added in newer releases visible: a
-// stored config gains any missing built-in rule, disabled.
+// stored config gains any missing built-in rule with its shipped Enabled
+// state (pattern templates arrive disabled, the IP reputation feed rules and
+// datacenter/crawler scoring rules arrive enabled).
 func mergeBuiltinWAFRules(c WAFConfig) WAFConfig {
 	have := map[string]bool{}
 	for _, r := range c.Rules {
@@ -122,14 +124,14 @@ func SaveWAFConfig(ctx context.Context, c WAFConfig, by string) (WAFConfig, erro
 // UpdateWAFConfig reads, changes, validates and stores the config under the
 // policy lock in one transaction, so concurrent edits cannot drop each other.
 func UpdateWAFConfig(ctx context.Context, by string, change func(*WAFConfig) error) (WAFConfig, error) {
-	if PolicySchemaReady != nil {
-		ready, err := PolicySchemaReady(ctx, WAFPolicySchema)
-		if err != nil || !ready {
-			return WAFConfig{}, ErrPolicySchemaV3
-		}
-	}
 	var n WAFConfig
 	err := policyMutation(ctx, func(tx pgx.Tx) error {
+		// Checked under the policy lock, so a node joining mid-edit is seen.
+		if PolicySchemaReady != nil {
+			if ready, err := PolicySchemaReady(ctx, WAFPolicySchema); err != nil || !ready {
+				return ErrPolicySchemaV3
+			}
+		}
 		cur, _, err := readWAFConfig(ctx, tx)
 		if err != nil {
 			return err
@@ -167,16 +169,14 @@ func WAFScoreFor(ctx context.Context, host string) WAFScore {
 		return WAFScore{}
 	}
 	host = wafHost(host)
+	w := activeWAF.Load()
 	if snapshot, ok := PolicySnapshotFromContext(ctx); ok {
-		if h, _ := snapshot.waf.hostSetting(host); h.Disabled {
-			return WAFScore{}
-		}
-		return snapshot.waf.cfg.score()
+		w = snapshot.waf
 	}
-	if h, _ := activeWAF.Load().hostSetting(host); h.Disabled {
+	if h, _ := w.hostSetting(host); h.Disabled {
 		return WAFScore{}
 	}
-	return activeWAF.Load().cfg.score()
+	return w.cfg.score()
 }
 
 // EvaluateWAFForContext evaluates the request against the signed snapshot's

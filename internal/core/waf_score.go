@@ -70,6 +70,10 @@ var wafScores = struct {
 var wafNow = time.Now
 
 func decayed(e *wafScoreEntry, now time.Time) float64 {
+	// A backward clock step must not grow the score.
+	if now.Sub(e.at) <= 0 {
+		return e.score
+	}
 	return e.score * math.Exp2(-now.Sub(e.at).Hours()/wafScoreHalfLife.Hours())
 }
 
@@ -167,7 +171,11 @@ func BanWAFClient(ip, reason string) (time.Duration, error) {
 	bucket := RateLimitIP(ip)
 	// Another node or request already banned it: a second strike would claim a
 	// longer ban than the existing key's expiry gives.
-	if RateLimitCount("waf_ban:"+bucket) > 0 {
+	banned := RateLimitCount("waf_ban:" + bucket)
+	if banned < 0 {
+		return 0, errWAFState
+	}
+	if banned > 0 {
 		wafScores.Lock()
 		delete(wafScores.m, bucket)
 		wafScores.bans[bucket] = wafBanCacheEntry{banned: true, until: wafNow().Add(wafBanCacheTTL)}
@@ -177,7 +185,11 @@ func BanWAFClient(ip, reason string) (time.Duration, error) {
 	// The ban is written before its strike, so a failed write never uses up
 	// a strike. shortcut: two nodes banning at once can both count a strike;
 	// make it an atomic set-if-absent if that ever shows in practice.
-	strike := RateLimitCount("waf_strikes:"+bucket) + 1
+	strikes := RateLimitCount("waf_strikes:" + bucket)
+	if strikes < 0 {
+		return 0, errWAFState
+	}
+	strike := strikes + 1
 	d := wafBanDurations[min(int(strike), len(wafBanDurations))-1]
 	if _, err := incrAndExpire("rate_limit:waf_ban:"+bucket, int(d.Seconds())); err != nil {
 		return 0, err

@@ -187,16 +187,24 @@ func wafLocalReturn(rd string) string {
 
 // WAFChallenge shows (GET) and checks (POST) the WAF proof-of-work challenge.
 func (h *AuthHandler) WAFChallenge(c *echo.Context) error {
+	if !core.WAFActive(c.Request().Context()) {
+		return c.NoContent(http.StatusNotFound)
+	}
 	ip := c.RealIP()
 	rd := c.QueryParam("rd")
 	if c.Request().Method == http.MethodPost {
 		rd = c.FormValue("rd") // a hidden field keeps "&" inside rd intact
 	}
 	rd = h.wafReturn(rd)
-	if exceeded, _, err := core.ReserveRateLimitAttempt("waf_challenge:"+core.RateLimitIP(ip), 60, 600); err == nil && exceeded {
-		return echo.NewHTTPError(http.StatusTooManyRequests, "Too many attempts; retry later")
-	}
 	if c.Request().Method == http.MethodPost {
+		// Only answers count against the bucket; showing the page is free.
+		exceeded, _, err := core.ReserveRateLimitAttempt("waf_challenge:"+core.RateLimitIP(ip), 60, 600)
+		if err != nil {
+			return echo.NewHTTPError(http.StatusServiceUnavailable, "Challenge temporarily unavailable; retry later")
+		}
+		if exceeded {
+			return echo.NewHTTPError(http.StatusTooManyRequests, "Too many attempts; retry later")
+		}
 		nonce, difficulty, err := core.VerifyPow(h.wafPowSecret(), c.FormValue("pow_challenge"), c.FormValue("pow_solution"), time.Now())
 		if err == nil && difficulty < h.Cfg.WAFChallengeDifficulty {
 			err = errChallengeTooEasy
@@ -211,12 +219,11 @@ func (h *AuthHandler) WAFChallenge(c *echo.Context) error {
 			}
 			if err == nil {
 				if stateErr != nil {
-					// A valid proof during a counter outage: return and let
-					// forward-auth apply the host's fail mode.
+					// Redirecting back would only loop into another challenge.
 					slog.Warn("WAF challenge state unavailable after a valid proof", "error", stateErr)
-				} else {
-					core.WAFDecisionsTotal.WithLabelValues("", "solved").Inc()
+					return echo.NewHTTPError(http.StatusServiceUnavailable, "Challenge temporarily unavailable; retry later")
 				}
+				core.WAFDecisionsTotal.WithLabelValues("", "solved").Inc()
 				return c.Redirect(http.StatusSeeOther, rd)
 			}
 		}

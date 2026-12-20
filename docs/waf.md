@@ -55,6 +55,8 @@ Built-in feed rules match the client address against public lists. Each list is 
 
 FireHOL level 1 includes private and bogon ranges; private, Tailscale and proxy addresses are exempt from the WAF anyway, and entries wider than /8 (IPv4) or /16 (IPv6) are dropped from preset lists. Switch any feed rule to log mode first to see what it would block. Datacenter and cloud ranges only add score points (R4): one hosting address alone is never challenged, but it reaches the challenge threshold sooner when it also trips other rules. A rule with the **score only** action adds points without blocking.
 
+**Upgrades add these rules enabled.** A stored WAF policy that predates a built-in rule gains it with the Default shown above, so after an upgrade Spamhaus DROP and FireHOL level 1 deny, and the datacenter and fake-crawler rules score, without any change in the console. Switch them off or to log mode in the WAF section if you do not want that. The pattern templates above still arrive disabled.
+
 The default policy, with the two default-on feeds, is stored once every cluster node supports policy schema 4, so workers enforce the same feeds as the controller.
 
 ## Threat score and bans
@@ -65,8 +67,10 @@ Each client network (IPv4 address or IPv6 /64) earns points on the node that see
 - At **30** points the network is banned on every node: 1 hour, then 24 hours, then 7 days for repeat bans within 7 days. Bans are shared through the security counters; a counter outage skips the ban check (fail open).
 - The WAF section lists bans this node issued and has an unban form that works for any node's ban. Other nodes notice an unban within 15 seconds.
 - A challenge rule scores once per rule per window, so API clients and pages that cannot solve the challenge are challenged but not banned. Deny rules score every hit: one scanner behind a shared NAT or IPv6 /64 can get the whole network banned.
-- Scoring is on by default, including for WAF policies stored before it existed. Switch it off in the WAF section if you only want rule actions.
+- Scoring is on by default for new installs (no WAF policy saved yet). A WAF policy stored before scoring existed keeps scoring off until you save the score settings once. Switch it off in the WAF section if you only want rule actions.
 - Score settings ship as policy schema 5; WAF changes stay locked until every node supports it. A WAF policy saved before scoring existed keeps scoring off until you save the score settings once.
+
+Rules are checked in order: a deny rule always wins, even after a challenge rule matched, and score-only rules after a challenge still add their points. When the security counters are unavailable, a solved challenge answers 503 instead of passing the client through.
 
 ## Trap link and tarpit
 

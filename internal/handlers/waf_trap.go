@@ -52,8 +52,11 @@ func releaseTarpit(bucket string) {
 // WAFTrap scores the visitor and holds the connection with a slow trickle,
 // bounded per node and per client, so a tarpit can never exhaust the server.
 func (h *AuthHandler) WAFTrap(c *echo.Context) error {
-	ip := c.RealIP()
 	req := c.Request()
+	if !core.WAFActive(req.Context()) {
+		return c.NoContent(http.StatusNotFound)
+	}
+	ip := c.RealIP()
 	// A browser fetching the link as an image or from another site (a forged
 	// visit on someone else's behalf) is not a crawler: never score it.
 	site, dest := req.Header.Get("Sec-Fetch-Site"), req.Header.Get("Sec-Fetch-Dest")
@@ -61,20 +64,22 @@ func (h *AuthHandler) WAFTrap(c *echo.Context) error {
 	if forged || !h.Cfg.IsTrustedProxyPeer(req.RemoteAddr) || core.WAFExempt(h.Cfg, ip) || h.Cfg.IsTailscaleBypassSource(ip, req.RemoteAddr) {
 		return c.NoContent(http.StatusNotFound)
 	}
-	score := core.WAFScoreFor(req.Context(), req.Host)
-	if !core.WAFActive(c.Request().Context()) {
+	host := core.WAFRequestFrom(h.Cfg, req).Host
+	if host == "" {
+		host = req.Host
+	}
+	score := core.WAFScoreFor(req.Context(), host)
+	if !score.Enabled {
 		return c.NoContent(http.StatusNotFound)
 	}
-	if score.Enabled {
-		// Already banned: no new strike and no tarpit slot for it.
-		if banned, err := core.WAFBanned(ip); err == nil && banned {
-			return c.NoContent(http.StatusNotFound)
-		}
-		core.WAFDecisionsTotal.WithLabelValues("trap", "score").Inc()
-		// No trait: every visit counts, not once per window.
-		if core.AddWAFScore(ip, core.WAFPointsTrap, "")+0.5 >= float64(score.BanAt) {
-			_, _ = core.BanWAFClient(ip, "trap")
-		}
+	// Already banned: no new strike and no tarpit slot for it.
+	if banned, err := core.WAFBanned(ip); err == nil && banned {
+		return c.NoContent(http.StatusNotFound)
+	}
+	core.WAFDecisionsTotal.WithLabelValues("trap", "score").Inc()
+	// No trait: every visit counts, not once per window.
+	if core.AddWAFScore(ip, core.WAFPointsTrap, "")+0.5 >= float64(score.BanAt) {
+		_, _ = core.BanWAFClient(ip, "trap")
 	}
 	bucket := core.RateLimitIP(ip)
 	if !acquireTarpit(bucket) {
@@ -98,6 +103,8 @@ func (h *AuthHandler) WAFTrap(c *echo.Context) error {
 		case <-deadline:
 			return nil
 		case <-tick.C:
+			// A stalled reader must not pin the slot past the tarpit time.
+			_ = ctrl.SetWriteDeadline(time.Now().Add(5 * time.Second))
 			if _, err := res.Write([]byte("<!-- -->\n")); err != nil {
 				return nil
 			}
