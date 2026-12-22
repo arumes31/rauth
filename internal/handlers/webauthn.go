@@ -382,12 +382,17 @@ func (h *WebAuthnHandler) identifyWebAuthnUser(c *echo.Context, parsedResponse *
 			username = u
 			userID = parsedResponse.Response.UserHandle
 			slog.Debug("Found username by string UID index", "username", username)
+		} else if !errors.Is(err, core.ErrUserNotFound) {
+			// An unavailable account store is not a failed assertion.
+			return "", nil, nil, userLookupError(err, http.StatusUnauthorized, "Passkey validation failed")
 		} else {
 			// B. Try looking up handle as a username directly (legacy)
 			if userRecord, err := core.GetUser(handle); err == nil {
 				username = userRecord.Username
 				userID = parsedResponse.Response.UserHandle
 				slog.Debug("Found username by legacy username check", "username", username)
+			} else if !errors.Is(err, core.ErrUserNotFound) {
+				return "", nil, nil, userLookupError(err, http.StatusUnauthorized, "Passkey validation failed")
 			}
 		}
 	}

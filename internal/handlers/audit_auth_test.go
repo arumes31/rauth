@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-webauthn/webauthn/protocol"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
 	"github.com/pquerna/otp/totp"
 	"github.com/stretchr/testify/assert"
@@ -39,4 +41,24 @@ func TestValidateTOTPIgnoresSpaces(t *testing.T) {
 	code, err := totp.GenerateCode(secret, time.Now())
 	require.NoError(t, err)
 	assert.Nil(t, h.validateTOTP("spaced", code[:3]+" "+code[3:], encrypted))
+}
+
+// A store outage while identifying a passkey is a 503, not a failed assertion.
+func TestIdentifyWebAuthnUserStoreOutageIs503(t *testing.T) {
+	setupHandlersTest(t)
+	original := core.PG
+	unavailable, err := pgxpool.New(core.Ctx, "postgres://localhost:1/none?connect_timeout=1")
+	require.NoError(t, err)
+	unavailable.Close()
+	core.PG = unavailable
+	defer func() { core.PG = original }()
+
+	h := &WebAuthnHandler{Cfg: &core.Config{}}
+	c, _ := createTestContext(echo.New(), http.MethodPost, "/webauthn/login/finish", nil)
+	parsed := &protocol.ParsedCredentialAssertionData{}
+	parsed.Response.UserHandle = []byte("6f1c1c7e-8d1d-4f4a-9a43-2f0c8e1b7d11")
+	_, _, _, err = h.identifyWebAuthnUser(c, parsed)
+	var he *echo.HTTPError
+	require.ErrorAs(t, err, &he)
+	assert.Equal(t, http.StatusServiceUnavailable, he.Code)
 }
