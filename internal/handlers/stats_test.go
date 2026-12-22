@@ -72,7 +72,7 @@ func TestStatsEndpointsRequireAdministratorAndKeepFailuresPrivate(t *testing.T) 
 	require.NoError(t, err)
 	require.NotContains(t, string(raw), "private storage")
 	require.NoError(t, resp.Body.Close())
-	require.NoError(t, core.UpdateUser("feedadmin", map[string]interface{}{"is_admin": "0"}))
+	setAdminFlagOutOfBand(t, "feedadmin", false)
 	for _, path := range []string{"data", "history", "diagnostics", "stream"} {
 		resp = statsGet(t, srv.URL, path, cookie)
 		require.Equal(t, 403, resp.StatusCode)
@@ -88,7 +88,7 @@ func TestStatsStreamRechecksRevokedAdminAndSharesFeedBudget(t *testing.T) {
 	kind, _, data := readFeedEvent(t, reader)
 	require.Equal(t, "stats", kind)
 	require.EqualValues(t, 7, data["total"])
-	require.NoError(t, core.UpdateUser("feedadmin", map[string]interface{}{"is_admin": "0"}))
+	setAdminFlagOutOfBand(t, "feedadmin", false)
 	for i := 0; i < 7; i++ {
 		kind, _, _ = readFeedEvent(t, reader)
 		if kind == "session-ended" {
@@ -97,7 +97,7 @@ func TestStatsStreamRechecksRevokedAdminAndSharesFeedBudget(t *testing.T) {
 	}
 	require.Equal(t, "session-ended", kind)
 	require.NoError(t, resp.Body.Close())
-	require.NoError(t, core.UpdateUser("feedadmin", map[string]interface{}{"is_admin": "1"}))
+	setAdminFlagOutOfBand(t, "feedadmin", true)
 	for i := 0; i < 3; i++ {
 		require.True(t, acquireFeedStream("feedadmin"))
 		defer releaseFeedStream("feedadmin")
@@ -130,7 +130,7 @@ func TestHAOperationsRemainAdministratorOnlyAndUnavailableTelemetryIsExplicit(t 
 	require.Contains(t, string(raw), `"state":"unavailable"`)
 	require.Equal(t, "no-store", response.Header.Get("Cache-Control"))
 	require.NoError(t, response.Body.Close())
-	require.NoError(t, core.UpdateUser("feedadmin", map[string]interface{}{"is_admin": "0"}))
+	setAdminFlagOutOfBand(t, "feedadmin", false)
 	denied := statsGet(t, srv.URL, "operations", cookie)
 	require.Equal(t, 403, denied.StatusCode)
 }

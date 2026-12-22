@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/json"
@@ -180,12 +181,6 @@ var ErrStaleGeneration = errors.New("authorization was revoked during the reques
 // A registration that a 2FA reset or account deletion overtook is rejected
 // with ErrStaleGeneration instead of re-adding a factor the reset removed.
 func SaveWebAuthnCredential(username string, cred *webauthn.Credential, gen string) error {
-	stored := StoredCredential{
-		Credential: *cred,
-		Nickname:   fmt.Sprintf("Key %d", len(GetWebAuthnCredentials(username))+1),
-		CreatedAt:  time.Now().Unix(),
-	}
-	data, _ := json.Marshal(stored)
 	return pgx.BeginFunc(Ctx, PG, func(tx pgx.Tx) error {
 		current, err := lockAuthGeneration(tx, username, gen)
 		if err != nil {
@@ -194,12 +189,43 @@ func SaveWebAuthnCredential(username string, cred *webauthn.Credential, gen stri
 		if !current {
 			return ErrStaleGeneration
 		}
-		// The foreign key rejects a credential for an account deleted meanwhile.
-		_, err = tx.Exec(Ctx, `INSERT INTO webauthn_credentials (username, cred_id, data, created_at) VALUES ($1, $2, $3, $4)
-			ON CONFLICT (username, cred_id) DO UPDATE SET data = EXCLUDED.data`,
-			username, fmt.Sprintf("%x", cred.ID), data, stored.CreatedAt)
-		return err
+		return insertWebAuthnCredential(Ctx, tx, username, cred)
 	})
+}
+
+// ErrPasskeyExists reports that the credential is already registered.
+var ErrPasskeyExists = errors.New("passkey is already registered")
+
+// insertWebAuthnCredential adds a passkey inside tx. The nickname count is
+// read in the same transaction, and an existing credential is never replaced.
+func insertWebAuthnCredential(ctx context.Context, tx pgx.Tx, username string, cred *webauthn.Credential) error {
+	var n int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM webauthn_credentials WHERE username = $1", username).Scan(&n); err != nil {
+		return err
+	}
+	stored := StoredCredential{Credential: *cred, Nickname: fmt.Sprintf("Key %d", n+1), CreatedAt: time.Now().Unix()}
+	data, err := json.Marshal(stored)
+	if err != nil {
+		return err
+	}
+	// The foreign key rejects a credential for an account deleted meanwhile.
+	tag, err := tx.Exec(ctx, `INSERT INTO webauthn_credentials (username, cred_id, data, created_at) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (username, cred_id) DO NOTHING`,
+		username, fmt.Sprintf("%x", cred.ID), data, stored.CreatedAt)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrPasskeyExists
+	}
+	return nil
+}
+
+// HasPasskey reports whether the account has at least one passkey.
+func HasPasskey(username string) (bool, error) {
+	var ok bool
+	err := PG.QueryRow(Ctx, "SELECT EXISTS (SELECT 1 FROM webauthn_credentials WHERE username = $1)", username).Scan(&ok)
+	return ok, err
 }
 
 // DummyWebAuthnUser stands in for an unknown account, or one without
@@ -278,7 +304,10 @@ func updateStoredCredential(username, credID string, mutate func(*StoredCredenti
 			return err
 		}
 		mutate(&c)
-		data, _ := json.Marshal(c)
+		data, err := json.Marshal(c)
+		if err != nil {
+			return err
+		}
 		_, err = tx.Exec(Ctx, "UPDATE webauthn_credentials SET data = $3 WHERE username = $1 AND cred_id = $2", username, credID, data)
 		return err
 	})

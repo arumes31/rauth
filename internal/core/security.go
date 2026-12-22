@@ -14,6 +14,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -31,6 +33,9 @@ func ValidateEmail(email string) error {
 	if email == "" {
 		return errors.New("email is required")
 	}
+	if len(email) > 254 {
+		return errors.New("email must be at most 254 characters")
+	}
 	if !emailRegex.MatchString(email) {
 		return errors.New("invalid email format")
 	}
@@ -38,7 +43,7 @@ func ValidateEmail(email string) error {
 }
 
 func ValidatePassword(password string, cfg *Config) error {
-	if len(password) < cfg.MinPasswordLength {
+	if utf8.RuneCountInString(password) < cfg.MinPasswordLength {
 		return fmt.Errorf("password must be at least %d characters long", cfg.MinPasswordLength)
 	}
 	// bcrypt silently truncates input beyond 72 bytes, so anything longer would
@@ -54,8 +59,7 @@ func ValidatePassword(password string, cfg *Config) error {
 	hasNumber := false
 	hasSpecial := false
 
-	for i := 0; i < len(password); i++ {
-		c := password[i]
+	for _, c := range password {
 		switch {
 		case c >= 'A' && c <= 'Z':
 			hasUpper = true
@@ -63,7 +67,7 @@ func ValidatePassword(password string, cfg *Config) error {
 			hasLower = true
 		case c >= '0' && c <= '9':
 			hasNumber = true
-		case c == '!' || c == '@' || c == '#' || c == '$' || c == '%' || c == '^' || c == '&' || c == '*':
+		case unicode.IsPunct(c) || unicode.IsSymbol(c):
 			hasSpecial = true
 		}
 	}

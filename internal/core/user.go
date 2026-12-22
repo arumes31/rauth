@@ -319,14 +319,46 @@ func UpdateUser(username string, updates map[string]interface{}) error {
 	}
 	ctx, cancel := dbCtx()
 	defer cancel()
-	tag, err := PG.Exec(ctx, "UPDATE users SET "+strings.Join(sets, ", ")+" WHERE username = $1", args...)
-	if err != nil {
+	query := "UPDATE users SET " + strings.Join(sets, ", ") + " WHERE username = $1"
+	_, admin := updates["is_admin"]
+	_, groups := updates["groups"]
+	if !admin && !groups {
+		tag, err := PG.Exec(ctx, query, args...)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrUserNotFound
+		}
+		return nil
+	}
+	// Sessions carry the admin flag and groups stamped at login, so a change
+	// revokes them in the same transaction: a demoted admin must sign in again.
+	// The generation row is locked first, in the same order as RevokeAuth.
+	return pgx.BeginFunc(ctx, PG, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "INSERT INTO auth_generations (username, gen) VALUES ($1, 0) ON CONFLICT (username) DO NOTHING", username); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "SELECT 1 FROM auth_generations WHERE username = $1 FOR UPDATE", username); err != nil {
+			return err
+		}
+		const authz = "SELECT is_admin::text || '|' || groups FROM users WHERE username = $1"
+		var before, after string
+		if err := tx.QueryRow(ctx, authz+" FOR UPDATE", username).Scan(&before); err != nil {
+			if isNoRows(err) {
+				return ErrUserNotFound
+			}
+			return err
+		}
+		if _, err := tx.Exec(ctx, query, args...); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, authz, username).Scan(&after); err != nil || before == after {
+			return err
+		}
+		_, err := tx.Exec(ctx, "UPDATE auth_generations SET gen = gen + 1 WHERE username = $1", username)
 		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrUserNotFound
-	}
-	return nil
+	})
 }
 
 // GetUsernameByUID resolves a WebAuthn user handle, given either as the UUID

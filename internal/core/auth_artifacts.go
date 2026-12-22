@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -241,29 +242,38 @@ func (redisArtifacts) Delete(ctx context.Context, kind AuthArtifactKind, id stri
 // in one SQL transaction. Legacy development mode claims once before writing;
 // it never restores an ambiguous proof.
 func CompleteSecondFactorEnrollment(id, user, gen, encrypted string) (bool, error) {
+	return completeEnrollment(id, user, gen, func(ctx context.Context, tx pgx.Tx) error {
+		return enrollTOTP(ctx, tx, user, gen, encrypted)
+	})
+}
+
+// CompleteSetupPasskeyEnrollment claims the pending setup proof and stores the
+// account's first passkey in one transaction, like a TOTP enrollment.
+func CompleteSetupPasskeyEnrollment(id, user, gen string, cred *webauthn.Credential) (bool, error) {
+	return completeEnrollment(id, user, gen, func(ctx context.Context, tx pgx.Tx) error {
+		if err := lockEnrollableUser(ctx, tx, user, gen); err != nil {
+			return err
+		}
+		return insertWebAuthnCredential(ctx, tx, user, cred)
+	})
+}
+
+func completeEnrollment(id, user, gen string, write func(context.Context, pgx.Tx) error) (bool, error) {
 	expected := PendingTokenValue(user, gen)
+	ineligible := func(err error) bool {
+		return errors.Is(err, errEnrollmentIneligible) || errors.Is(err, authstate.ErrNotFound) || errors.Is(err, authstate.ErrStaleGeneration)
+	}
 	if sql, ok := securityArtifacts.(*authstate.PostgresArtifacts); ok {
 		_, err := sql.Consume(Ctx, PendingEnrollment, id, func(ctx context.Context, tx pgx.Tx, a authstate.Artifact) error {
 			if string(a.Data) != expected {
 				return authstate.ErrStaleGeneration
 			}
-			current, err := lockAuthGenerationContext(ctx, tx, user, gen)
-			if err != nil {
+			if err := write(ctx, tx); err != nil {
 				return err
-			}
-			if !current {
-				return authstate.ErrStaleGeneration
-			}
-			tag, err := tx.Exec(ctx, "UPDATE users SET totp_secret=$2 WHERE username=$1 AND totp_secret=''", user, encrypted)
-			if err != nil {
-				return err
-			}
-			if tag.RowsAffected() != 1 {
-				return errEnrollmentIneligible
 			}
 			return sql.DeleteInTx(ctx, tx, EnrollmentSecret, id)
 		})
-		if errors.Is(err, errEnrollmentIneligible) || errors.Is(err, authstate.ErrNotFound) || errors.Is(err, authstate.ErrStaleGeneration) {
+		if ineligible(err) {
 			return false, nil
 		}
 		return err == nil, err
@@ -278,9 +288,55 @@ func CompleteSecondFactorEnrollment(id, user, gen, encrypted string) (bool, erro
 	if !PendingArtifactMatches(data, user, gen) {
 		return false, nil
 	}
-	stored, err := SetSecondFactorIfUnset(user, encrypted, gen)
+	err = pgx.BeginFunc(Ctx, PG, func(tx pgx.Tx) error { return write(Ctx, tx) })
 	_ = DeleteAuthArtifact(EnrollmentSecret, id)
-	return stored, err
+	if ineligible(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// lockEnrollableUser requires the user to be at generation gen with no second
+// factor yet. The user row is locked in its own statement before the factors
+// are read, so a concurrent TOTP and passkey enrollment serialize and the
+// second one sees the first.
+func lockEnrollableUser(ctx context.Context, tx pgx.Tx, user, gen string) error {
+	current, err := lockAuthGenerationContext(ctx, tx, user, gen)
+	if err != nil {
+		return err
+	}
+	if !current {
+		return authstate.ErrStaleGeneration
+	}
+	var one int
+	if err := tx.QueryRow(ctx, "SELECT 1 FROM users WHERE username=$1 FOR UPDATE", user).Scan(&one); err != nil {
+		if isNoRows(err) {
+			return errEnrollmentIneligible
+		}
+		return err
+	}
+	var free bool
+	if err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM webauthn_credentials WHERE username=$1)
+		AND EXISTS (SELECT 1 FROM users WHERE username=$1 AND totp_secret='')`, user).Scan(&free); err != nil {
+		return err
+	}
+	if !free {
+		return errEnrollmentIneligible
+	}
+	return nil
+}
+
+// enrollTOTP stores the first TOTP secret; recovery codes left from an
+// earlier enrollment do not carry over to the new one.
+func enrollTOTP(ctx context.Context, tx pgx.Tx, user, gen, encrypted string) error {
+	if err := lockEnrollableUser(ctx, tx, user, gen); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "UPDATE users SET totp_secret=$2 WHERE username=$1", user, encrypted); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, "DELETE FROM recovery_codes WHERE username=$1", user)
+	return err
 }
 
 var errEnrollmentIneligible = errors.New("second factor enrollment is no longer eligible")

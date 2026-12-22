@@ -51,7 +51,7 @@ func TestDeleteUserCleanup(t *testing.T) {
 	setupPG(t)
 
 	username := "cleanupuser"
-	require.NoError(t, CreateUser(username, "pass123", "u@test.com", false, ""))
+	require.NoError(t, CreateUser(username, "pass123", "u@test.com", false, "CLEANUPSECRET"))
 
 	// Simulate an active session, recovery codes, and a stored passkey.
 	TokenDB.HSet(Ctx, "X-rauth-authtoken=tok1", "status", "valid", "username", username)

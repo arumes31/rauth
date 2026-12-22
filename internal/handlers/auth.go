@@ -53,13 +53,19 @@ const (
 // would split at "&". An encoded value never holds a literal "?", so one before
 // the first "&" means the rest of the raw query is the unencoded target.
 func getRD(c *echo.Context) string {
-	if raw, ok := strings.CutPrefix(c.Request().URL.RawQuery, "rd="); ok {
+	// rd may follow other parameters ("?b=2&rd=..."), so find it anywhere.
+	if i := strings.Index("&"+c.Request().URL.RawQuery, "&rd="); i >= 0 {
+		raw := c.Request().URL.RawQuery[i+3:]
 		if first, _, _ := strings.Cut(raw, "&"); strings.Contains(first, "?") {
 			return raw
 		}
 	}
 	return c.QueryParam("rd")
 }
+
+// maxUsernameBytes bounds a submitted username before it is used in rate-limit
+// keys; valid usernames are far shorter.
+const maxUsernameBytes = 128
 
 func (h *AuthHandler) Root(c *echo.Context) error {
 	cookie, err := c.Cookie(h.Cfg.SessionCookieName())
@@ -198,7 +204,7 @@ func (h *AuthHandler) Validate(c *echo.Context) error {
 		now := time.Now().Unix()
 		createdAt, _ := strconv.ParseInt(data["created_at"], 10, 64)
 		if h.Cfg.TokenRotationMinutes > 0 && now-createdAt > int64(h.Cfg.TokenRotationMinutes)*60 {
-			newToken, ok := h.rotateSession(token, data["username"], clientIP, now, validity)
+			newToken, encrypted, ok := h.rotateSession(token, data["username"], clientIP, now, validity)
 			if !ok {
 				core.ResetRateLimit(rateLimitKey)
 				// Another request rotated it first, it was terminated meanwhile,
@@ -206,11 +212,9 @@ func (h *AuthHandler) Validate(c *echo.Context) error {
 				// would undo a retirement that happened after the read above.
 				return c.NoContent(http.StatusOK)
 			}
-			if encrypted, err := core.EncryptToken(newToken, h.Cfg.ServerSecret); err == nil {
-				cookie.Value = encrypted
-				token = newToken
-				slog.Debug("Session token rotated", "user", data["username"], "ip", clientIP)
-			}
+			cookie.Value = encrypted
+			token = newToken
+			slog.Debug("Session token rotated", "user", data["username"], "ip", clientIP)
 		}
 
 		core.RefreshValidatedSession(c.Request().Context(), token, rateLimitKey, validity)
@@ -230,20 +234,26 @@ const rotationGrace = 30 * time.Second
 // old hash records its successor (so it is never rotated or refreshed again)
 // and expires after rotationGrace. Both happen in one Redis script that also
 // requires the old session to still exist and not be rotated yet. It reports
-// the new token on success.
-func (h *AuthHandler) rotateSession(oldToken, username, clientIP string, now int64, validity time.Duration) (string, bool) {
+// the new token and its encrypted cookie value on success. The cookie value is
+// made first: a rotation must never retire the old token without a successor
+// the browser can receive.
+func (h *AuthHandler) rotateSession(oldToken, username, clientIP string, now int64, validity time.Duration) (string, string, bool) {
 	newTokenBytes := make([]byte, sessionTokenBytes)
 	if _, err := rand.Read(newTokenBytes); err != nil {
-		return "", false
+		return "", "", false
 	}
 	newToken := hex.EncodeToString(newTokenBytes)
+	encrypted, err := core.EncryptToken(newToken, h.Cfg.ServerSecret)
+	if err != nil {
+		return "", "", false
+	}
 
 	rotated, err := core.RotateSession(oldToken, newToken, username, clientIP, now, validity, rotationGrace)
 	if err != nil {
 		slog.Error("Failed to rotate session", "user", username, "error", err)
-		return "", false
+		return "", "", false
 	}
-	return newToken, rotated
+	return newToken, encrypted, rotated
 }
 
 // setSessionCookie writes the domain-wide session cookie.
@@ -409,6 +419,9 @@ func (h *AuthHandler) Login(c *echo.Context) error {
 	}
 
 	username := strings.TrimSpace(c.FormValue("username"))
+	if len(username) > maxUsernameBytes {
+		return h.handleAuthFailure(c, "")
+	}
 
 	// Proof of work: costs a bot CPU per password guess, before any lookup.
 	if !h.checkLoginPow(c) {
@@ -456,7 +469,11 @@ func (h *AuthHandler) Login(c *echo.Context) error {
 
 	// A passkey is this account's second factor: the password alone must not
 	// open a setup page that would let its holder enroll a factor of their own.
-	if hasPasskey(username) {
+	passkey, err := core.HasPasskey(username)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusServiceUnavailable, "Account service is temporarily unavailable")
+	}
+	if passkey {
 		core.LogAudit("LOGIN_PASSKEY_REQUIRED", username, clientIP, nil)
 		return h.loginPage(c, http.StatusUnauthorized, map[string]interface{}{"error": "This account signs in with a passkey. Use the security key button.", "csrf": c.Get("csrf"), "rd": getRD(c)})
 	}
@@ -481,7 +498,10 @@ func (h *AuthHandler) checkUserThrottling(c *echo.Context, username string) (boo
 	}
 	// Reserve the attempt before bcrypt so parallel guesses cannot all pass a
 	// read-only check; a correct password resets the counter.
-	exceeded, used, _ := core.ReserveRateLimitAttempt(loginFailUserKey(username, clientIP), h.Cfg.RateLimitLoginFailUserMax, h.Cfg.RateLimitLoginFailUserDecay)
+	exceeded, used, err := core.ReserveRateLimitAttempt(loginFailUserKey(username, clientIP), h.Cfg.RateLimitLoginFailUserMax, h.Cfg.RateLimitLoginFailUserDecay)
+	if err != nil {
+		return true, rateLimitUnavailable()
+	}
 	c.Set("loginAttempt", used)
 	if exceeded {
 		slog.Warn("Login user rate limit exceeded", "username", username, "ip", clientIP)
@@ -689,6 +709,12 @@ func (h *AuthHandler) handle2FASuccess(c *echo.Context, username, clientIP, pend
 		SameSite: http.SameSiteLaxMode,
 	})
 
+	// Only a session that was actually issued (country checks passed) counts
+	// as a success and may remember the device.
+	redirect, err := h.issueSession(c, username, authGen, core.AuthMethodPassword)
+	if err != nil {
+		return err
+	}
 	core.ResetRateLimit(loginFailUserKey(username, clientIP))
 	core.ResetRateLimit("2fa_fail_user:" + username)
 	core.SecondFactorTotal.WithLabelValues("success").Inc()
@@ -710,15 +736,18 @@ func (h *AuthHandler) handle2FASuccess(c *echo.Context, username, clientIP, pend
 		}
 	}
 
-	return h.issueToken(c, username, authGen)
+	return c.Redirect(http.StatusFound, redirect)
 }
 
 // reserve2FAAttempt atomically counts a second-factor attempt against the
 // user's budget before the code is checked, so concurrent guesses cannot
 // overshoot it (a check-then-increment window could). Success resets it.
-func (h *AuthHandler) reserve2FAAttempt(username string) bool {
-	exceeded, _, _ := core.ReserveRateLimitAttempt("2fa_fail_user:"+username, h.Cfg.RateLimitLoginFailUserMax, h.Cfg.RateLimitLoginFailUserDecay)
-	return !exceeded
+func (h *AuthHandler) reserve2FAAttempt(username string) (bool, error) {
+	exceeded, _, err := core.ReserveRateLimitAttempt("2fa_fail_user:"+username, h.Cfg.RateLimitLoginFailUserMax, h.Cfg.RateLimitLoginFailUserDecay)
+	if err != nil {
+		return false, rateLimitUnavailable()
+	}
+	return !exceeded, nil
 }
 
 func (h *AuthHandler) handle2FAFailure(c *echo.Context, username, clientIP, message string) error {
@@ -751,13 +780,18 @@ func (h *AuthHandler) Verify2FA(c *echo.Context) error {
 		return c.Redirect(http.StatusFound, "/rauthlogin")
 	}
 
-	userRecord, _ := core.GetUser(username)
+	userRecord, err := core.GetUser(username)
+	if err != nil && !errors.Is(err, core.ErrUserNotFound) {
+		return userLookupError(err, http.StatusUnauthorized, "User not found")
+	}
 	if userRecord.TwoFactor == "" {
 		_ = core.DeleteAuthArtifact(core.PendingSecondFactor, pendingToken)
 		return c.Redirect(http.StatusFound, "/rauthlogin")
 	}
 
-	if !h.reserve2FAAttempt(username) {
+	if ok, err := h.reserve2FAAttempt(username); err != nil {
+		return err
+	} else if !ok {
 		return h.loginPage(c, http.StatusTooManyRequests, map[string]interface{}{"error": "Too many failed attempts. Please try again later.", "retryAfter": h.Cfg.RateLimitLoginFailUserDecay, "csrf": c.Get("csrf"), "display2fa": true, "username": username, "rd": getRD(c)})
 	}
 
@@ -767,6 +801,8 @@ func (h *AuthHandler) Verify2FA(c *echo.Context) error {
 	totpOK := secret != "" && totp.Validate(code, secret)
 	if totpOK && core.TOTPCodeReused(username, code) {
 		core.LogAudit("2FA_REPLAY_BLOCKED", username, clientIP, nil)
+		core.SecondFactorTotal.WithLabelValues("failed").Inc()
+		h.checkIPFailureLimit(clientIP)
 		return h.loginPage(c, http.StatusUnauthorized, map[string]interface{}{
 			"display2fa": true,
 			"username":   username,
@@ -839,13 +875,24 @@ func (h *AuthHandler) CompleteSetup2FA(c *echo.Context) error {
 	// stale setup token can never replace a TOTP enrolled in the meantime or
 	// write into a deleted (or recreated) account.
 	userRecord, err := core.GetUser(username)
-	if err != nil || userRecord.TwoFactor != "" || hasPasskey(username) {
+	if err != nil && !errors.Is(err, core.ErrUserNotFound) {
+		return userLookupError(err, http.StatusUnauthorized, "User not found")
+	}
+	passkey := false
+	if err == nil {
+		if passkey, err = core.HasPasskey(username); err != nil {
+			return userLookupError(err, http.StatusUnauthorized, "User not found")
+		}
+	}
+	if err != nil || userRecord.TwoFactor != "" || passkey {
 		_ = core.DeleteAuthArtifact(core.PendingEnrollment, setupToken)
 		_ = core.DeleteAuthArtifact(core.EnrollmentSecret, setupToken)
 		return c.Redirect(http.StatusFound, "/rauthlogin")
 	}
 
-	if !h.reserve2FAAttempt(username) {
+	if ok, err := h.reserve2FAAttempt(username); err != nil {
+		return err
+	} else if !ok {
 		return h.setupPage(c, http.StatusTooManyRequests, username, secret, map[string]interface{}{"error": "Too many failed attempts. Please try again later."})
 	}
 
@@ -941,7 +988,7 @@ func (h *AuthHandler) issueSetupToken(username, authGen string) string {
 // as is, so a revocation during the login leaves the session invalid.
 // issueSession creates the session and its cookie and returns the validated
 // post-login redirect target.
-func (h *AuthHandler) issueSession(c *echo.Context, username, authGen string) (string, error) {
+func (h *AuthHandler) issueSession(c *echo.Context, username, authGen, authMethod string) (string, error) {
 	tokenBytes := make([]byte, sessionTokenBytes)
 	if _, err := rand.Read(tokenBytes); err != nil {
 		slog.Error("Failed to generate random token", "error", err)
@@ -984,7 +1031,7 @@ func (h *AuthHandler) issueSession(c *echo.Context, username, authGen string) (s
 		"groups":         userRecord.Groups,
 		"is_admin":       userRecord.IsAdmin,
 		"auth_gen":       authGen,
-		"auth_method":    core.AuthMethodPassword,
+		"auth_method":    authMethod,
 		"user_agent":     c.Request().UserAgent(),
 		"ua_ch_platform": c.Request().Header.Get("Sec-CH-UA-Platform"),
 		"ua_ch_mobile":   c.Request().Header.Get("Sec-CH-UA-Mobile"),
@@ -1007,7 +1054,11 @@ func (h *AuthHandler) issueSession(c *echo.Context, username, authGen string) (s
 
 	h.setSessionCookie(c, encrypted, validity)
 
-	core.LogAudit("LOGIN_SUCCESS", username, clientIP, map[string]interface{}{"country": country, "device": device})
+	action := "LOGIN_SUCCESS"
+	if authMethod == core.AuthMethodPasskey {
+		action = "LOGIN_SUCCESS_PASSKEY"
+	}
+	core.LogAudit(action, username, clientIP, map[string]interface{}{"country": country, "device": device})
 	core.LoginSuccessTotal.Inc()
 
 	// Reset the per-user penalty on success. IP-scoped counters are not reset
@@ -1019,7 +1070,7 @@ func (h *AuthHandler) issueSession(c *echo.Context, username, authGen string) (s
 }
 
 func (h *AuthHandler) issueToken(c *echo.Context, username, authGen string) error {
-	redirect, err := h.issueSession(c, username, authGen)
+	redirect, err := h.issueSession(c, username, authGen, core.AuthMethodPassword)
 	if err != nil {
 		return err
 	}

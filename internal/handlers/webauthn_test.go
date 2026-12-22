@@ -100,7 +100,7 @@ func TestWebAuthnHandlers(t *testing.T) {
 		if assert.Error(t, err) {
 			he, ok := err.(*echo.HTTPError)
 			assert.True(t, ok)
-			assert.Equal(t, http.StatusInternalServerError, he.Code)
+			assert.Equal(t, http.StatusUnauthorized, he.Code)
 			assert.Equal(t, "User not found", he.Message)
 		}
 	})
@@ -230,7 +230,7 @@ func TestWebAuthnHandlers(t *testing.T) {
 		if assert.Error(t, err) {
 			he, ok := err.(*echo.HTTPError)
 			assert.True(t, ok)
-			assert.Equal(t, http.StatusInternalServerError, he.Code)
+			assert.Equal(t, http.StatusUnauthorized, he.Code)
 			assert.Equal(t, "User not found", he.Message)
 		}
 	})

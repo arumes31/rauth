@@ -4,8 +4,10 @@ import (
 	"net/http"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/labstack/echo/v5"
+	"github.com/pquerna/otp/totp"
 	"github.com/stretchr/testify/require"
 	"rauth/internal/core"
 )
@@ -58,7 +60,13 @@ func TestCommittedCredentialChangesKeepAuditWhenSessionEnds(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, core.CheckPasswordHash("NewPassword123!", rec.Password))
 	seedPasskey(t, "changed-user", "a2V5", `{"id":"a2V5","publicKey":"","attestationType":"","authenticator":{"aaguid":"","signCount":0,"cloneWarning":false}}`)
-	c, _ = createTestContext(e, http.MethodPost, "/rauthprofile/2fa/disable", nil)
+	const secret = "JBSWY3DPEHPK3PXP"
+	encrypted, err := core.Encrypt2FASecret(secret, h.Cfg.ServerSecret)
+	require.NoError(t, err)
+	seedUserFields(t, "changed-user", map[string]interface{}{"2fa_secret": encrypted})
+	code, err := totp.GenerateCode(secret, time.Now())
+	require.NoError(t, err)
+	c, _ = createTestContext(e, http.MethodPost, "/rauthprofile/2fa/disable", url.Values{"otp_code": {code}})
 	c.Set("username", "changed-user")
 	c.Set("token", "expired-caller")
 	err = h.DisableTOTP(c)

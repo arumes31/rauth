@@ -71,6 +71,11 @@ func TestGetRD(t *testing.T) {
 			expected: "/dashboard",
 		},
 		{
+			name:     "unencoded redirect with its own query after another parameter",
+			target:   "/webauthn/login/finish?username=alice&rd=https://app.example.com/x?a=1&b=2",
+			expected: "https://app.example.com/x?a=1&b=2",
+		},
+		{
 			name:     "duplicate encoded redirect takes the first",
 			target:   "/rauthlogin?rd=%2Fa&rd=%2Fb",
 			expected: "/a",

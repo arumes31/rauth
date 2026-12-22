@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"rauth/internal/authstate"
 	"rauth/internal/core"
+	"strings"
 	"time"
 
 	"github.com/go-webauthn/webauthn/protocol"
@@ -37,19 +38,19 @@ func (h *WebAuthnHandler) BeginRegistration(c *echo.Context) error {
 	}
 
 	username, ok := c.Get("username").(string)
-	if !ok {
+	if !ok || username == "" {
 		return echo.NewHTTPError(http.StatusUnauthorized, http.StatusText(http.StatusUnauthorized))
 	}
 
 	// Step-up: a session cookie alone must not be able to enrol a passkey,
 	// since a passkey logs in without password or TOTP.
-	if herr := verifyStepUp(h.Cfg, username, c.FormValue("otp_code"), c.FormValue("current_password")); herr != nil {
+	if herr := verifyStepUp(h.Cfg, username, c.RealIP(), c.FormValue("otp_code"), c.FormValue("current_password")); herr != nil {
 		return herr
 	}
 
 	userRecord, err := core.GetUser(username)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "User not found")
+		return userLookupError(err, http.StatusUnauthorized, "User not found")
 	}
 
 	user := core.NewWebAuthnUser(userRecord)
@@ -97,13 +98,13 @@ func (h *WebAuthnHandler) FinishRegistration(c *echo.Context) error {
 	}
 
 	username, ok := c.Get("username").(string)
-	if !ok {
+	if !ok || username == "" {
 		return echo.NewHTTPError(http.StatusUnauthorized, http.StatusText(http.StatusUnauthorized))
 	}
 
 	userRecord, err := core.GetUser(username)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "User not found")
+		return userLookupError(err, http.StatusUnauthorized, "User not found")
 	}
 
 	user := core.NewWebAuthnUser(userRecord)
@@ -156,6 +157,9 @@ func (h *WebAuthnHandler) FinishRegistration(c *echo.Context) error {
 			slog.Warn("Passkey registration overtaken by a credential reset", "user", username)
 			return echo.NewHTTPError(http.StatusUnauthorized, "Session revoked during registration")
 		}
+		if errors.Is(err, core.ErrPasskeyExists) {
+			return echo.NewHTTPError(http.StatusConflict, "This passkey is already registered")
+		}
 		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to save credential")
 	}
 
@@ -177,7 +181,10 @@ func (h *WebAuthnHandler) BeginLogin(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusTooManyRequests, fmt.Sprintf("Too many login attempts from this IP (%s)", clientIP))
 	}
 
-	username := c.QueryParam("username")
+	username := strings.TrimSpace(c.QueryParam("username"))
+	if len(username) > maxUsernameBytes {
+		return echo.NewHTTPError(http.StatusBadRequest, "Invalid username")
+	}
 	var options *protocol.CredentialAssertion
 	var sessionData *webauthn.SessionData
 	var err error
@@ -231,7 +238,7 @@ func (h *WebAuthnHandler) BeginLogin(c *echo.Context) error {
 
 func (h *WebAuthnHandler) FinishLogin(c *echo.Context) error {
 	clientIP := c.RealIP()
-	if !core.CheckRateLimit("login_ip:"+core.RateLimitIP(clientIP), h.Cfg.RateLimitLoginMax, h.Cfg.RateLimitLoginDecay) {
+	if !core.CheckRateLimit("login_post_ip:"+core.RateLimitIP(clientIP), h.Cfg.RateLimitLoginMax, h.Cfg.RateLimitLoginDecay) {
 		return echo.NewHTTPError(http.StatusTooManyRequests, fmt.Sprintf("Too many login attempts from this IP (%s)", clientIP))
 	}
 
@@ -247,6 +254,10 @@ func (h *WebAuthnHandler) FinishLogin(c *echo.Context) error {
 
 	username, userID, userRecord, err := h.identifyWebAuthnUser(c, parsedResponse)
 	if err != nil {
+		var he *echo.HTTPError
+		if errors.As(err, &he) && he.Code == http.StatusUnauthorized {
+			return h.passkeyLoginFailure(c)
+		}
 		return err
 	}
 
@@ -282,7 +293,7 @@ func (h *WebAuthnHandler) FinishLogin(c *echo.Context) error {
 	credential, err := core.WebAuthnInstance.ValidateLogin(user, *sessionData, parsedResponse)
 	if err != nil {
 		slog.Error("WebAuthn validation failed", "error", err, "username", username)
-		return echo.NewHTTPError(http.StatusUnauthorized, "Passkey validation failed")
+		return h.passkeyLoginFailure(c)
 	}
 
 	// Check the UV flag of this assertion's signed authenticator data, not
@@ -324,6 +335,16 @@ func (h *WebAuthnHandler) FinishLogin(c *echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]string{"redirect": redirect})
 }
 
+// passkeyLoginFailure counts a failed passkey assertion against the client's
+// cross-account failure budget, like a wrong password.
+func (h *WebAuthnHandler) passkeyLoginFailure(c *echo.Context) error {
+	core.LoginFailedTotal.Inc()
+	if !(&AuthHandler{Cfg: h.Cfg}).checkIPFailureLimit(c.RealIP()) {
+		return echo.NewHTTPError(http.StatusTooManyRequests, "Too many failed attempts from your network. Please try again later.")
+	}
+	return echo.NewHTTPError(http.StatusUnauthorized, "Passkey validation failed")
+}
+
 func (h *WebAuthnHandler) getWebAuthnLoginSession(c *echo.Context) (*webauthn.SessionData, error) {
 	cookie, err := c.Cookie("rauth_webauthn_session")
 	if err != nil {
@@ -361,12 +382,17 @@ func (h *WebAuthnHandler) identifyWebAuthnUser(c *echo.Context, parsedResponse *
 			username = u
 			userID = parsedResponse.Response.UserHandle
 			slog.Debug("Found username by string UID index", "username", username)
+		} else if !errors.Is(err, core.ErrUserNotFound) {
+			// An unavailable account store is not a failed assertion.
+			return "", nil, nil, userLookupError(err, http.StatusUnauthorized, "Passkey validation failed")
 		} else {
 			// B. Try looking up handle as a username directly (legacy)
 			if userRecord, err := core.GetUser(handle); err == nil {
 				username = userRecord.Username
 				userID = parsedResponse.Response.UserHandle
 				slog.Debug("Found username by legacy username check", "username", username)
+			} else if !errors.Is(err, core.ErrUserNotFound) {
+				return "", nil, nil, userLookupError(err, http.StatusUnauthorized, "Passkey validation failed")
 			}
 		}
 	}
@@ -378,6 +404,8 @@ func (h *WebAuthnHandler) identifyWebAuthnUser(c *echo.Context, parsedResponse *
 		if userRecord, err := core.GetUser(username); err == nil {
 			// Use the record's UID as the userID if the authenticator didn't provide one
 			userID = []byte(userRecord.UID)
+		} else if !errors.Is(err, core.ErrUserNotFound) {
+			return "", nil, nil, userLookupError(err, http.StatusUnauthorized, "Passkey validation failed")
 		}
 	}
 
@@ -390,7 +418,7 @@ func (h *WebAuthnHandler) identifyWebAuthnUser(c *echo.Context, parsedResponse *
 
 	userRecord, err := core.GetUser(username)
 	if err != nil {
-		return "", nil, nil, echo.NewHTTPError(http.StatusUnauthorized, "Passkey validation failed")
+		return "", nil, nil, userLookupError(err, http.StatusUnauthorized, "Passkey validation failed")
 	}
 
 	// If the authenticator didn't provide a handle, use the record's UID
@@ -461,6 +489,7 @@ func (h *WebAuthnHandler) issuePasskeyToken(c *echo.Context, username string, us
 	}
 
 	core.LogAudit("LOGIN_SUCCESS_PASSKEY", username, clientIP, map[string]interface{}{"country": countryCode, "device": device})
+	core.LoginSuccessTotal.Inc()
 
 	// Cleanup session cookie
 	c.SetCookie(&http.Cookie{

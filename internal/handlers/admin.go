@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"rauth/internal/core"
@@ -142,6 +143,8 @@ func (h *AdminHandler) CreateUser(c *echo.Context) error {
 
 	if _, err := core.GetUser(user); err == nil {
 		return echo.NewHTTPError(http.StatusConflict, "User already exists")
+	} else if !errors.Is(err, core.ErrUserNotFound) {
+		return userLookupError(err, http.StatusNotFound, "User not found")
 	}
 
 	if email != "" {
@@ -190,12 +193,15 @@ func (h *AdminHandler) DeleteUser(c *echo.Context) error {
 	}
 
 	if _, err := core.GetUser(target); err != nil {
-		return echo.NewHTTPError(http.StatusNotFound, "User not found")
+		return userLookupError(err, http.StatusNotFound, "User not found")
 	}
 
 	admin := c.Get("username").(string)
 	if target == admin {
 		return echo.NewHTTPError(http.StatusBadRequest, "Cannot delete yourself")
+	}
+	if herr := h.requireAdminStepUp(c); herr != nil {
+		return herr
 	}
 
 	if err := core.DeleteUser(target); err != nil {
@@ -219,7 +225,7 @@ func (h *AdminHandler) ResetUser2FA(c *echo.Context) error {
 	}
 
 	if _, err := core.GetUser(target); err != nil {
-		return echo.NewHTTPError(http.StatusNotFound, "User not found")
+		return userLookupError(err, http.StatusNotFound, "User not found")
 	}
 
 	admin := c.Get("username").(string)
@@ -258,7 +264,7 @@ func (h *AdminHandler) ChangeUserPassword(c *echo.Context) error {
 	}
 
 	if _, err := core.GetUser(target); err != nil {
-		return echo.NewHTTPError(http.StatusNotFound, "User not found")
+		return userLookupError(err, http.StatusNotFound, "User not found")
 	}
 	newPass := c.FormValue("new_password")
 	if newPass == "" {
@@ -311,7 +317,7 @@ func (h *AdminHandler) UpdateUserEmail(c *echo.Context) error {
 	}
 
 	if _, err := core.GetUser(target); err != nil {
-		return echo.NewHTTPError(http.StatusNotFound, "User not found")
+		return userLookupError(err, http.StatusNotFound, "User not found")
 	}
 	newEmail := strings.TrimSpace(c.FormValue("new_email"))
 	if newEmail == "" {
@@ -324,6 +330,9 @@ func (h *AdminHandler) UpdateUserEmail(c *echo.Context) error {
 
 	admin := c.Get("username").(string)
 	if herr := h.guardRootAdmin(target, admin); herr != nil {
+		return herr
+	}
+	if herr := h.requireAdminStepUp(c); herr != nil {
 		return herr
 	}
 	if err := core.UpdateUser(target, map[string]interface{}{"email": newEmail}); err != nil {
@@ -361,7 +370,7 @@ func (h *AdminHandler) RevokeUserSessions(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
 	if _, err := core.GetUser(target); err != nil {
-		return echo.NewHTTPError(http.StatusNotFound, "User not found")
+		return userLookupError(err, http.StatusNotFound, "User not found")
 	}
 	admin := c.Get("username").(string)
 	if target == admin {
@@ -391,7 +400,7 @@ func (h *AdminHandler) RevokeUserSessions(c *echo.Context) error {
 // session, or an administrator to unlock Public Access with.
 func (h *AdminHandler) requireAdminStepUp(c *echo.Context) *echo.HTTPError {
 	admin := c.Get("username").(string)
-	return verifyStepUp(h.Cfg, admin, c.FormValue("otp_code"), c.FormValue("current_password"))
+	return verifyStepUp(h.Cfg, admin, c.RealIP(), c.FormValue("otp_code"), c.FormValue("current_password"))
 }
 
 // guardRootAdmin stops other administrators from taking over the bootstrap

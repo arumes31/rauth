@@ -105,7 +105,7 @@ function initUserEditor() {
         $('#editUserTitle').textContent = u;
         $('#editUserMeta').textContent = `${btn.dataset.email || 'No email'} \u00B7 ${sessions} active session(s)`;
         $('#editUserAvatar').src = $(`img[data-identicon="${CSS.escape(u)}"]`)?.src || '';
-        ['#emailUsernameInput', '#passwordUsernameInput', '#reset2faUsernameInput', '#revokeSessionsUsernameInput'].forEach(id => { $(id).value = u; });
+        ['#emailUsernameInput', '#passwordUsernameInput', '#reset2faUsernameInput', '#revokeSessionsUsernameInput', '#deleteUsernameInput'].forEach(id => { $(id).value = u; });
         $('#emailInput').value = btn.dataset.email || '';
         $('#adminNewPassword').value = '';
 
@@ -113,6 +113,8 @@ function initUserEditor() {
         chip.className = 'chip ms-1 ' + (has2fa ? 'ok' : 'warn');
         chip.textContent = has2fa ? 'Enabled' : 'Not set up';
         $('#reset2faBtn').disabled = !has2fa;
+        // The root administrator and your own account cannot be deleted (the server refuses too).
+        $('#deleteUserBtn').disabled = u === modal.dataset.rootUser || u === modal.dataset.self;
 
         const tab = btn.dataset.editTab || '#editTabEmail';
         bootstrap.Tab.getOrCreateInstance($(`[data-bs-target="${tab}"]`, modal)).show();

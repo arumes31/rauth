@@ -160,13 +160,17 @@ func TestAdminHandler_DeleteUser(t *testing.T) {
 
 	t.Run("Delete other user", func(t *testing.T) {
 		seedUserFields(t, "victim", map[string]interface{}{"username": "victim"})
+		hash, err := core.HashPassword("AdminPass1!")
+		require.NoError(t, err)
+		seedUserFields(t, "admin", map[string]interface{}{"password": hash})
 
 		f := make(url.Values)
 		f.Set("username", "victim")
+		f.Set("current_password", "AdminPass1!")
 		c, rec := createTestContext(e, http.MethodPost, "/rauthmgmt/user/delete", f)
 		c.Set("username", "admin")
 
-		err := h.DeleteUser(c)
+		err = h.DeleteUser(c)
 		assert.NoError(t, err)
 		assert.Equal(t, http.StatusFound, rec.Code)
 
@@ -222,13 +226,15 @@ func TestAdminHandler_DeleteUserPermissions(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			setupHandlersTest(t)
 			target := strings.TrimSpace(tc.target)
-			seedUserFields(t, tc.actor, map[string]interface{}{"is_admin": tc.actorAdmin})
+			hash, err := core.HashPassword("ActorPass1!")
+			require.NoError(t, err)
+			seedUserFields(t, tc.actor, map[string]interface{}{"is_admin": tc.actorAdmin, "password": hash})
 			seedUserFields(t, target, map[string]interface{}{"is_admin": tc.targetAdmin})
 			require.NoError(t, core.TokenDB.HSet(core.Ctx, "X-rauth-authtoken=target-session", "username", target, "status", "valid").Err())
 			core.TokenDB.SAdd(core.Ctx, "user_sessions:"+target, "target-session")
-			h := &AdminHandler{Cfg: &core.Config{InitialUser: tc.root}}
+			h := &AdminHandler{Cfg: &core.Config{InitialUser: tc.root, RateLimitLoginFailUserMax: 100, RateLimitLoginFailUserDecay: 60}}
 			e := echo.New()
-			c, rec := createTestContext(e, http.MethodPost, "/rauthmgmt/user/delete", url.Values{"username": {tc.target}})
+			c, rec := createTestContext(e, http.MethodPost, "/rauthmgmt/user/delete", url.Values{"username": {tc.target}, "current_password": {"ActorPass1!"}})
 			c.Set("username", tc.actor)
 			if err := middleware.AdminMiddleware(h.DeleteUser)(c); err != nil {
 				e.HTTPErrorHandler(c, err)
@@ -448,6 +454,7 @@ func TestAdminHandler_UserOperations_Validation(t *testing.T) {
 		{"Delete_InvalidFormat", "POST", h.DeleteUser, "ab", "", "", http.StatusBadRequest, "username must be between 3 and 32 characters long"},
 		{"Delete_NotFound", "POST", h.DeleteUser, "notfound", "", "", http.StatusNotFound, "User not found"},
 		{"Delete_Self", "POST", h.DeleteUser, "adminuser", "", "", http.StatusBadRequest, "Cannot delete yourself"},
+		{"Delete_NoStepUp", "POST", h.DeleteUser, "exists", "", "", http.StatusBadRequest, "Current password required"},
 
 		// RevokeUserSessions
 		{"RevokeSessions_InvalidFormat", "POST", h.RevokeUserSessions, "ab", "", "", http.StatusBadRequest, "username must be between 3 and 32 characters long"},
@@ -471,6 +478,7 @@ func TestAdminHandler_UserOperations_Validation(t *testing.T) {
 		{"UpdateEmail_NotFound", "POST", h.UpdateUserEmail, "notfound", "new_email", "new@example.com", http.StatusNotFound, "User not found"},
 		{"UpdateEmail_MissingEmail", "POST", h.UpdateUserEmail, "exists", "new_email", "", http.StatusBadRequest, "Email is required"},
 		{"UpdateEmail_InvalidEmail", "POST", h.UpdateUserEmail, "exists", "new_email", "invalid", http.StatusBadRequest, "invalid email format"},
+		{"UpdateEmail_NoStepUp", "POST", h.UpdateUserEmail, "exists", "new_email", "new@example.com", http.StatusBadRequest, "Current password required"},
 	}
 
 	for _, tc := range testCases {

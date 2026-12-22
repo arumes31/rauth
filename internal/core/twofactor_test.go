@@ -34,7 +34,7 @@ func TestTOTPCodeReused(t *testing.T) {
 
 func TestRecoveryCodes(t *testing.T) {
 	setupPG(t)
-	require.NoError(t, PutUser(User{Username: "alice"}))
+	require.NoError(t, PutUser(User{Username: "alice", TwoFactor: "enc:x"}))
 
 	codes, err := GenerateRecoveryCodes("alice")
 	require.NoError(t, err)
