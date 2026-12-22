@@ -42,6 +42,10 @@ func parseProxyList(raw []string) proxyList {
 		// Same accepted forms as IsIPAllowed: a CIDR, or an exact address.
 		if strings.Contains(entry, "/") {
 			if prefix, err := netip.ParsePrefix(entry); err == nil {
+				// Peers are unmapped, so an IPv4-mapped prefix must be too.
+				if a := prefix.Addr(); a.Is4In6() && prefix.Bits() >= 96 {
+					prefix = netip.PrefixFrom(a.Unmap(), prefix.Bits()-96)
+				}
 				out.prefixes = append(out.prefixes, prefix.Masked())
 			}
 		} else if addr, err := netip.ParseAddr(entry); err == nil && addr.Zone() == "" {

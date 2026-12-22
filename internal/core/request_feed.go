@@ -108,7 +108,10 @@ func boundedFeedText(s string, max int) string {
 		}
 	}
 	if ascii {
-		return s[:min(len(s), max)]
+		if len(s) > max {
+			return strings.Clone(s[:max]) // do not retain a huge input
+		}
+		return s
 	}
 	r := []rune(strings.ToValidUTF8(s, ""))
 	if len(r) > max {
