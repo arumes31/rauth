@@ -174,15 +174,10 @@ func validHostname(h string) bool {
 // page (exact=true). "/*" means the whole host (""), and a trailing "/*" or "/"
 // on a longer path is dropped because prefixes already cover everything below.
 func normalizeRulePath(p string) (string, bool, bool) {
-	switch p {
-	case "/":
+	if p == "/" {
 		return "/", true, true
-	case "/*":
-		return "", false, true
 	}
-	if strings.HasSuffix(p, "/*") {
-		p = strings.TrimSuffix(p, "*")
-	}
+	p = strings.TrimSuffix(p, "*")
 	if !strings.HasPrefix(p, "/") || strings.ContainsAny(p, "%\\;?#*") {
 		return "", false, false
 	}
@@ -193,7 +188,7 @@ func normalizeRulePath(p string) (string, bool, bool) {
 	}
 	cleaned := path.Clean(p)
 	if cleaned == "/" {
-		return "", false, false
+		return "", false, true
 	}
 	return cleaned, false, true
 }
@@ -555,10 +550,14 @@ func ReloadBypassRules() error {
 	}
 	rules := make([]BypassRule, 0, len(vals))
 	for field, meta := range vals {
-		r, err := parseStoredRuleText(field)
-		if err != nil {
+		r, err := ParseBypassRule(field)
+		if err != nil || strings.HasPrefix(strings.TrimSpace(field), "!") {
 			slog.Error("Ignoring invalid stored bypass rule", "rule", field, "error", err)
 			continue
+		}
+		if r.Rule != field {
+			// Legacy key: keep enforcing it (a deny rule must not lapse) under its canonical form.
+			slog.Warn("Stored bypass rule key is not canonical; loading it as its canonical form", "rule", field, "canonical", r.Rule)
 		}
 		m := decodeStoredRuleMeta(field, meta)
 		r.Action = m.Action
@@ -767,36 +766,42 @@ func UpdateBypassRule(oldRaw, newRaw, action, note, updatedBy string, policies .
 // RemoveBypassRule deletes a UI-managed rule and returns its stored state, so
 // the caller can offer an undo.
 func RemoveBypassRule(raw string) (BypassRule, bool, error) {
-	r, err := ParseBypassRule(raw)
-	if err != nil {
-		// A corrupt stored key cannot be parsed; let it be removed by its
-		// exact text so the admin can clean it up.
-		tag, delErr := PG.Exec(Ctx, "DELETE FROM bypass_rules WHERE rule=$1", raw)
-		if delErr != nil || tag.RowsAffected() == 0 {
-			return BypassRule{}, false, err
-		}
-		reloadAfter("delete")
-		return BypassRule{Rule: raw}, true, nil
+	r, parseErr := ParseBypassRule(raw)
+	// Legacy or corrupt stored keys are matched by their exact text when the
+	// canonical form finds nothing, so the admin can always remove them.
+	keys := []string{raw}
+	if parseErr == nil && r.Rule != raw {
+		keys = []string{r.Rule, raw}
 	}
 	removed := false
-	err = policyMutation(Ctx, func(tx pgx.Tx) error {
-		var meta []byte
-		err := tx.QueryRow(Ctx, "DELETE FROM bypass_rules WHERE rule=$1 RETURNING meta", r.Rule).Scan(&meta)
-		if isNoRows(err) {
-			return nil
+	err := policyMutation(Ctx, func(tx pgx.Tx) error {
+		for _, key := range keys {
+			var meta []byte
+			err := tx.QueryRow(Ctx, "DELETE FROM bypass_rules WHERE rule=$1 RETURNING meta", key).Scan(&meta)
+			if isNoRows(err) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			removed = true
+			if parseErr != nil {
+				r = BypassRule{Rule: key}
+			}
+			stored := decodeStoredRuleMeta(key, meta)
+			r.Action, r.Note, r.RulePolicy = stored.Action, stored.Note, stored.RulePolicy
+			return syncRuleFeedReferences(Ctx, tx, key, nil)
 		}
-		if err != nil {
-			return err
-		}
-		removed = true
-		stored := decodeStoredRuleMeta(r.Rule, meta)
-		r.Action, r.Note, r.RulePolicy = stored.Action, stored.Note, stored.RulePolicy
 		return nil
 	})
-	if err == nil {
-		reloadAfter("delete")
+	if err != nil {
+		return BypassRule{}, false, err
 	}
-	return r, removed, err
+	if !removed && parseErr != nil {
+		return BypassRule{}, false, parseErr
+	}
+	reloadAfter("delete")
+	return r, removed, nil
 }
 
 // PolicySchemaV2Ready reports whether every cluster node can enforce schema 2
