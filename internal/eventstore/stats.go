@@ -28,6 +28,18 @@ type StatsQuery struct {
 	Before  uint64 `json:"before,omitempty"`
 }
 
+// domains is the stored-domain match set: the filter as given and, for an IP,
+// its canonical form (new rows are canonical; retained rows keep raw spelling).
+func (q StatsQuery) domains() []string {
+	if q.Domain == "" {
+		return []string{}
+	}
+	if ip, err := netip.ParseAddr(q.Domain); err == nil && ip.String() != q.Domain {
+		return []string{q.Domain, ip.String()}
+	}
+	return []string{q.Domain}
+}
+
 func (q StatsQuery) Window(now time.Time) (time.Time, time.Duration, error) {
 	duration := map[string]time.Duration{"5m": 5 * time.Minute, "1h": time.Hour, "24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour}[q.Range]
 	if duration == 0 || q.Node != "" && !requestevent.ValidID(q.Node) || q.Before > math.MaxInt64 {
@@ -50,7 +62,7 @@ func (q StatsQuery) Window(now time.Time) (time.Time, time.Duration, error) {
 			}
 		} else {
 			u, err := url.Parse("https://" + q.Domain)
-			if err != nil || u.Hostname() != q.Domain || u.Host != q.Domain || u.Path != "" || len(q.Domain) > 253 || strings.ContainsAny(q.Domain, "?#@ ") {
+			if err != nil || u.Hostname() != q.Domain || strings.ToLower(q.Domain) != q.Domain || u.Host != q.Domain || u.Path != "" || len(q.Domain) > 253 || strings.ContainsAny(q.Domain, "?#@ ") {
 				return time.Time{}, 0, ErrInvalid
 			}
 		}
@@ -157,8 +169,8 @@ func (s *Store) Statistics(parent context.Context, q StatsQuery) (StatsSnapshot,
 	timeColumn := "minute"
 	if q.Domain != "" || q.Source != "" || q.URL != "" || q.Reason != "" {
 		trafficTable = table
-		trafficCondition = condition + ` AND kind='decision' AND ($7='' OR domain=$7) AND ($8='' OR source=$8) AND ($9='' OR url=$9) AND ($10='' OR reason=$10)`
-		args = append(args, q.Domain, q.Source, q.URL, q.Reason)
+		trafficCondition = condition + ` AND kind='decision' AND (cardinality($7::text[])=0 OR domain=ANY($7::text[])) AND ($8='' OR source=$8) AND ($9='' OR url=$9) AND ($10='' OR reason=$10)`
+		args = append(args, q.domains(), q.Source, q.URL, q.Reason)
 		countExpr = "count(*)"
 		timeColumn = "occurred_at"
 	}
@@ -240,9 +252,9 @@ func (s *Store) Statistics(parent context.Context, q StatsQuery) (StatsSnapshot,
 	out.Latency.P99 = quantile(histogram, .99)
 	// GROUPING SETS scans the filtered raw range once for the six top-N panels.
 	if len(args) == 6 {
-		args = append(args, q.Domain, q.Source, q.URL, q.Reason)
+		args = append(args, q.domains(), q.Source, q.URL, q.Reason)
 	}
-	rawCondition := condition + ` AND kind='decision' AND ($7='' OR domain=$7) AND ($8='' OR source=$8) AND ($9='' OR url=$9) AND ($10='' OR reason=$10)`
+	rawCondition := condition + ` AND kind='decision' AND (cardinality($7::text[])=0 OR domain=ANY($7::text[])) AND ($8='' OR source=$8) AND ($9='' OR url=$9) AND ($10='' OR reason=$10)`
 	out.TopScope = "Up to 20,000 most recent matching decisions in the selected window"
 	// Optional rankings keep a separate statement deadline and recoverable
 	// savepoint without imposing a network round trip for each control command.
@@ -359,7 +371,7 @@ func (s *Store) Decisions(parent context.Context, q StatsQuery) ([]requestevent.
 	if q.Before > math.MaxInt64 {
 		return nil, ErrInvalid
 	}
-	rows, err := s.history.Query(ctx, `SELECT seq,received_at,payload FROM request_events WHERE cluster_id=$1 AND kind='decision' AND occurred_at>=$2 AND occurred_at<=$3 AND ($4='' OR node_id::text=$4) AND ($5='' OR country=$5) AND ($6='' OR action=$6) AND ($7='' OR domain=$7) AND ($8='' OR source=$8) AND ($9='' OR url=$9) AND ($10='' OR reason=$10) AND ($11::bigint=0 OR seq<$11) ORDER BY seq DESC LIMIT 100`, s.options.ClusterID, start, now, q.Node, q.Country, q.Action, q.Domain, q.Source, q.URL, q.Reason, int64(q.Before))
+	rows, err := s.history.Query(ctx, `SELECT seq,received_at,payload FROM request_events WHERE cluster_id=$1 AND kind='decision' AND occurred_at>=$2 AND occurred_at<=$3 AND ($4='' OR node_id::text=$4) AND ($5='' OR country=$5) AND ($6='' OR action=$6) AND (cardinality($7::text[])=0 OR domain=ANY($7::text[])) AND ($8='' OR source=$8) AND ($9='' OR url=$9) AND ($10='' OR reason=$10) AND ($11::bigint=0 OR seq<$11) ORDER BY seq DESC LIMIT 100`, s.options.ClusterID, start, now, q.Node, q.Country, q.Action, q.domains(), q.Source, q.URL, q.Reason, int64(q.Before))
 	if err != nil {
 		return nil, ErrUnavailable
 	}

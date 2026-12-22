@@ -167,7 +167,8 @@ func TestCanceledIngestDoesNotWaitForAnotherWriter(t *testing.T) {
 	case <-time.After(time.Second):
 		s.unlockWriter()
 		select {
-		case <-result:
+		case err := <-result:
+			t.Log(err)
 		case <-time.After(2 * time.Second):
 			t.Fatal("canceled writer failed to finish after lock release")
 		}

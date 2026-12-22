@@ -2,6 +2,7 @@ package eventstore
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -166,7 +167,7 @@ func (q StatsQuery) rawFiltered() bool {
 }
 
 func (q StatsQuery) matches(e requestevent.Event, start, end time.Time) bool {
-	return !e.Time.Before(start) && !e.Time.After(end) && (q.Country == "" || e.Country == q.Country) && (q.Action == "" || e.Action == q.Action) && (q.Domain == "" || eventDomain(e.URL) == q.Domain) && (q.Source == "" || e.Source == q.Source) && (q.URL == "" || e.URL == q.URL) && (q.Reason == "" || e.Reason == q.Reason)
+	return !e.Time.Before(start) && !e.Time.After(end) && (q.Country == "" || e.Country == q.Country) && (q.Action == "" || e.Action == q.Action) && (q.Domain == "" || slices.Contains(q.domains(), eventDomain(e.URL))) && (q.Source == "" || e.Source == q.Source) && (q.URL == "" || e.URL == q.URL) && (q.Reason == "" || e.Reason == q.Reason)
 }
 
 func (l *LocalStats) Statistics(ctx context.Context, q StatsQuery) (StatsSnapshot, error) {

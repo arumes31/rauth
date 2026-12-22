@@ -91,7 +91,10 @@ func ValidateMetrics(s *MetricSnapshot, now time.Time) error {
 	}
 	seen := map[string]bool{}
 	for _, point := range s.Points {
-		keyRaw, _ := json.Marshal(point.Labels)
+		keyRaw := []byte("{}") // nil and empty labels are the same series
+		if len(point.Labels) > 0 {
+			keyRaw, _ = json.Marshal(point.Labels)
+		}
 		key := point.Name + string(keyRaw)
 		if len(point.Labels) > 4 || !s.Diagnostics && len(point.Labels) > 0 {
 			return ErrInvalid

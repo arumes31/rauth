@@ -153,7 +153,7 @@ func TestVersionOnePopulatedLedgerUpgradeKeepsEpochAndCursor(t *testing.T) {
 	require.EqualValues(t, 1, view.Latency.Unknown)
 }
 func TestStatsValidationAndCancelledQueries(t *testing.T) {
-	for _, q := range []StatsQuery{{Range: "forever"}, {Range: "5m", Node: "spoof"}, {Range: "5m", Country: "AAx"}, {Range: "5m", Action: "anything"}, {Range: "5m", Source: "password"}, {Range: "5m", Domain: "user:secret@example.com"}, {Range: "5m", URL: "https://example.com/?password=x"}} {
+	for _, q := range []StatsQuery{{Range: "forever"}, {Range: "5m", Node: "spoof"}, {Range: "5m", Country: "AAx"}, {Range: "5m", Action: "anything"}, {Range: "5m", Source: "password"}, {Range: "5m", Domain: "user:secret@example.com"}, {Range: "5m", Domain: "Example.com"}, {Range: "5m", URL: "https://example.com/?password=x"}} {
 		_, _, err := q.Window(time.Now())
 		require.ErrorIs(t, err, ErrInvalid)
 	}
@@ -352,4 +352,30 @@ func TestVersionTwoAccountingUpgradeAndIPv6Drilldown(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 1, view.Total)
 	require.Equal(t, "2001:db8::1", view.Top["domains"][0].Key)
+}
+
+func TestEventDomainCanonicalIPMatchesWindow(t *testing.T) {
+	domain := eventDomain("https://[0:0::1]/x")
+	require.Equal(t, "::1", domain)
+	_, _, err := StatsQuery{Range: "5m", Domain: domain}.Window(time.Now())
+	require.NoError(t, err)
+}
+
+func TestStatsDomainFilterMatchesRetainedNonCanonicalIP(t *testing.T) {
+	pool := setup(t)
+	s := open(t, pool, options())
+	node := uuid.NewString()
+	old, current := decision(node), decision(node)
+	old.URL, current.URL = "https://[0:0::1]/a", "https://[::1]/b"
+	_, err := s.Ingest(background, node, []requestevent.Event{old, current})
+	require.NoError(t, err)
+	// Rows retained from before canonicalization keep their raw spelling.
+	_, err = pool.Exec(background, `UPDATE request_events SET domain='0:0::1' WHERE event_id=$1`, old.EventID)
+	require.NoError(t, err)
+	view, err := s.Statistics(background, StatsQuery{Range: "5m", Domain: "0:0::1"})
+	require.NoError(t, err)
+	require.EqualValues(t, 2, view.Total, "raw spelling matches retained and canonical rows")
+	view, err = s.Statistics(background, StatsQuery{Range: "5m", Domain: "::1"})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, view.Total)
 }

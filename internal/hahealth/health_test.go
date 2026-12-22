@@ -160,3 +160,9 @@ func TestHAChanges(t *testing.T) {
 		})
 	}
 }
+
+func TestStateOfReportsMultipleVerifiedLeaders(t *testing.T) {
+	r := goodReport(time.Now().UTC())
+	r.Members[1].LeaderVerified = true
+	require.Equal(t, "multiple", stateOf(View{Report: &r}).primary)
+}

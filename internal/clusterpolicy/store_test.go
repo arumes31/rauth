@@ -612,3 +612,21 @@ func TestCacheRepairsCorruptStagedContentWhileRetainingItsJournal(t *testing.T) 
 	require.NoError(t, err)
 	require.NoError(t, s.Activate(bundle))
 }
+
+func TestCacheStageRestoresMissingStagedManifest(t *testing.T) {
+	root, v := cacheFixture(t)
+	s, err := OpenStore(root, v)
+	require.NoError(t, err)
+	defer func() { _ = s.Close() }()
+	activateCache(t, s, v, 1)
+	raw, head, content := cacheGeneration(t, v, 2)
+	require.NoError(t, s.RecordHead(head))
+	_, err = s.Stage(context.Background(), raw, cacheFetcher(content), cacheValidator)
+	require.NoError(t, err)
+	require.NoError(t, s.root.Remove("manifests/"+head.Identity().SHA256+".json"))
+	bundle, err := s.Stage(context.Background(), raw, cacheFetcher(content), cacheValidator)
+	require.NoError(t, err)
+	_, err = s.loadManifest(head.Identity())
+	require.NoError(t, err)
+	require.NoError(t, s.Activate(bundle))
+}

@@ -145,12 +145,24 @@ func (r *Reader) current(ctx context.Context, tx pgx.Tx) (Head, error) {
 func (r *Reader) Current(ctx context.Context) (Head, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	tx, err := begin(ctx, r.pool, pgx.RepeatableRead)
+	// One statement, one snapshot: writable-authority check and head read.
+	var primary bool
+	var revision int64
+	var hash string
+	var raw []byte
+	err := r.pool.QueryRow(ctx, `SELECT NOT pg_is_in_recovery() AND current_setting('transaction_read_only')='off',
+ COALESCE(h.revision,0),COALESCE(h.sha256,''),m.envelope
+ FROM (SELECT 1) one LEFT JOIN (cluster_policy_heads h JOIN cluster_policy_manifests m USING(cluster_id,revision,sha256)) ON h.cluster_id=$1`, r.cluster).Scan(&primary, &revision, &hash, &raw)
 	if err != nil {
 		return Head{}, err
 	}
-	defer rollback(tx)
-	return r.current(ctx, tx)
+	if !primary {
+		return Head{}, ErrUnavailable
+	}
+	if revision == 0 {
+		return Head{}, ErrNoHead
+	}
+	return r.decode(revision, hash, raw)
 }
 func (r *Reader) manifest(ctx context.Context, tx pgx.Tx, id clusterpolicy.Identity) (Head, error) {
 	if !validIdentity(id) {

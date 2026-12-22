@@ -59,6 +59,11 @@ func prepareFresh(ctx context.Context, data map[string]any) (bool, error) {
 	if !fresh {
 		return true, nil
 	}
+	if since, ok := data[freshSinceKey].(time.Time); ok && time.Since(since) >= freshPingGrace {
+		// No longer young: it gets the normal idle ping, so no warm-up budget applies.
+		delete(data, freshConnectionKey)
+		return true, nil
+	}
 	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < coldQueryBudget {
 		return true, ErrWarming
 	}

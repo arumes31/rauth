@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math/bits"
 	"net/http"
 	"rauth/internal/clustertransport"
 	"rauth/internal/eventstore"
@@ -141,7 +142,9 @@ type Sender struct {
 	client                        Client
 	endpoint                      string
 	running                       atomic.Bool
-	failed                        atomic.Bool
+	liveFailed, catchupFailed     atomic.Bool
+	paceMu                        sync.Mutex
+	nextRequest                   time.Time
 	acknowledged                  atomic.Uint64
 	lastSuccess                   atomic.Int64
 	rejected                      atomic.Uint64
@@ -165,7 +168,7 @@ func NewSender(box Outbox, client Client, endpoint string) (*Sender, error) {
 }
 func (s *Sender) Status() DeliveryStatus {
 	at := s.lastSuccess.Load()
-	out := DeliveryStatus{Available: at > 0 && !s.failed.Load(), AcknowledgedAttempts: s.acknowledged.Load(), Rejected: s.rejected.Load()}
+	out := DeliveryStatus{Available: at > 0 && !s.liveFailed.Load() && !s.catchupFailed.Load(), AcknowledgedAttempts: s.acknowledged.Load(), Rejected: s.rejected.Load()}
 	if at > 0 {
 		out.LastSuccess = time.Unix(0, at).UTC()
 	}
@@ -193,48 +196,72 @@ func (s *Sender) Run(ctx context.Context) error {
 	}
 	wg.Go(func() { lane(true, s.liveInterval) })
 	wg.Go(func() { lane(false, s.catchupInterval) })
-	maintenance := time.NewTicker(time.Minute)
-	defer maintenance.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			wg.Wait()
-			return nil
-		case <-maintenance.C:
-			check, cancel := context.WithTimeout(ctx, 2*time.Second)
-			_ = s.box.Maintain(check)
-			cancel()
-		}
-	}
+	// The local writer (eventspool.Async) owns spool maintenance.
+	<-ctx.Done()
+	wg.Wait()
+	return nil
 }
 func (s *Sender) deliver(parent context.Context, live bool) error {
 	ctx, cancel := context.WithTimeout(parent, DeliveryTimeout)
 	defer cancel()
+	failed := &s.catchupFailed
+	if live {
+		failed = &s.liveFailed
+	}
 	events, err := s.box.Pending(ctx, live)
 	if err != nil {
-		s.failed.Store(true)
+		failed.Store(true)
 		return ErrDelivery
 	}
 	if len(events) == 0 {
+		failed.Store(false) // nothing left to deliver on this lane
 		return nil
 	}
 	if len(events) > requestevent.MaxBatch {
-		s.failed.Store(true)
+		failed.Store(true)
 		return ErrDelivery
 	}
-	budget := 8
+	// Enough requests to isolate one bad record in a full batch by bisection;
+	// pace keeps the total under the receiver's per-node rate.
+	budget := 2*bits.Len(uint(requestevent.MaxBatch)) + 2
 	err = s.send(ctx, events, &budget)
-	s.failed.Store(err != nil)
+	failed.Store(err != nil)
 	return err
+}
+
+// requestSpacing keeps both lanes together below the receiver's 8 requests/s.
+const requestSpacing = 130 * time.Millisecond
+
+func (s *Sender) pace(ctx context.Context) error {
+	s.paceMu.Lock()
+	now := time.Now()
+	at := s.nextRequest
+	if at.Before(now) {
+		at = now
+	}
+	s.nextRequest = at.Add(requestSpacing)
+	s.paceMu.Unlock()
+	if wait := time.Until(at); wait > 0 {
+		t := time.NewTimer(wait)
+		defer t.Stop()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-t.C:
+		}
+	}
+	return nil
 }
 func (s *Sender) send(ctx context.Context, events []requestevent.Event, budget *int) error {
 	if ctx.Err() != nil || *budget <= 0 {
 		return ErrDelivery
 	}
 	*budget--
+	if s.pace(ctx) != nil {
+		return ErrDelivery
+	}
 	payload, err := json.Marshal(Envelope{Schema: 1, Events: events})
 	if err != nil || len(payload) > MaxBody {
-		s.failed.Store(true)
 		return ErrDelivery
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint+"/v1/events", bytes.NewReader(payload))
@@ -244,7 +271,6 @@ func (s *Sender) send(ctx context.Context, events []requestevent.Event, budget *
 	request.Header.Set("Content-Type", "application/json")
 	response, err := s.client.Do(request)
 	if err != nil {
-		s.failed.Store(true)
 		return ErrDelivery
 	}
 	defer func() { _ = response.Body.Close() }()
@@ -274,7 +300,6 @@ func (s *Sender) send(ctx context.Context, events []requestevent.Event, budget *
 			s.rejected.Add(1)
 			return nil
 		}
-		s.failed.Store(true)
 		return ErrDelivery
 	}
 	var ack Ack
@@ -285,14 +310,11 @@ func (s *Sender) send(ctx context.Context, events []requestevent.Event, budget *
 		expected[i] = e.EventID
 	}
 	if decoder.Decode(&ack) != nil || decoder.Decode(new(any)) != io.EOF || ack.Schema != 1 || !slices.Equal(ack.IDs, expected) {
-		s.failed.Store(true)
 		return ErrDelivery
 	}
 	if s.box.Acknowledge(ctx, ack.IDs) != nil {
-		s.failed.Store(true)
 		return ErrDelivery
 	}
-	s.failed.Store(false)
 	s.lastSuccess.Store(time.Now().UnixNano())
 	s.acknowledged.Add(uint64(len(events)))
 	return nil

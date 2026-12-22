@@ -115,3 +115,13 @@ func TestConfigureInstallsFreshPingGuardOnlyForCriticalPools(t *testing.T) {
 	require.NoError(t, Configure(payload, 2, false))
 	require.Nil(t, payload.ShouldPing)
 }
+
+func TestFreshConnectionMarkerExpiresAfterGrace(t *testing.T) {
+	data := map[string]any{freshConnectionKey: true, freshSinceKey: time.Now().Add(-freshPingGrace)}
+	late, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	ok, err := prepareFresh(late, data)
+	require.True(t, ok)
+	require.NoError(t, err)
+	require.NotContains(t, data, freshConnectionKey)
+}
