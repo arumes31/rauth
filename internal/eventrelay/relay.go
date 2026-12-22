@@ -214,6 +214,7 @@ func (s *Sender) deliver(parent context.Context, live bool) error {
 		return ErrDelivery
 	}
 	if len(events) == 0 {
+		failed.Store(false) // nothing left to deliver on this lane
 		return nil
 	}
 	if len(events) > requestevent.MaxBatch {
