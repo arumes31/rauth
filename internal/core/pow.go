@@ -45,6 +45,9 @@ func NewPowChallenge(secret string, difficulty int, now time.Time) string {
 // VerifyPow checks the signature, expiry and work of a solved challenge and
 // returns its nonce, which the caller must mark as used, and its difficulty.
 func VerifyPow(secret, challenge, solution string, now time.Time) (string, int, error) {
+	if len(challenge) > 128 { // NewPowChallenge output is ~110 bytes
+		return "", 0, errPow
+	}
 	parts := strings.Split(challenge, ".")
 	if len(parts) != 4 || len(solution) == 0 || len(solution) > 20 {
 		return "", 0, errPow

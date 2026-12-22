@@ -44,14 +44,14 @@ func CreateTrustedDevice(username, gen, label, ip string) (string, error) {
 		return "", err
 	}
 	token := hex.EncodeToString(b)
-	if len(label) > 200 {
-		label = label[:200]
+	if r := []rune(label); len(r) > 200 {
+		label = string(r[:200])
 	}
 	ctx, cancel := context.WithTimeout(Ctx, 3*time.Second)
 	defer cancel()
 	_, err = PG.Exec(ctx, `INSERT INTO trusted_devices (token_hash, id, username, auth_gen, label, created_ip, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		trustedTokenHash(token), uuid.New(), username, generation, label, ip, time.Now().Add(TrustedDeviceTTL))
+		VALUES ($1, $2, $3, $4, $5, $6, now()+make_interval(secs => $7))`,
+		trustedTokenHash(token), uuid.New(), username, generation, label, ip, TrustedDeviceTTL.Seconds())
 	if err != nil {
 		return "", err
 	}

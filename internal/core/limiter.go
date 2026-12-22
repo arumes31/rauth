@@ -32,8 +32,11 @@ const ipv6BucketBits = 64
 // returned unchanged.
 func RateLimitIP(ip string) string {
 	parsed := net.ParseIP(ip)
-	if parsed == nil || parsed.To4() != nil {
+	if parsed == nil {
 		return ip
+	}
+	if v4 := parsed.To4(); v4 != nil {
+		return v4.String() // unmaps ::ffff:a.b.c.d so both forms share one bucket
 	}
 	return parsed.Mask(net.CIDRMask(ipv6BucketBits, 128)).String() + "/64"
 }

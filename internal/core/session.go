@@ -28,18 +28,22 @@ func SessionBindingAuthorization(cfg *Config, req *http.Request, token, redisKey
 // The session's origin IP entry is removed as well when it differs from the
 // current request IP.
 func invalidateSession(token, redisKey string, data map[string]string, clientIP string) {
+	// Revokes the whole family, including a rotated_to successor.
+	if err := RevokeAuthSession(Ctx, token); err != nil {
+		slog.Error("Failed to revoke bound session", "error", err)
+	}
 	if securitySessions != nil {
-		if err := RevokeAuthSession(Ctx, token); err != nil {
-			slog.Error("Failed to revoke bound session", "error", err)
-		}
 		return
 	}
+	// The family script uses the stored IP; also drop stale index entries.
 	RemoveSessionIndex(data["username"], token)
 	RemoveIPSessionIndex(clientIP, token)
 	if data["ip"] != "" && data["ip"] != clientIP {
 		RemoveIPSessionIndex(data["ip"], token)
 	}
-	TokenDB.Del(Ctx, redisKey)
+	if TokenDB != nil {
+		TokenDB.Del(Ctx, redisKey)
+	}
 }
 
 // hsetExistingScript sets one field (ARGV[1] = ARGV[2]) only on an existing

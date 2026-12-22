@@ -61,7 +61,7 @@ func TestCommittedCredentialChangesKeepAuditWhenSessionEnds(t *testing.T) {
 	require.True(t, core.CheckPasswordHash("NewPassword123!", rec.Password))
 	seedPasskey(t, "changed-user", "a2V5", `{"id":"a2V5","publicKey":"","attestationType":"","authenticator":{"aaguid":"","signCount":0,"cloneWarning":false}}`)
 	const secret = "JBSWY3DPEHPK3PXP"
-	encrypted, err := core.Encrypt2FASecret(secret, h.Cfg.ServerSecret)
+	encrypted, err := core.Encrypt2FASecret(secret, h.Cfg.ServerSecret, "changed-user")
 	require.NoError(t, err)
 	seedUserFields(t, "changed-user", map[string]interface{}{"2fa_secret": encrypted})
 	code, err := totp.GenerateCode(secret, time.Now())

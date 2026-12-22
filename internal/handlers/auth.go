@@ -797,7 +797,7 @@ func (h *AuthHandler) Verify2FA(c *echo.Context) error {
 
 	// An unreadable stored secret disables TOTP validation (fail closed) but
 	// still lets the independent recovery-code check below run.
-	secret := core.Decrypt2FASecret(userRecord.TwoFactor, h.Cfg.ServerSecret)
+	secret := core.Decrypt2FASecret(userRecord.TwoFactor, h.Cfg.ServerSecret, username)
 	totpOK := secret != "" && totp.Validate(code, secret)
 	if totpOK && core.TOTPCodeReused(username, code) {
 		core.LogAudit("2FA_REPLAY_BLOCKED", username, clientIP, nil)
@@ -901,7 +901,7 @@ func (h *AuthHandler) CompleteSetup2FA(c *echo.Context) error {
 	// enrollment code cannot be replayed on /verify-2fa within its window.
 	if totp.Validate(code, secret) && !core.TOTPCodeReused(username, code) {
 		// Save to user profile (encrypted)
-		encryptedSecret, err := core.Encrypt2FASecret(secret, h.Cfg.ServerSecret)
+		encryptedSecret, err := core.Encrypt2FASecret(secret, h.Cfg.ServerSecret, username)
 		if err != nil {
 			slog.Error("Failed to encrypt 2FA secret", "error", err)
 			return echo.NewHTTPError(http.StatusInternalServerError, "Internal Server Error")

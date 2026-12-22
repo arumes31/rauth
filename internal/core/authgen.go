@@ -135,7 +135,7 @@ func SessionAuthorization(ctx context.Context, data map[string]string) (bool, er
 // restampScript sets auth_gen only on an existing session hash, so a session
 // deleted in the meantime is never re-created as a hash without a TTL.
 var restampScript = redis.NewScript(`
-if redis.call("EXISTS", KEYS[1]) == 1 then
+if redis.call("EXISTS", KEYS[1]) == 1 and redis.call("HEXISTS", KEYS[1], "rotated_to") == 0 then
 	redis.call("HSET", KEYS[1], "auth_gen", ARGV[1])
 	return 1
 end
@@ -226,7 +226,7 @@ redis.call("HSET", KEYS[2], unpack(redis.call("HGETALL", KEYS[1])))
 if ttl > 0 then
 	redis.call("PEXPIRE", KEYS[2], ttl)
 end
-redis.call("DEL", KEYS[1])
+redis.call("DEL", KEYS[1], "bypass_unlock:" .. ARGV[1])
 redis.call("SREM", KEYS[3], ARGV[1])
 redis.call("SADD", KEYS[3], ARGV[2])
 redis.call("SREM", KEYS[4], ARGV[1])
@@ -332,6 +332,9 @@ func ResolvePendingToken(value string) (string, string, bool) {
 	username, gen := value, "0"
 	if i := strings.LastIndex(value, ":"); i >= 0 {
 		username, gen = value[:i], value[i+1:]
+	}
+	if username == "" {
+		return "", gen, false
 	}
 	current, err := AuthGeneration(username)
 	if err != nil {

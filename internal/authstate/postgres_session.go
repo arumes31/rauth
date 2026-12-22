@@ -388,11 +388,11 @@ func (s *PostgresSessions) Replace(ctx context.Context, oldToken, newToken strin
 	return s.move(ctx, oldToken, newToken, 0, 0, true, nil)
 }
 
-const refreshSessionSQL = `UPDATE auth_sessions s SET idle_expires_at=LEAST(clock_timestamp()+$2::interval,f.absolute_expires_at),last_refreshed_at=clock_timestamp()
+const refreshSessionSQL = `UPDATE auth_sessions s SET idle_expires_at=LEAST(clock_timestamp()+make_interval(secs=>$2),f.absolute_expires_at),last_refreshed_at=clock_timestamp()
   FROM auth_session_families f,users u WHERE s.token_hash=$1 AND f.id=s.family_id AND u.username=f.username
   AND NOT s.retired AND s.idle_expires_at>clock_timestamp() AND f.absolute_expires_at>clock_timestamp()
   AND f.revoked_at IS NULL AND f.auth_gen=COALESCE((SELECT gen FROM auth_generations WHERE username=f.username),0)
-  AND s.last_refreshed_at<clock_timestamp()-$3::interval`
+  AND s.last_refreshed_at<clock_timestamp()-make_interval(secs=>$3)`
 
 func (s *PostgresSessions) Refresh(ctx context.Context, token string, idleTTL time.Duration) (bool, error) {
 	hash, err := s.keys.tokenHash(token)
@@ -406,7 +406,7 @@ func (s *PostgresSessions) Refresh(ctx context.Context, token string, idleTTL ti
 	defer cancel()
 	// Bound refresh writes while allowing short configured idle lifetimes.
 	interval := min(30*time.Second, idleTTL/4)
-	tag, err := s.pool.Exec(ctx, refreshSessionSQL, hash, idleTTL.String(), interval.String())
+	tag, err := s.pool.Exec(ctx, refreshSessionSQL, hash, idleTTL.Seconds(), interval.Seconds())
 	return tag.RowsAffected() > 0, err
 }
 
@@ -434,7 +434,7 @@ func (s *PostgresSessions) RefreshValidation(ctx context.Context, counters *Post
 	interval := min(30*time.Second, idleTTL/4)
 	batch := &pgx.Batch{}
 	batch.Queue("DELETE FROM auth_security_counters WHERE key_hash=$1", counterHash)
-	batch.Queue(refreshSessionSQL, hash, idleTTL.String(), interval.String())
+	batch.Queue(refreshSessionSQL, hash, idleTTL.Seconds(), interval.Seconds())
 	results := s.pool.SendBatch(ctx, batch)
 	_, resetErr := results.Exec()
 	tag, refreshErr := results.Exec()

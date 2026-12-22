@@ -19,7 +19,7 @@ func TestSetupPasskeyEnrollmentLosesToTOTP(t *testing.T) {
 	gen := currentGen(t, "race-user")
 	id := strings.Repeat("b", 64)
 	require.NoError(t, StoreAuthArtifact(PendingEnrollment, id, []byte(PendingTokenValue("race-user", gen)), "race-user", gen, 10*time.Minute))
-	encrypted, err := Encrypt2FASecret("SECRET", ServerSecret)
+	encrypted, err := Encrypt2FASecret("SECRET", ServerSecret, "race-user")
 	require.NoError(t, err)
 	ok, err := CompleteSecondFactorEnrollment(id, "race-user", gen, encrypted)
 	require.NoError(t, err)
@@ -98,7 +98,7 @@ func TestSetupPasskeyEnrollmentWinsBeforeTOTP(t *testing.T) {
 
 	id2 := strings.Repeat("e", 64)
 	require.NoError(t, StoreAuthArtifact(PendingEnrollment, id2, []byte(PendingTokenValue("pk-first", gen)), "pk-first", gen, 10*time.Minute))
-	encrypted, err := Encrypt2FASecret("SECRET", ServerSecret)
+	encrypted, err := Encrypt2FASecret("SECRET", ServerSecret, "pk-first")
 	require.NoError(t, err)
 	ok, err = CompleteSecondFactorEnrollment(id2, "pk-first", gen, encrypted)
 	require.NoError(t, err)

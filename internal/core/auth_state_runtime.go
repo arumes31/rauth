@@ -200,6 +200,25 @@ func commitSQLAuthenticationCutover(ctx context.Context, cfg *Config) (time.Time
 	if err != nil {
 		return time.Time{}, err
 	}
+	// Preflight before NewPostgresSessions commits key fingerprints; the
+	// transaction below repeats these checks under the lock.
+	var imported bool
+	var previous string
+	if err = PG.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM app_meta WHERE key=$1), COALESCE((SELECT value FROM app_meta WHERE key=$2),'')", redisImportMarker, authStateAuthorityKey).Scan(&imported, &previous); err != nil {
+		return time.Time{}, err
+	}
+	if !imported {
+		return time.Time{}, errors.New("durable Redis import marker is required before SQL cutover")
+	}
+	if previous != "" {
+		record, valid := parseAuthStateAuthority(previous)
+		if !valid {
+			return time.Time{}, errors.New("invalid existing authentication authority marker")
+		}
+		if !hmac.Equal([]byte(record.ServerKeyCheck), []byte(serverKeyCheck(cfg.ServerSecret))) {
+			return time.Time{}, errors.New("SERVER_SECRET does not match committed SQL authentication")
+		}
+	}
 	if _, err = authstate.NewPostgresSessions(ctx, PG, keys); err != nil {
 		return time.Time{}, err
 	}
