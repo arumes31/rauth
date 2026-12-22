@@ -109,9 +109,6 @@ func ListManagedSessions(ctx context.Context, user, currentToken, after string, 
 			fields["is_current"] = "1"
 		}
 		result.Sessions = append(result.Sessions, fields)
-		if len(result.Sessions) >= limit {
-			break
-		}
 	}
 	return result, nil
 }
