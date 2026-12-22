@@ -46,11 +46,11 @@ document.getElementById('webauthn-login')?.addEventListener('click', async () =>
         });
 
         if (finishResponse.ok) {
-            const result = await finishResponse.json();
+            const result = await finishResponse.json().catch(() => ({}));
             rememberPasskeyUse();
             window.location.href = result.redirect || '/rauthprofile';
         } else {
-            const errorData = await finishResponse.json();
+            const errorData = await finishResponse.json().catch(() => ({}));
             msg.className = "text-center extra-small mt-2 text-danger";
             msg.textContent = errorData.error || errorData.message || "Authentication failed";
         }
@@ -67,14 +67,16 @@ document.getElementById('webauthn-login')?.addEventListener('click', async () =>
     
     function setCookie(name, value, days) {
         const expires = new Date(Date.now() + days * 864e5).toUTCString();
-        document.cookie = name + '=' + encodeURIComponent(value) + '; expires=' + expires + '; path=/; SameSite=Lax';
+        document.cookie = name + '=' + encodeURIComponent(value) + '; expires=' + expires + '; path=/; SameSite=Lax; Secure';
     }
 
     function getCookie(name) {
-        return document.cookie.split('; ').reduce((r, v) => {
-            const parts = v.split('=');
-            return parts[0] === name ? decodeURIComponent(parts[1]) : r;
-        }, '');
+        for (const pair of document.cookie.split('; ')) {
+            const i = pair.indexOf('=');
+            if (i < 0 || pair.slice(0, i) !== name) continue;
+            try { return decodeURIComponent(pair.slice(i + 1)); } catch (_) { return ''; }
+        }
+        return '';
     }
 
     function applyPreference(disabled) {
@@ -249,5 +251,6 @@ document.querySelectorAll('form[action^="/rauthlogin"]').forEach((form) => {
 // longer or with letters is a recovery code and waits for the button.
 document.getElementById('totp_code')?.addEventListener('input', (e) => {
     const digits = e.target.value.replace(/\s+/g, '');
-    if (/^\d{6}$/.test(digits)) e.target.form.requestSubmit();
+    const submit = e.target.form.querySelector('[type="submit"]');
+    if (/^\d{6}$/.test(digits) && !submit?.disabled) e.target.form.requestSubmit();
 });

@@ -270,6 +270,10 @@ func (h *AdminHandler) LiveFeed(c *echo.Context) error {
 				return nil
 			}
 		}
+		// Taken before any skip, so the client is told about pruned/gap advances.
+		sentCursor := cursor
+		// Skip past pruned ids, so an emptied table does not report the gap forever.
+		cursor = max(cursor, batch.PrunedThrough)
 		if batch.Oldest > 0 && cursor < batch.Oldest-1 {
 			if h.RequestEvents == nil {
 				if err := write("gap", "", map[string]uint64{"dropped": batch.Oldest - 1 - cursor}); err != nil {
@@ -278,7 +282,6 @@ func (h *AdminHandler) LiveFeed(c *echo.Context) error {
 			}
 			cursor = batch.Oldest - 1
 		}
-		sentCursor := cursor
 		for _, event := range batch.Events {
 			if event.Kind == "telemetry" {
 				cursor = event.ID

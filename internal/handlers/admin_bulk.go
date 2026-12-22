@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"rauth/internal/core"
@@ -36,19 +38,19 @@ func (h *AdminHandler) bulkTargets(names []string, admin string) (targets []stri
 // users after one step-up. Disabling accounts is not offered: rauth has no
 // disabled-user state.
 func (h *AdminHandler) BulkUsers(c *echo.Context) error {
-	action := c.FormValue("action")
-	if action != "revoke_sessions" && action != "reset_2fa" {
-		return echo.NewHTTPError(http.StatusBadRequest, "Unknown bulk action")
-	}
 	if err := c.Request().ParseForm(); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "Invalid form")
+	}
+	action := c.Request().PostForm.Get("action")
+	if action != "revoke_sessions" && action != "reset_2fa" {
+		return echo.NewHTTPError(http.StatusBadRequest, "Unknown bulk action")
 	}
 	names := c.Request().PostForm["username"]
 	if len(names) == 0 || len(names) > maxBulkUsers {
 		return echo.NewHTTPError(http.StatusBadRequest, "Select between 1 and 500 users")
 	}
 	admin := c.Get("username").(string)
-	targets, _ := h.bulkTargets(names, admin)
+	targets, skipped := h.bulkTargets(names, admin)
 	if len(targets) == 0 {
 		return echo.NewHTTPError(http.StatusBadRequest, "None of the selected users can be changed")
 	}
@@ -56,9 +58,13 @@ func (h *AdminHandler) BulkUsers(c *echo.Context) error {
 		return herr
 	}
 
-	failed := 0
+	done, failed := 0, 0
 	for _, target := range targets {
-		if _, err := core.GetUser(target); err != nil {
+		if _, err := core.GetUser(target); errors.Is(err, core.ErrUserNotFound) {
+			skipped++
+			continue
+		} else if err != nil {
+			slog.Error("Bulk user lookup failed", "action", action, "user", target, "error", err)
 			failed++
 			continue
 		}
@@ -75,11 +81,13 @@ func (h *AdminHandler) BulkUsers(c *echo.Context) error {
 			failed++
 			continue
 		}
+		done++
 		sweepUserSessions(target)
 		core.LogAudit(auditAction, admin, c.RealIP(), map[string]interface{}{"target": target})
 	}
+	key := "bulk_done"
 	if failed > 0 {
-		return c.Redirect(http.StatusFound, "/rauthmgmt?success=bulk_partial")
+		key = "bulk_partial"
 	}
-	return c.Redirect(http.StatusFound, "/rauthmgmt?success=bulk_done")
+	return c.Redirect(http.StatusFound, fmt.Sprintf("/rauthmgmt?success=%s&done=%d&failed=%d&skipped=%d", key, done, failed, skipped))
 }

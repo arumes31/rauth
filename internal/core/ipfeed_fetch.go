@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"crypto/tls"
-	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -17,21 +16,21 @@ import (
 // every DNS result and connects to those exact addresses, including redirects.
 func validateFeedURL(raw string) (*url.URL, error) {
 	if len(raw) > 2048 {
-		return nil, errors.New("feed URL is too long")
+		return nil, userError("feed URL is too long")
 	}
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" || u.Opaque != "" {
-		return nil, errors.New("use an HTTPS feed URL without credentials or fragment")
+		return nil, userError("use an HTTPS feed URL without credentials or fragment")
 	}
 	if strings.ContainsAny(u.Host, "\\\r\n\t%") {
-		return nil, errors.New("invalid feed host")
+		return nil, userError("invalid feed host")
 	}
 	if ip, err := netip.ParseAddr(u.Hostname()); err == nil && !publicFeedAddress(ip) {
-		return nil, errors.New("feed destination is not public")
+		return nil, userError("feed destination is not public")
 	}
 	if port := u.Port(); port != "" {
 		if _, err := net.LookupPort("tcp", port); err != nil {
-			return nil, errors.New("invalid feed port")
+			return nil, userError("invalid feed port")
 		}
 	}
 	return u, nil
@@ -70,15 +69,15 @@ func dialPublicFeed(resolver feedResolver, dialer feedDialer) func(context.Conte
 	return func(ctx context.Context, network, address string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(address)
 		if err != nil {
-			return nil, errors.New("invalid feed destination")
+			return nil, userError("invalid feed destination")
 		}
 		ips, err := resolver.LookupNetIP(ctx, "ip", host)
 		if err != nil || len(ips) == 0 {
-			return nil, errors.New("feed DNS lookup failed")
+			return nil, userError("feed DNS lookup failed")
 		}
 		for _, ip := range ips {
 			if !publicFeedAddress(ip) {
-				return nil, errors.New("feed DNS includes a non-public destination")
+				return nil, userError("feed DNS includes a non-public destination")
 			}
 		}
 		for _, ip := range ips {
@@ -87,7 +86,7 @@ func dialPublicFeed(resolver feedResolver, dialer feedDialer) func(context.Conte
 				return conn, nil
 			}
 		}
-		return nil, errors.New("could not connect to feed destination")
+		return nil, userError("could not connect to feed destination")
 	}
 }
 func newFeedClient() *http.Client {
@@ -103,7 +102,7 @@ func newFeedClient() *http.Client {
 		Timeout: 20 * time.Second, Transport: transport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 3 {
-				return errors.New("too many feed redirects")
+				return userError("too many feed redirects")
 			}
 			_, err := validateFeedURL(req.URL.String())
 			return err
@@ -117,26 +116,26 @@ func fetchIPFeed(ctx context.Context, client *http.Client, raw string) ([]byte, 
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return nil, errors.New("invalid feed request")
+		return nil, userError("invalid feed request")
 	}
 	request.Header.Set("Accept", "text/plain, application/json;q=0.9, application/octet-stream;q=0.8")
 	response, err := client.Do(request)
 	if err != nil {
-		return nil, errors.New("feed HTTPS request failed")
+		return nil, userError("feed HTTPS request failed")
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK {
-		return nil, errors.New("feed server did not return HTTP 200")
+		return nil, userError("feed server did not return HTTP 200")
 	}
 	if strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/html") {
-		return nil, errors.New("feed server returned HTML")
+		return nil, userError("feed server returned HTML")
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, MaxFeedBytes+1))
 	if err != nil {
-		return nil, errors.New("failed reading feed response")
+		return nil, userError("failed reading feed response")
 	}
 	if len(body) > MaxFeedBytes {
-		return nil, errors.New("feed exceeds download size limit")
+		return nil, userError("feed exceeds download size limit")
 	}
 	return body, nil
 }

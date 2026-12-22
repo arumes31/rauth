@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"math"
 	"net/http"
@@ -145,8 +146,11 @@ func (h *AdminHandler) Remind2FA(c *echo.Context) error {
 		return remindError(c, "reminder_no_smtp")
 	}
 	u, err := core.GetUser(target)
-	if err != nil {
+	if errors.Is(err, core.ErrUserNotFound) {
 		return remindError(c, "reminder_no_user")
+	} else if err != nil {
+		slog.Error("Failed to load user for 2FA reminder", "user", target, "error", err)
+		return remindError(c, "reminder_failed")
 	}
 	if u.TwoFactor != "" {
 		return remindError(c, "reminder_has_2fa")
@@ -156,7 +160,8 @@ func (h *AdminHandler) Remind2FA(c *echo.Context) error {
 	}
 	admin := c.Get("username").(string)
 	// One reminder per user per hour, and a cap per admin, so the button cannot spam inboxes.
-	if !core.CheckRateLimit("remind_2fa:"+target, 1, 3600) || !core.CheckRateLimit("remind_2fa_admin:"+admin, 20, 3600) {
+	// The admin cap goes first, so a capped admin does not use up the target's slot.
+	if !core.CheckRateLimit("remind_2fa_admin:"+admin, 20, 3600) || !core.CheckRateLimit("remind_2fa:"+target, 1, 3600) {
 		return remindError(c, "reminder_recent")
 	}
 	if err := core.Send2FASetupReminder(u.Email, target); err != nil {

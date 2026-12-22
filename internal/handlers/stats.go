@@ -55,7 +55,10 @@ func (h *AdminHandler) StatsPage(c *echo.Context) error {
 	if err != nil {
 		slog.Error("Failed to list IP feeds", "error", err)
 	}
-	return c.Render(http.StatusOK, "stats.html", map[string]any{"username": c.Get("username"), "root_user": h.Cfg.InitialUser, "csrf": c.Get("csrf"), "stats_page": true, "cluster_enabled": h.ReadPolicyStatus != nil, "users": users, "sessions": sessions, "bypass_rules": bypassRuleViews(), "ip_feeds": feeds})
+	rules := bypassRuleViews()
+	// The template only counts users; the view drops hashes and TOTP secrets.
+	views, _ := buildAdminView(users, sessions, nil, rules)
+	return c.Render(http.StatusOK, "stats.html", map[string]any{"username": c.Get("username"), "root_user": h.Cfg.InitialUser, "csrf": c.Get("csrf"), "stats_page": true, "cluster_enabled": h.ReadPolicyStatus != nil, "users": views, "sessions": sessions, "bypass_rules": rules, "ip_feeds": feeds})
 }
 func (h *AdminHandler) statsSource() (StatsSource, bool) {
 	if source, ok := h.RequestEvents.(StatsSource); ok {
@@ -189,6 +192,12 @@ func (h *AdminHandler) StatsStream(c *echo.Context) error {
 	first, err := h.statistics(c, q)
 	if err != nil {
 		return statsError(err)
+	}
+	// The session may have ended while the first query ran.
+	if valid, err := h.feedSessionValid(c, user, token); err != nil {
+		return echo.NewHTTPError(http.StatusServiceUnavailable, "Authorization temporarily unavailable")
+	} else if !valid {
+		return echo.NewHTTPError(http.StatusForbidden, http.StatusText(http.StatusForbidden))
 	}
 	c.Response().Header().Set("Content-Type", "text/event-stream")
 	c.Response().Header().Set("Cache-Control", "no-store")

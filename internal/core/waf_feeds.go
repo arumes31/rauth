@@ -3,7 +3,6 @@ package core
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/netip"
@@ -117,7 +116,7 @@ func builtinWAFFeedRules() []WAFRule {
 
 // A bypass rule using a preset keeps it downloading: switching the WAF off must
 // not leave that rule pointing at a missing feed.
-var errWAFPresetFeed = errors.New("this list belongs to a WAF feed rule; switch the rule in the WAF section instead")
+var errWAFPresetFeed = userError("this list belongs to a WAF feed rule; switch the rule in the WAF section instead")
 
 // wafFeedPreset reports whether id is a preset feed; refresh then drops
 // entries wider than the safety limit (FireHOL lists 224.0.0.0/3) instead of

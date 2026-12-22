@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -63,7 +64,7 @@ func (d *BurstDetector) Observe(e RequestEvent) (int, bool) {
 	if entry == nil {
 		if len(d.ips) >= burstMaxIPs {
 			d.prune(now)
-			if len(d.ips) >= burstMaxIPs {
+			if len(d.ips) >= burstMaxIPs && !d.evictLowest() {
 				return 0, false
 			}
 		}
@@ -95,6 +96,26 @@ func (d *BurstDetector) prune(now time.Time) {
 			delete(d.ips, ip)
 		}
 	}
+}
+
+// evictLowest drops the non-alerted entry with the fewest denials, so a flood
+// of one-off sources cannot stop new sources from being tracked. Alerted
+// entries stay to keep their cooldown. It reports whether it freed a slot.
+//
+// shortcut: a linear scan per new source while the map is full; fine at
+// burstMaxIPs entries, use a heap if the cap grows a lot.
+func (d *BurstDetector) evictLowest() bool {
+	victim, low := "", 0
+	for ip, entry := range d.ips {
+		if entry.lastAlert.IsZero() && (victim == "" || entry.count < low) {
+			victim, low = ip, entry.count
+		}
+	}
+	if victim == "" {
+		return false
+	}
+	delete(d.ips, victim)
+	return true
 }
 
 // ValidateWebhookURL accepts only absolute http(s) URLs.
@@ -145,18 +166,18 @@ func BurstAlertSink(cfg *Config, sink func(RequestEvent)) func(RequestEvent) {
 	return func(e RequestEvent) {
 		sink(e)
 		if count, ok := detector.Observe(e); ok {
-			go sendBurstAlert(webhook, e, count)
+			go sendBurstAlert(cfg, webhook, e, count)
 		}
 	}
 }
 
-func sendBurstAlert(webhook string, e RequestEvent, count int) {
+func sendBurstAlert(cfg *Config, webhook string, e RequestEvent, count int) {
 	slog.Warn("Denial burst from one IP", "ip", e.Source, "denials", count, "window", burstWindow.String())
 	LogAudit("DENIAL_BURST", "", e.Source, map[string]interface{}{"denials": count, "action": e.Action, "reason": e.Reason})
 	if webhook != "" {
 		postBurstWebhook(webhook, e, count)
 	}
-	emailBurstAlert(e, count)
+	emailBurstAlert(cfg, e, count)
 }
 
 func postBurstWebhook(webhook string, e RequestEvent, count int) {
@@ -183,30 +204,45 @@ func postBurstWebhook(webhook string, e RequestEvent, count int) {
 		slog.Warn("Burst alert webhook failed", "error", err)
 		return
 	}
+	// Drain a little so the connection can be reused.
+	_, _ = io.CopyN(io.Discard, resp.Body, 4096)
 	_ = resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		slog.Warn("Burst alert webhook rejected", "status", resp.StatusCode)
 	}
 }
 
-func emailBurstAlert(e RequestEvent, count int) {
-	if LoadConfig().SMTPHost == "" || PG == nil {
+func emailBurstAlert(cfg *Config, e RequestEvent, count int) {
+	if cfg.SMTPHost == "" || PG == nil {
 		return
 	}
-	users, err := ListUsers()
+	rows, err := PG.Query(Ctx, "SELECT username, email FROM users WHERE is_admin AND email <> ''")
 	if err != nil {
+		slog.Warn("Burst alert email skipped: cannot list administrators", "error", err)
+		return
+	}
+	type admin struct{ name, email string }
+	var admins []admin
+	for rows.Next() {
+		var a admin
+		if err := rows.Scan(&a.name, &a.email); err != nil {
+			rows.Close()
+			slog.Warn("Burst alert email skipped: cannot list administrators", "error", err)
+			return
+		}
+		admins = append(admins, a)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
 		slog.Warn("Burst alert email skipped: cannot list administrators", "error", err)
 		return
 	}
 	body := fmt.Sprintf("<p>%d requests from <strong>%s</strong> (%s) were denied within %d minutes. Last action: %s %s.</p>",
 		count, html.EscapeString(e.Source), html.EscapeString(e.Country), int(burstWindow.Minutes()),
 		html.EscapeString(e.Action), html.EscapeString(e.Reason))
-	for _, u := range users {
-		if u.IsAdmin != "1" || u.Email == "" {
-			continue
-		}
-		if err := SendEmail(u.Email, "RAuth: denial burst from "+e.Source, body); err != nil {
-			slog.Warn("Burst alert email failed", "user", u.Username, "error", err)
+	for _, a := range admins {
+		if err := SendEmail(a.email, "RAuth: denial burst from "+e.Source, body); err != nil {
+			slog.Warn("Burst alert email failed", "user", a.name, "error", err)
 		}
 	}
 }

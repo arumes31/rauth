@@ -2,7 +2,9 @@ package core
 
 import (
 	"context"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,6 +21,9 @@ func TestParseBypassRule(t *testing.T) {
 		"web.example.com/":         {Rule: "web.example.com/", Host: "web.example.com", Path: "/", Exact: true},
 		"web.example.com/*":        {Rule: "web.example.com", Host: "web.example.com"},
 		"web.example.com/api/*":    {Rule: "web.example.com/api", Host: "web.example.com", Path: "/api"},
+		"web.example.com/api*":     {Rule: "web.example.com/api", Host: "web.example.com", Path: "/api"},
+		"web.example.com//":        {Rule: "web.example.com", Host: "web.example.com"},
+		"web.example.com//*":       {Rule: "web.example.com", Host: "web.example.com"},
 		"!web.example.com/admin":   {Rule: "web.example.com/admin", Host: "web.example.com", Path: "/admin", Action: BypassDeny},
 		"*.example.com/api/public": {Rule: "*.example.com/api/public", Host: "example.com", Wildcard: true, Path: "/api/public"},
 	}
@@ -305,4 +310,34 @@ func DeleteBypassRule(raw string) (bool, error) {
 
 func PreviewURLPolicy(rawURL, clientIP string) (PolicyPreview, error) {
 	return PreviewURLPolicyForContext(context.Background(), rawURL, clientIP)
+}
+
+func TestTrimNoteRuneBoundary(t *testing.T) {
+	got := trimNote(strings.Repeat("a", maxBypassNote-1) + "é")
+	assert.True(t, utf8.ValidString(got))
+	assert.Len(t, got, maxBypassNote-1)
+}
+
+func TestParseEnvBypassRulesDenyWins(t *testing.T) {
+	rules, errs := parseEnvBypassRules([]string{"a.example.com", "!a.example.com", "a.example.com", "bad host"})
+	require.Len(t, errs, 1)
+	require.Len(t, rules, 1)
+	assert.Equal(t, BypassDeny, rules[0].Action)
+}
+
+func TestLegacyStoredBypassKey(t *testing.T) {
+	newRegressionRedis(t)
+	t.Cleanup(func() { activeBypass.Store(&bypassSet{}) })
+	_, err := PG.Exec(Ctx, `INSERT INTO bypass_rules(rule,meta) VALUES('Legacy.Example.com/api/','{"action":"deny"}')`)
+	require.NoError(t, err)
+	require.NoError(t, ReloadBypassRules())
+	rules := ListBypassRules()
+	require.Len(t, rules, 1)
+	assert.Equal(t, "legacy.example.com/api", rules[0].Rule)
+	assert.Equal(t, BypassDeny, rules[0].Action)
+
+	_, removed, err := RemoveBypassRule("Legacy.Example.com/api/")
+	require.NoError(t, err)
+	assert.True(t, removed)
+	assert.Empty(t, ListBypassRules())
 }

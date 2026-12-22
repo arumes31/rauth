@@ -9,21 +9,28 @@ import (
 	"rauth/internal/core"
 	"strconv"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/labstack/echo/v5"
 )
 
-// adminFormError shows validation errors to the admin. Database, network and
-// timeout errors carry SQLSTATE text, table names and hosts, so they go to the
-// log only.
+// adminFormError shows only errors core marks as meant for the admin (see
+// core.UserError): conflicts as 409, missing items as 404, the rest as 400.
+// Anything else may carry SQLSTATE text, table names or hosts, so it goes to
+// the log only: availability errors as 503, the rest as 500.
 func adminFormError(err error) error {
-	var pgErr *pgconn.PgError
-	var netErr net.Error
-	if errors.As(err, &pgErr) || errors.As(err, &netErr) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		slog.Error("Admin operation failed", "error", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "Internal error; see the server log")
+	switch {
+	case errors.Is(err, core.ErrIPFeedNotFound), errors.Is(err, core.ErrBypassNotFound), errors.Is(err, core.ErrUserNotFound):
+		return echo.NewHTTPError(http.StatusNotFound, err.Error())
+	case errors.Is(err, core.ErrUserExists), errors.Is(err, core.ErrBypassExists), errors.Is(err, core.ErrIPFeedBusy), errors.Is(err, core.ErrIPFeedInUse):
+		return echo.NewHTTPError(http.StatusConflict, err.Error())
+	case core.IsUserError(err):
+		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
-	return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	slog.Error("Admin operation failed", "error", err)
+	var netErr net.Error
+	if errors.As(err, &netErr) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return echo.NewHTTPError(http.StatusServiceUnavailable, "Service temporarily unavailable; see the server log")
+	}
+	return echo.NewHTTPError(http.StatusInternalServerError, "Internal error; see the server log")
 }
 
 func (h *AdminHandler) AddIPFeed(c *echo.Context) error {

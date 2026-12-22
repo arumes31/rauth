@@ -70,7 +70,7 @@ func TestSQLInvitationAccountAndClaimCommitTogether(t *testing.T) {
 	require.NoError(t, CreateUser("existing", "Password123", "", false, ""))
 	id := strings.Repeat("b", 64)
 	require.NoError(t, StoreAuthArtifact(Invitation, id, []byte("invite@example.com"), "", "", 24*time.Hour))
-	require.ErrorIs(t, RedeemInvitation(id, "existing", "Password123"), errUserExists)
+	require.ErrorIs(t, RedeemInvitation(id, "existing", "Password123"), ErrUserExists)
 	_, err := GetAuthArtifact(Invitation, id)
 	require.NoError(t, err, "failed account claim must leave the invitation usable")
 	var wg sync.WaitGroup

@@ -7,19 +7,24 @@ export function initPolicySync() {
  const published = panel.querySelector('[data-policy-published]');
  const confirmed = panel.querySelector('[data-policy-confirmed]');
  const rows = panel.querySelector('[data-policy-nodes]');
- let loading = false;
+ let loading = false, stopped = false, timer;
+ // Poll only while this section is shown and the session is alive.
+ const section = panel.closest?.('[data-panel]') || panel;
+ const shown = () => !document.hidden && !section.hidden;
+ const stop = () => { stopped = true; clearInterval(timer); };
  const cell = (row, value) => { const td = document.createElement('td'); td.textContent = String(value); row.append(td); return td; };
  function unavailable() {
   summary.textContent = 'Unable to read node confirmations.';
   source.textContent = published.textContent = confirmed.textContent = '—';
   rows.replaceChildren(); const row = document.createElement('tr'); const td = cell(row, 'Confirmations unavailable.'); td.colSpan = 5; rows.append(row);
  }
- async function refresh() {
-  if (loading || document.hidden) return;
+ async function refresh(force) {
+  if (stopped || loading || (force !== true && !shown())) return;
   loading = true;
   const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 6000);
   try {
    const response = await fetch('/rauthmgmt/policy-status', { credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: controller.signal, headers: { Accept: 'application/json' } });
+   if (response.status === 401 || response.status === 403) { stop(); summary.textContent = 'Administrator access ended. Sign in again.'; return; }
    if (!response.ok) throw new Error('unavailable');
    const data = await response.json(); if (!Array.isArray(data.nodes) || data.nodes.length > 64) throw new Error('invalid status');
    source.textContent = String(data.source_revision);
@@ -31,8 +36,8 @@ export function initPolicySync() {
     const row = document.createElement('tr');
     const identity = cell(row, node.node_id); identity.className = 'text-break';
     const role = document.createElement('small'); role.className = 'd-block text-muted'; role.textContent = node.role || 'Unassigned'; identity.append(role);
-    cell(row, node.report.applied.revision ? `v${node.report.applied.revision}` : '—');
-    cell(row, node.report.desired.revision ? `v${node.report.desired.revision}` : '—');
+    cell(row, node.report?.applied?.revision ? `v${node.report.applied.revision}` : '—');
+    cell(row, node.report?.desired?.revision ? `v${node.report.desired.revision}` : '—');
     cell(row, node.recent ? new Date(node.received_at).toLocaleTimeString() : 'No recent report');
     const state = cell(row, ''); const chip = document.createElement('span');
     chip.className = node.confirmed ? 'chip ok' : 'chip warn';
@@ -42,7 +47,9 @@ export function initPolicySync() {
   } catch (_) { unavailable(); }
   finally { clearTimeout(timer); loading = false; }
  }
- panel.querySelector('[data-policy-refresh]').addEventListener('click', refresh);
+ panel.querySelector('[data-policy-refresh]').addEventListener('click', () => refresh(true));
  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
- refresh(); setInterval(refresh, 2000);
+ document.addEventListener('rauth:session-ended', stop);
+ globalThis.addEventListener?.('pagehide', stop);
+ refresh(); timer = setInterval(refresh, 2000);
 }

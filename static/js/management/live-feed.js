@@ -166,6 +166,7 @@ export function initLiveFeed() {
         source.addEventListener('session-ended', () => {
             if (stream !== source) return;
             ended = true; close(); showStatus('Access ended', 'danger');
+            document.dispatchEvent?.(new Event('rauth:session-ended'));
             showNotice('Your session or administrator access ended. Reload to sign in again.');
         });
         source.onerror = () => {

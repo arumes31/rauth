@@ -84,7 +84,7 @@ export function initWidgets() {
         input.select();
     }));
 
-    $$('[data-copy]').forEach(btn => btn.addEventListener('click', async () => {
+    $$('[data-copy]').forEach(btn => { const original = btn.innerHTML; let timer; btn.addEventListener('click', async () => {
         const input = $(btn.dataset.copy);
         if (!input) return;
         try {
@@ -93,10 +93,10 @@ export function initWidgets() {
             input.select();
             document.execCommand('copy');
         }
-        const html = btn.innerHTML;
         btn.innerHTML = '<i class="bi bi-check2 me-1"></i>Copied';
-        setTimeout(() => { btn.innerHTML = html; }, 1800);
-    }));
+        clearTimeout(timer);
+        timer = setTimeout(() => { btn.innerHTML = original; }, 1800);
+    }); });
 
     $$('[data-details]').forEach(row => {
         const open = () => {
