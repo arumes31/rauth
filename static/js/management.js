@@ -154,7 +154,8 @@ function initBulkUsers() {
         const n = picks.filter(p => p.checked).length;
         $('[data-bulk-count]', form).textContent = n;
         form.hidden = n === 0;
-        all.checked = n > 0 && n === picks.filter(p => !p.closest('[data-row]').hidden).length;
+        const visible = picks.filter(p => !p.closest('[data-row]').hidden);
+        all.checked = visible.length > 0 && visible.every(p => p.checked);
     };
     picks.forEach(p => p.addEventListener('change', update));
     // Never act on users the current filter hides.
