@@ -66,7 +66,7 @@ function option(select, value, label) {
 const urlKeys = ["range", "node", "action", "country", "domain", "source", "url", "reason"];
 function saveURL() {
   if (globalThis.history?.replaceState && globalThis.location)
-    history.replaceState(null, "", location.pathname + "?" + query() + location.hash);
+    globalThis.history.replaceState(null, "", location.pathname + "?" + query() + location.hash);
 }
 function loadURL() {
   if (!globalThis.location) return;
