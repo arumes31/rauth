@@ -36,7 +36,7 @@ func TestValidateTOTPIgnoresSpaces(t *testing.T) {
 	setupHandlersTest(t)
 	h := &ProfileHandler{Cfg: &core.Config{RateLimitLoginFailUserMax: 10, RateLimitLoginFailUserDecay: 60}}
 	const secret = "JBSWY3DPEHPK3PXP"
-	encrypted, err := core.Encrypt2FASecret(secret, h.Cfg.ServerSecret)
+	encrypted, err := core.Encrypt2FASecret(secret, h.Cfg.ServerSecret, "spaced")
 	require.NoError(t, err)
 	code, err := totp.GenerateCode(secret, time.Now())
 	require.NoError(t, err)
