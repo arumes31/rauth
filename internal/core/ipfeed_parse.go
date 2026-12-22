@@ -46,7 +46,7 @@ func parseFeed(body []byte, allowEmpty bool) (*compiledIPFeed, []byte, error) {
 					continue
 				}
 				if len(lines) >= MaxFeedPrefixes {
-					return nil, nil, errors.New("feed exceeds prefix limit")
+					return nil, nil, userError("feed exceeds prefix limit")
 				}
 				lines = append(lines, v)
 			}
