@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 )
 
 const RequestFeedCapacity = 1000
@@ -99,6 +100,19 @@ func (f *RequestFeed) After(cursor uint64) RequestBatch {
 }
 
 func boundedFeedText(s string, max int) string {
+	ascii := true
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		if len(s) > max {
+			return strings.Clone(s[:max]) // do not retain a huge input
+		}
+		return s
+	}
 	r := []rune(strings.ToValidUTF8(s, ""))
 	if len(r) > max {
 		r = r[:max]

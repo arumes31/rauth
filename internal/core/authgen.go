@@ -63,8 +63,10 @@ func BumpAuthGeneration(username string) (string, error) {
 // factor deleted by change cannot be re-added by one already in flight.
 func RevokeAuth(username string, change func(tx pgx.Tx) error) (string, error) {
 	var n int64
-	err := pgx.BeginFunc(Ctx, PG, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(Ctx, `INSERT INTO auth_generations (username, gen) VALUES ($1, 1)
+	ctx, cancel := dbCtx()
+	defer cancel()
+	err := pgx.BeginFunc(ctx, PG, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO auth_generations (username, gen) VALUES ($1, 1)
 			ON CONFLICT (username) DO UPDATE SET gen = auth_generations.gen + 1
 			RETURNING gen`, username).Scan(&n); err != nil {
 			return err

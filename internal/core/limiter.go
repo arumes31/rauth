@@ -72,7 +72,9 @@ func ResetRateLimit(key string) {
 		}
 		return
 	}
-	RateLimitDB.Del(Ctx, "rate_limit:"+key)
+	if err := RateLimitDB.Del(Ctx, "rate_limit:"+key).Err(); err != nil {
+		slog.Error("Rate limit reset failed", "error", err)
+	}
 }
 
 // RateLimitCount returns the current count of a rate-limit key, or -1 when

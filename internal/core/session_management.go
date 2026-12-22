@@ -123,7 +123,13 @@ func sessionDisplayFields(data map[string]string) map[string]string {
 	return fields
 }
 func legacyManagedHandle(token string) string {
-	mac := hmac.New(sha256.New, hkdfKey(ServerSecret, "rauth-session-management-v1"))
+	return legacyManagedHandleWithKey(legacyManagedHandleKey(), token)
+}
+func legacyManagedHandleKey() []byte {
+	return hkdfKey(ServerSecret, "rauth-session-management-v1")
+}
+func legacyManagedHandleWithKey(key []byte, token string) string {
+	mac := hmac.New(sha256.New, key)
 	mac.Write([]byte(token))
 	return "legacy:" + hex.EncodeToString(mac.Sum(nil))
 }
@@ -155,6 +161,7 @@ func legacyManagedTokens(ctx context.Context, user string) ([]string, error) {
 // Revocation searches incrementally and is independent of the display cap.
 // Both SCAN/SSCAN retain bounded memory and the caller's operation deadline.
 func findLegacyManagedToken(ctx context.Context, owner, handle string) (string, error) {
+	key := legacyManagedHandleKey()
 	var cursor uint64
 	for {
 		var candidates []string
@@ -172,7 +179,7 @@ func findLegacyManagedToken(ctx context.Context, owner, handle string) (string, 
 			if owner == "" {
 				candidate = strings.TrimPrefix(candidate, "X-rauth-authtoken=")
 			}
-			if hmac.Equal([]byte(legacyManagedHandle(candidate)), []byte(handle)) {
+			if hmac.Equal([]byte(legacyManagedHandleWithKey(key, candidate)), []byte(handle)) {
 				return candidate, nil
 			}
 		}

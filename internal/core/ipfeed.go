@@ -57,11 +57,18 @@ func (f IPFeed) Stale() bool {
 	return f.LastSuccess > 0 && time.Now().Unix()-f.LastSuccess > int64(f.RefreshMinutes*120)
 }
 func policyMutation(ctx context.Context, fn func(pgx.Tx) error) error {
+	return policyMutationIf(ctx, func(tx pgx.Tx) (bool, error) { return true, fn(tx) })
+}
+
+// policyMutationIf bumps the policy source revision only when fn reports a
+// policy change, so no-op work does not trigger a republish.
+func policyMutationIf(ctx context.Context, fn func(pgx.Tx) (bool, error)) error {
 	return pgx.BeginFunc(ctx, PG, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", policyMutationLockID); err != nil {
 			return err
 		}
-		if err := fn(tx); err != nil {
+		changed, err := fn(tx)
+		if err != nil || !changed {
 			return err
 		}
 		tag, err := tx.Exec(ctx, "UPDATE cluster_policy_source_state SET revision=revision+1 WHERE singleton")
@@ -425,46 +432,47 @@ func refreshIPFeed(ctx context.Context, id string, options FeedRefreshOptions, c
 	}
 	checksum := sha256.Sum256(normalized)
 	digest := hex.EncodeToString(checksum[:])
-	err = policyMutation(ctx, func(tx pgx.Tx) error {
+	err = policyMutationIf(ctx, func(tx pgx.Tx) (bool, error) {
 		current, err := readFeed(tx.QueryRow(ctx, "SELECT "+feedColumns+" FROM ip_feeds WHERE id=$1 FOR UPDATE", id))
 		if err != nil {
-			return err
+			return false, err
 		}
 		if current.Revision != f.Revision || !current.Enabled {
-			return errors.New("feed was edited during refresh; retry")
+			return false, errors.New("feed was edited during refresh; retry")
 		}
 		var token string
 		if err := tx.QueryRow(ctx, "SELECT COALESCE(lease_token::text,'') FROM ip_feeds WHERE id=$1", id).Scan(&token); err != nil {
-			return err
+			return false, err
 		}
 		if token != lease {
-			return errors.New("feed refresh lease expired")
+			return false, errors.New("feed refresh lease expired")
 		}
 		var total int
 		if err := tx.QueryRow(ctx, "SELECT COALESCE(sum(entry_count),0) FROM ip_feeds WHERE enabled AND id<>$1", id).Scan(&total); err != nil {
-			return err
+			return false, err
 		}
 		if total+index.count > MaxWorkerFeedPrefixes {
-			return errors.New("combined feed prefix limit exceeded")
+			return false, errors.New("combined feed prefix limit exceeded")
 		}
 		version := current.Version
 		previous := ""
 		if version > 0 {
 			if err := tx.QueryRow(ctx, "SELECT checksum FROM ip_feed_versions WHERE feed_id=$1 AND version=$2", id, version).Scan(&previous); err != nil {
-				return err
+				return false, err
 			}
 		}
-		if digest != previous {
+		changed := digest != previous
+		if changed {
 			version++
 			if _, err := tx.Exec(ctx, "INSERT INTO ip_feed_versions(feed_id,version,checksum,payload,created_at) VALUES($1,$2,$3,$4,$5)", id, version, digest, normalized, now); err != nil {
-				return err
+				return false, err
 			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE ip_feeds SET active_version=$2,entry_count=$3,last_success=$4,last_error='' WHERE id=$1`, id, version, index.count, now); err != nil {
-			return err
+			return false, err
 		}
 		_, err = tx.Exec(ctx, "DELETE FROM ip_feed_versions WHERE feed_id=$1 AND version<$2", id, version-2)
-		return err
+		return changed, err
 	})
 	if err != nil {
 		return err

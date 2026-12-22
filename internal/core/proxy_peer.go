@@ -13,7 +13,7 @@ func (cfg *Config) IsTrustedProxyPeer(remoteAddr string) bool {
 		peer = remoteAddr
 	}
 	if len(cfg.TrustedProxies) > 0 {
-		return cfg.IsIPAllowed(peer, cfg.TrustedProxies)
+		return trustedProxyCache.get(cfg.TrustedProxies, parseProxyList).contains(peer)
 	}
 	ip := net.ParseIP(peer)
 	return ip != nil && (ip.IsPrivate() || ip.IsLoopback())

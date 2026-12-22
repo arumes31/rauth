@@ -73,7 +73,7 @@ func NewControllerPolicyPublisher(writePool, sourcePool, headPool, blobPool *pgx
 	if err != nil {
 		return nil, err
 	}
-	if err = configureAuthStateDatabase(capture.Config, sourcePool.Config()); err != nil {
+	if _, err = validateAuthStateDatabase(capture.Config, sourcePool.Config()); err != nil {
 		return nil, err
 	}
 	frozen := *capture.Config

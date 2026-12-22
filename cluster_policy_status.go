@@ -147,11 +147,7 @@ func (r *clusterRuntime) postPolicyReceipt(report clusterstatus.Report) int {
 
 // schemaV2Ready gates saving schema 2 rule fields; read errors fail closed.
 func (s *clusterPolicyState) schemaV2Ready(ctx context.Context) (bool, error) {
-	view, err := s.store.View(ctx, s.assigned)
-	if err != nil {
-		return false, err
-	}
-	return view.SchemaReady(2), nil
+	return s.schemaReady(ctx, 2)
 }
 
 func (s *clusterPolicyState) schemaReady(ctx context.Context, schema int) (bool, error) {
