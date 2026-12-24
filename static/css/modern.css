@@ -5,8 +5,6 @@
     --secondary: #9ca3af;     /* Gray-400 */
     --success: #22c55e;
     --danger: #b91c1c;        /* Red-700 */
-    --warning: #eab308;
-    --info: #06b6d4;
     
     /* Bootstrap Overrides */
     --bs-primary: #ef4444;
@@ -377,38 +375,6 @@ body {
     opacity: 0.3;
 }
 
-/* Matrix Toast */
-.matrix-toast {
-    background: var(--glass-bg) !important;
-    backdrop-filter: blur(15px);
-    border: 1px solid var(--primary) !important;
-    color: var(--primary) !important;
-    font-family: 'Courier New', monospace;
-    text-transform: uppercase;
-    letter-spacing: 1px;
-    box-shadow: 0 0 15px rgba(239, 68, 68, 0.3);
-}
-
-@media (min-width: 992px) {
-    .matrix-toast {
-        min-width: 400px;
-    }
-    .matrix-toast .toast-body {
-        font-size: 1.1rem;
-        padding: 1.25rem;
-    }
-}
-
-.matrix-toast .toast-header {
-    background: rgba(239, 68, 68, 0.1) !important;
-    color: var(--primary) !important;
-    border-bottom: 1px solid var(--glass-border);
-}
-
-.matrix-toast .btn-close {
-    filter: invert(1) sepia(1) saturate(5) hue-rotate(-45deg);
-}
-
 @keyframes pulse-red {
     0% { opacity: 0.4; }
     50% { opacity: 1; text-shadow: 0 0 10px var(--primary); }
@@ -594,54 +560,6 @@ body {
     padding: 2rem 2rem 0.5rem;
 }
 
-.rauth-dialog-icon-circle {
-    width: 64px;
-    height: 64px;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 1.6rem;
-    animation: dialog-icon-pulse 2s ease-in-out infinite;
-}
-
-/* Danger variant (default) */
-.rauth-dialog-icon-circle.danger {
-    background: rgba(239, 68, 68, 0.15);
-    color: var(--primary);
-    border: 1px solid rgba(239, 68, 68, 0.3);
-    box-shadow: 0 0 20px rgba(239, 68, 68, 0.15);
-}
-
-/* Warning variant */
-.rauth-dialog-icon-circle.warning {
-    background: rgba(234, 179, 8, 0.15);
-    color: var(--warning);
-    border: 1px solid rgba(234, 179, 8, 0.3);
-    box-shadow: 0 0 20px rgba(234, 179, 8, 0.15);
-}
-
-/* Info variant */
-.rauth-dialog-icon-circle.info {
-    background: rgba(6, 182, 212, 0.15);
-    color: var(--info);
-    border: 1px solid rgba(6, 182, 212, 0.3);
-    box-shadow: 0 0 20px rgba(6, 182, 212, 0.15);
-}
-
-/* Error/alert variant */
-.rauth-dialog-icon-circle.error {
-    background: rgba(185, 28, 28, 0.2);
-    color: #ff6b6b;
-    border: 1px solid rgba(185, 28, 28, 0.4);
-    box-shadow: 0 0 20px rgba(185, 28, 28, 0.2);
-}
-
-@keyframes dialog-icon-pulse {
-    0%, 100% { transform: scale(1); }
-    50% { transform: scale(1.05); }
-}
-
 /* Dialog Body */
 .rauth-dialog-body {
     padding: 1rem 2rem 0.5rem;
@@ -696,81 +614,9 @@ body {
     padding: 1.25rem 2rem 2rem;
 }
 
-.rauth-dialog-btn {
-    flex: 1;
-    padding: 0.75rem 1.25rem;
-    border-radius: var(--radius);
-    font-family: 'Courier New', monospace;
-    font-weight: 700;
-    font-size: 0.8rem;
-    text-transform: uppercase;
-    letter-spacing: 1px;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    border: 1px solid;
-}
-
-.rauth-dialog-btn:focus-visible {
-    outline: 2px solid var(--primary);
-    outline-offset: 2px;
-}
-
-.rauth-dialog-btn-cancel {
-    background: transparent;
-    border-color: var(--glass-border);
-    color: var(--text-muted);
-}
-
-.rauth-dialog-btn-cancel:hover {
-    background: rgba(255, 255, 255, 0.05);
-    border-color: var(--text-muted);
-    color: var(--text-main);
-}
-
-.rauth-dialog-btn-confirm {
-    background: var(--primary);
-    border-color: var(--primary);
-    color: #000;
-}
-
-.rauth-dialog-btn-confirm:hover {
-    background: transparent;
-    color: var(--primary);
-    box-shadow: 0 0 15px rgba(239, 68, 68, 0.4);
-}
-
-.rauth-dialog-btn-confirm.warning {
-    background: var(--warning);
-    border-color: var(--warning);
-    color: #000;
-}
-
-.rauth-dialog-btn-confirm.warning:hover {
-    background: transparent;
-    color: var(--warning);
-    box-shadow: 0 0 15px rgba(234, 179, 8, 0.4);
-}
-
-.rauth-dialog-btn-confirm.error {
-    background: var(--danger);
-    border-color: var(--danger);
-    color: #fff;
-}
-
-.rauth-dialog-btn-confirm.error:hover {
-    background: transparent;
-    color: #ff6b6b;
-    box-shadow: 0 0 15px rgba(185, 28, 28, 0.4);
-}
-
 /* Alert variant (single OK button, centered) */
 .rauth-dialog-actions.alert-only {
     justify-content: center;
-}
-
-.rauth-dialog-actions.alert-only .rauth-dialog-btn {
-    flex: 0 1 auto;
-    min-width: 140px;
 }
 
 /* Keyboard hint */
