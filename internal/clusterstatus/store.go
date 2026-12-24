@@ -19,6 +19,9 @@ import (
 
 var ErrInvalid = errors.New("invalid policy receipt")
 
+// Tailscale node address ranges, parsed once.
+var tailnetV4, tailnetV6 = netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("fd7a:115c:a1e0::/48")
+
 const RecentReport = 35 * time.Second
 
 type Report struct {
@@ -73,7 +76,7 @@ func (s *Store) Record(parent context.Context, peer clustertransport.Peer, repor
 		return ErrInvalid
 	}
 	peer.ServiceIP = peer.ServiceIP.Unmap()
-	allowedAddress := netip.MustParsePrefix("100.64.0.0/10").Contains(peer.ServiceIP) || netip.MustParsePrefix("fd7a:115c:a1e0::/48").Contains(peer.ServiceIP)
+	allowedAddress := tailnetV4.Contains(peer.ServiceIP) || tailnetV6.Contains(peer.ServiceIP)
 	if !peer.ServiceIP.IsValid() || !allowedAddress {
 		return ErrInvalid
 	}

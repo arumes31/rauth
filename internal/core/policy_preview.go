@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"errors"
 	"net/netip"
 	"net/url"
 )
@@ -22,15 +21,15 @@ type PolicyPreview struct {
 
 func PreviewURLPolicyForContext(ctx context.Context, rawURL, clientIP string) (PolicyPreview, error) {
 	if len(rawURL) > 2048 {
-		return PolicyPreview{}, errors.New("URL is too long")
+		return PolicyPreview{}, userError("URL is too long")
 	}
 	u, err := url.Parse(rawURL)
 	if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil {
-		return PolicyPreview{}, errors.New("enter an HTTP or HTTPS URL without credentials")
+		return PolicyPreview{}, userError("enter an HTTP or HTTPS URL without credentials")
 	}
 	ip, err := netip.ParseAddr(clientIP)
 	if err != nil || ip.Zone() != "" {
-		return PolicyPreview{}, errors.New("enter a valid client IP address")
+		return PolicyPreview{}, userError("enter a valid client IP address")
 	}
 	p := PolicyPreview{URL: ProtectedRequestURL(u.Scheme, u.Host, u.RequestURI()), Source: ip.Unmap().String(), Allowed: true}
 	p.Country = CountryCodeForContext(ctx, p.Source)

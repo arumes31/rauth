@@ -43,7 +43,7 @@ func TestAuthHandler_Verify2FA(t *testing.T) {
 		AccountName: "testuser",
 	})
 	secret := key.Secret()
-	encryptedSecret, err := core.Encrypt2FASecret(secret, cfg.ServerSecret)
+	encryptedSecret, err := core.Encrypt2FASecret(secret, cfg.ServerSecret, "testuser")
 	assert.NoError(t, err)
 
 	seedUserFields(t, "testuser", map[string]interface{}{

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"rauth/internal/authstate"
 	"slices"
 	"testing"
 	"time"
@@ -45,6 +46,7 @@ func TestRegression_RateLimitIP(t *testing.T) {
 	assert.Equal(t, RateLimitIP("2001:db8:1:2::1"), RateLimitIP("2001:db8:1:2::ffff"))
 	assert.NotEqual(t, RateLimitIP("2001:db8:1:2::1"), RateLimitIP("2001:db8:1:3::1"))
 	assert.Equal(t, "not-an-ip", RateLimitIP("not-an-ip"))
+	assert.Equal(t, "203.0.113.7", RateLimitIP("::ffff:203.0.113.7"))
 }
 
 // Finding 13: a credential write-back for a deleted account must not
@@ -192,7 +194,7 @@ func TestRegression_CreateUserIsAtomic(t *testing.T) {
 // Hardening: recovery codes are keyed hashes; legacy unkeyed codes still work.
 func TestRegression_RecoveryCodesKeyedAndBackwardCompatible(t *testing.T) {
 	newRegressionRedis(t)
-	require.NoError(t, CreateUser("hank", "Password123", "", false, ""))
+	require.NoError(t, CreateUser("hank", "Password123", "", false, "HANKSECRET"))
 	codes, err := GenerateRecoveryCodes("hank")
 	require.NoError(t, err)
 	require.Len(t, codes, recoveryCodeCount)
@@ -250,7 +252,7 @@ func TestRegression_RestampOnlyExistingSession(t *testing.T) {
 // the pending enrollment token's lifetime instead of expiring halfway.
 func TestRegression_EnrollmentSecretLivesAsLongAsEnrollment(t *testing.T) {
 	newRegressionRedis(t)
-	id := "enroll-ttl-token"
+	id := "enroll-ttl-token-0123456789abcdef"
 	_, err := EnrollmentSecretValue(id, "enroll-ttl-user", "0", "SECRET")
 	require.NoError(t, err)
 	assert.Greater(t, TokenDB.TTL(Ctx, "pending_setup_secret:"+id).Val(), 9*time.Minute)
@@ -355,4 +357,31 @@ func TestRegression_RedisRefreshIsThrottled(t *testing.T) {
 	TokenDB.Expire(Ctx, key, time.Minute)
 	RefreshSession("fresh", time.Hour)
 	assert.Equal(t, time.Hour, TokenDB.TTL(Ctx, key).Val(), "run-down session must be extended")
+}
+
+// invalidateSession, the managed-session revoke and restamp must treat a
+// rotated token as part of its family in Redis mode.
+func TestRegression_RedisInvalidateAndManagedRevokeEndFamily(t *testing.T) {
+	newRegressionRedis(t)
+	fields := map[string]interface{}{"status": "valid", "username": "inv-user", "ip": "203.0.113.9"}
+	require.NoError(t, StoreSession("i-old", "inv-user", "203.0.113.9", fields, time.Hour))
+	rotated, err := RotateSession("i-old", "i-new", "inv-user", "203.0.113.9", time.Now().Unix(), time.Hour, 30*time.Second)
+	require.NoError(t, err)
+	require.True(t, rotated)
+	require.ErrorIs(t, RestampSession("i-old", "2"), authstate.ErrNotFound)
+	TokenDB.Set(Ctx, "bypass_unlock:i-new", "x", time.Minute)
+	invalidateSession("i-old", "X-rauth-authtoken=i-old", map[string]string{"username": "inv-user", "ip": "203.0.113.9"}, "198.51.100.1")
+	assert.Zero(t, TokenDB.Exists(Ctx, "X-rauth-authtoken=i-old", "X-rauth-authtoken=i-new", "bypass_unlock:i-new").Val())
+
+	require.NoError(t, StoreSession("m-old", "inv-user", "203.0.113.9", fields, time.Hour))
+	rotated, err = RotateSession("m-old", "m-new", "inv-user", "203.0.113.9", time.Now().Unix(), time.Hour, 30*time.Second)
+	require.NoError(t, err)
+	require.True(t, rotated)
+	ok, err := RevokeManagedSession(Ctx, "m-old", "someone-else")
+	require.NoError(t, err)
+	assert.False(t, ok)
+	ok, err = RevokeManagedSession(Ctx, "m-old", "inv-user")
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Zero(t, TokenDB.Exists(Ctx, "X-rauth-authtoken=m-old", "X-rauth-authtoken=m-new").Val())
 }

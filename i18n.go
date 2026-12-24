@@ -5,6 +5,7 @@ package main
 var messages = map[string]map[string]string{ // #nosec G101 -- UI labels such as "Password", not credentials
 	"en": {
 		"signing_in_to":   "Signing in to",
+		"account_created": "Account created. Sign in with your new username.",
 		"username":        "Username",
 		"username_ph":     "Enter username",
 		"password":        "Password",
@@ -28,6 +29,7 @@ var messages = map[string]map[string]string{ // #nosec G101 -- UI labels such as
 	},
 	"de": { // #nosec G101 -- UI labels, not credentials
 		"signing_in_to":   "Anmeldung bei",
+		"account_created": "Konto erstellt. Melden Sie sich mit dem neuen Benutzernamen an.",
 		"username":        "Benutzername",
 		"username_ph":     "Benutzername eingeben",
 		"password":        "Passwort",

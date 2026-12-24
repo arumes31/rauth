@@ -28,7 +28,7 @@ type User struct {
 }
 
 // ErrUserNotFound reports that no account exists with the given name or UID.
-var ErrUserNotFound = errors.New("user not found")
+var ErrUserNotFound = userError("user not found")
 
 const userColumns = "username, password, email, groups, is_admin, totp_secret, COALESCE(uid::text, ''), created_at, login_notify"
 
@@ -51,7 +51,9 @@ func boolFlag(b bool) string {
 }
 
 func ListUsers() ([]User, error) {
-	rows, err := PG.Query(Ctx, "SELECT "+userColumns+" FROM users ORDER BY username")
+	ctx, cancel := dbCtx()
+	defer cancel()
+	rows, err := PG.Query(ctx, "SELECT "+userColumns+" FROM users ORDER BY username")
 	if err != nil {
 		return nil, err
 	}
@@ -70,25 +72,33 @@ func ListUsers() ([]User, error) {
 
 // GetUser reads a user record, returning ErrUserNotFound for unknown names.
 func GetUser(username string) (User, error) {
-	return scanUser(PG.QueryRow(Ctx, "SELECT "+userColumns+" FROM users WHERE username = $1", username))
+	ctx, cancel := dbCtx()
+	defer cancel()
+	return scanUser(PG.QueryRow(ctx, "SELECT "+userColumns+" FROM users WHERE username = $1", username))
 }
 
 // SetLoginNotify turns the sign-in notification email on or off for a user.
 func SetLoginNotify(username string, on bool) error {
-	_, err := PG.Exec(Ctx, "UPDATE users SET login_notify = $2 WHERE username = $1", username, on)
+	ctx, cancel := dbCtx()
+	defer cancel()
+	_, err := PG.Exec(ctx, "UPDATE users SET login_notify = $2 WHERE username = $1", username, on)
 	return err
 }
 
 // UserExists reports whether an account with the given name exists.
 func UserExists(username string) (bool, error) {
+	ctx, cancel := dbCtx()
+	defer cancel()
 	var exists bool
-	err := PG.QueryRow(Ctx, "SELECT EXISTS (SELECT 1 FROM users WHERE username = $1)", username).Scan(&exists)
+	err := PG.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM users WHERE username = $1)", username).Scan(&exists)
 	return exists, err
 }
 
 // UserIsAdmin reads the live admin flag. A missing account is not an admin.
 func UserIsAdmin(username string) (bool, error) {
-	return UserIsAdminContext(Ctx, username)
+	ctx, cancel := dbCtx()
+	defer cancel()
+	return UserIsAdminContext(ctx, username)
 }
 
 // UserIsAdminContext permits bounded ongoing stream authorization checks.
@@ -105,6 +115,8 @@ func UserIsAdminContext(ctx context.Context, username string) (bool, error) {
 // or encrypting anything. It is used to import existing records; new accounts
 // go through CreateUser.
 func PutUser(u User) error {
+	ctx, cancel := dbCtx()
+	defer cancel()
 	var uid any
 	if u.UID != "" {
 		parsed, err := uuid.Parse(u.UID)
@@ -117,7 +129,7 @@ func PutUser(u User) error {
 	if groups == "" {
 		groups = "default"
 	}
-	_, err := PG.Exec(Ctx, `INSERT INTO users (username, password, email, groups, is_admin, totp_secret, uid, created_at)
+	_, err := PG.Exec(ctx, `INSERT INTO users (username, password, email, groups, is_admin, totp_secret, uid, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		ON CONFLICT (username) DO UPDATE SET password = EXCLUDED.password, email = EXCLUDED.email,
 			groups = EXCLUDED.groups, is_admin = EXCLUDED.is_admin, totp_secret = EXCLUDED.totp_secret,
@@ -129,7 +141,9 @@ func PutUser(u User) error {
 // EnsureUserUIDs backfills UIDs for any legacy users created before UIDs
 // existed. Run once at startup so GetUser can remain read-only.
 func EnsureUserUIDs() {
-	tag, err := PG.Exec(Ctx, "UPDATE users SET uid = gen_random_uuid() WHERE uid IS NULL")
+	ctx, cancel := dbCtx()
+	defer cancel()
+	tag, err := PG.Exec(ctx, "UPDATE users SET uid = gen_random_uuid() WHERE uid IS NULL")
 	if err != nil {
 		slog.Error("EnsureUserUIDs: backfill failed", "error", err)
 		return
@@ -142,7 +156,9 @@ func EnsureUserUIDs() {
 // MigratePlaintextTOTPSecrets encrypts TOTP secrets stored by versions that
 // predate at-rest encryption, so a database dump no longer exposes them.
 func MigratePlaintextTOTPSecrets() {
-	rows, err := PG.Query(Ctx, "SELECT username, totp_secret FROM users WHERE totp_secret <> '' AND totp_secret NOT LIKE 'enc:%'")
+	ctx, cancel := dbCtx()
+	defer cancel()
+	rows, err := PG.Query(ctx, "SELECT username, totp_secret FROM users WHERE totp_secret <> '' AND totp_secret NOT LIKE 'enc:%' AND totp_secret NOT LIKE 'enc2:%'")
 	if err != nil {
 		slog.Error("MigratePlaintextTOTPSecrets: failed to list users", "error", err)
 		return
@@ -151,20 +167,28 @@ func MigratePlaintextTOTPSecrets() {
 	var pending []legacy
 	for rows.Next() {
 		var l legacy
-		if err := rows.Scan(&l.username, &l.secret); err == nil {
-			pending = append(pending, l)
+		if err := rows.Scan(&l.username, &l.secret); err != nil {
+			slog.Error("MigratePlaintextTOTPSecrets: failed to read user", "error", err)
+			continue
 		}
+		pending = append(pending, l)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		slog.Error("MigratePlaintextTOTPSecrets: failed to list users", "error", err)
+	}
 
 	for _, l := range pending {
-		encrypted, err := Encrypt2FASecret(l.secret, ServerSecret)
+		encrypted, err := Encrypt2FASecret(l.secret, ServerSecret, l.username)
 		if err != nil {
 			slog.Error("MigratePlaintextTOTPSecrets: encryption failed", "user", l.username, "error", err)
 			continue
 		}
 		// Only replace the exact plaintext read, so a concurrent change is never clobbered.
-		if _, err := PG.Exec(Ctx, "UPDATE users SET totp_secret = $3 WHERE username = $1 AND totp_secret = $2", l.username, l.secret, encrypted); err != nil {
+		updateCtx, updateCancel := dbCtx() // per user, so a large migration is not cut off
+		_, err = PG.Exec(updateCtx, "UPDATE users SET totp_secret = $3 WHERE username = $1 AND totp_secret = $2", l.username, l.secret, encrypted)
+		updateCancel()
+		if err != nil {
 			slog.Error("MigratePlaintextTOTPSecrets: write failed", "user", l.username, "error", err)
 			continue
 		}
@@ -172,15 +196,15 @@ func MigratePlaintextTOTPSecrets() {
 	}
 }
 
-// errUserExists is returned by CreateUser when the name is taken.
-var errUserExists = errors.New("user already exists")
+// ErrUserExists is returned by CreateUser when the name is taken.
+var ErrUserExists = userError("user already exists")
 
 func CreateUser(username, password, email string, isAdmin bool, twoFactor string) error {
 	hash, err := HashPassword(password)
 	if err != nil {
 		return err
 	}
-	encryptedSecret, err := Encrypt2FASecret(twoFactor, ServerSecret)
+	encryptedSecret, err := Encrypt2FASecret(twoFactor, ServerSecret, username)
 	if err != nil {
 		return err
 	}
@@ -190,14 +214,16 @@ func CreateUser(username, password, email string, isAdmin bool, twoFactor string
 	// cannot inherit them. The generation bump in the same transaction keeps
 	// sessions and pending tokens of an earlier account with this name dead.
 	_, err = RevokeAuth(username, func(tx pgx.Tx) error {
-		_, err := tx.Exec(Ctx, `INSERT INTO users (username, password, email, groups, is_admin, totp_secret, uid, created_at)
+		ctx, cancel := dbCtx()
+		defer cancel()
+		_, err := tx.Exec(ctx, `INSERT INTO users (username, password, email, groups, is_admin, totp_secret, uid, created_at)
 			VALUES ($1, $2, $3, 'default', $4, $5, $6, $7)`,
 			username, hash, email, isAdmin, encryptedSecret, uuid.New(), time.Now().Unix())
 		return err
 	})
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-		return errUserExists
+		return ErrUserExists
 	}
 	return err
 }
@@ -209,10 +235,12 @@ func DeleteUser(username string) error {
 	// removed by ON DELETE CASCADE. Audit entries are kept; profile views only
 	// show entries of the current account.
 	if _, err := RevokeAuth(username, func(tx pgx.Tx) error {
-		_, err := tx.Exec(Ctx, "DELETE FROM users WHERE username = $1", username)
-		return err
+		return updateExactlyOne(tx, "DELETE FROM users WHERE username = $1", username)
 	}); err != nil {
-		return err
+		if !errors.Is(err, ErrUserNotFound) {
+			return err
+		}
+		// Nothing deleted, so the rollback left auth_generations alone.
 	}
 	// A deleted user must not retain a usable session until token expiry.
 	_ = InvalidateUserSessions(username)
@@ -240,7 +268,9 @@ func UpgradePasswordHash(username, password, oldHash string) {
 	if err != nil {
 		return
 	}
-	if _, err := PG.Exec(Ctx, "UPDATE users SET password = $3 WHERE username = $1 AND password = $2", username, oldHash, hash); err != nil {
+	ctx, cancel := dbCtx()
+	defer cancel()
+	if _, err := PG.Exec(ctx, "UPDATE users SET password = $3 WHERE username = $1 AND password = $2", username, oldHash, hash); err != nil {
 		slog.Error("Failed to upgrade password hash cost", "user", username, "error", err)
 	}
 }
@@ -248,7 +278,9 @@ func UpgradePasswordHash(username, password, oldHash string) {
 // updateExactlyOne runs an UPDATE of one users row, reporting ErrUserNotFound
 // when the account is gone.
 func updateExactlyOne(tx pgx.Tx, sql string, args ...any) error {
-	tag, err := tx.Exec(Ctx, sql, args...)
+	ctx, cancel := dbCtx()
+	defer cancel()
+	tag, err := tx.Exec(ctx, sql, args...)
 	if err != nil {
 		return err
 	}
@@ -280,19 +312,53 @@ func UpdateUser(username string, updates map[string]interface{}) error {
 			return fmt.Errorf("unknown user field %q", field)
 		}
 		if col == "is_admin" {
-			value = fmt.Sprint(value) == "1"
+			value = value == true || fmt.Sprint(value) == "1"
 		}
 		args = append(args, value)
 		sets = append(sets, fmt.Sprintf("%s = $%d", col, len(args)))
 	}
-	tag, err := PG.Exec(Ctx, "UPDATE users SET "+strings.Join(sets, ", ")+" WHERE username = $1", args...)
-	if err != nil {
+	ctx, cancel := dbCtx()
+	defer cancel()
+	query := "UPDATE users SET " + strings.Join(sets, ", ") + " WHERE username = $1"
+	_, admin := updates["is_admin"]
+	_, groups := updates["groups"]
+	if !admin && !groups {
+		tag, err := PG.Exec(ctx, query, args...)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrUserNotFound
+		}
+		return nil
+	}
+	// Sessions carry the admin flag and groups stamped at login, so a change
+	// revokes them in the same transaction: a demoted admin must sign in again.
+	// The generation row is locked first, in the same order as RevokeAuth.
+	return pgx.BeginFunc(ctx, PG, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "INSERT INTO auth_generations (username, gen) VALUES ($1, 0) ON CONFLICT (username) DO NOTHING", username); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "SELECT 1 FROM auth_generations WHERE username = $1 FOR UPDATE", username); err != nil {
+			return err
+		}
+		const authz = "SELECT is_admin::text || '|' || groups FROM users WHERE username = $1"
+		var before, after string
+		if err := tx.QueryRow(ctx, authz+" FOR UPDATE", username).Scan(&before); err != nil {
+			if isNoRows(err) {
+				return ErrUserNotFound
+			}
+			return err
+		}
+		if _, err := tx.Exec(ctx, query, args...); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, authz, username).Scan(&after); err != nil || before == after {
+			return err
+		}
+		_, err := tx.Exec(ctx, "UPDATE auth_generations SET gen = gen + 1 WHERE username = $1", username)
 		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrUserNotFound
-	}
-	return nil
+	})
 }
 
 // GetUsernameByUID resolves a WebAuthn user handle, given either as the UUID
@@ -308,8 +374,10 @@ func GetUsernameByUID(uid string) (string, error) {
 			return "", ErrUserNotFound
 		}
 	}
+	ctx, cancel := dbCtx()
+	defer cancel()
 	var username string
-	err = PG.QueryRow(Ctx, "SELECT username FROM users WHERE uid = $1", id).Scan(&username)
+	err = PG.QueryRow(ctx, "SELECT username FROM users WHERE uid = $1", id).Scan(&username)
 	if isNoRows(err) {
 		return "", ErrUserNotFound
 	}

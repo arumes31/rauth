@@ -51,8 +51,8 @@ func (c *PostgresCounters) add(ctx context.Context, h []byte, ttl time.Duration,
 	defer cancel()
 	var count int64
 	err := c.s.pool.QueryRow(ctx, `INSERT INTO auth_security_counters(key_hash,count,expires_at) VALUES($1,$3,clock_timestamp()+make_interval(secs=>$2))
-  ON CONFLICT(key_hash) DO UPDATE SET count=CASE WHEN auth_security_counters.expires_at<=clock_timestamp() THEN $3 ELSE LEAST(auth_security_counters.count+$3,$4) END,
-  expires_at=CASE WHEN auth_security_counters.expires_at<=clock_timestamp() THEN EXCLUDED.expires_at ELSE auth_security_counters.expires_at END RETURNING count`, h, ttl.Seconds(), n, int64(counterCap)).Scan(&count)
+  ON CONFLICT(key_hash) DO UPDATE SET count=CASE WHEN auth_security_counters.expires_at<=EXCLUDED.expires_at-make_interval(secs=>$2) THEN $3 ELSE LEAST(auth_security_counters.count+$3,$4) END,
+  expires_at=CASE WHEN auth_security_counters.expires_at<=EXCLUDED.expires_at-make_interval(secs=>$2) THEN EXCLUDED.expires_at ELSE auth_security_counters.expires_at END RETURNING count`, h, ttl.Seconds(), n, int64(counterCap)).Scan(&count)
 	return count, err
 }
 

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"rauth/internal/authstate"
 )
 
 // totpReplayWindow is how long a consumed TOTP code is remembered. It comfortably
@@ -56,20 +57,13 @@ func TOTPCodeReused(username, code string) bool {
 // therefore neither overwrite an enrolled TOTP, resurrect a deleted account,
 // nor land after a credential reset revoked it.
 func SetSecondFactorIfUnset(username, encryptedSecret, gen string) (bool, error) {
-	stored := false
 	err := pgx.BeginFunc(Ctx, PG, func(tx pgx.Tx) error {
-		current, err := lockAuthGeneration(tx, username, gen)
-		if err != nil || !current {
-			return err
-		}
-		tag, err := tx.Exec(Ctx, "UPDATE users SET totp_secret = $2 WHERE username = $1 AND totp_secret = ''", username, encryptedSecret)
-		if err != nil {
-			return err
-		}
-		stored = tag.RowsAffected() == 1
-		return nil
+		return enrollTOTP(Ctx, tx, username, gen, encryptedSecret)
 	})
-	return stored && err == nil, err
+	if errors.Is(err, errEnrollmentIneligible) || errors.Is(err, authstate.ErrStaleGeneration) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // DisableTOTP removes a user's TOTP secret and recovery codes and revokes
@@ -171,6 +165,15 @@ func GenerateRecoveryCodes(username string) ([]string, error) {
 	}
 
 	err := pgx.BeginFunc(Ctx, PG, func(tx pgx.Tx) error {
+		// Codes belong to an enrolled TOTP; the shared lock keeps a concurrent
+		// DisableTOTP from leaving a fresh batch behind.
+		var one int
+		if err := tx.QueryRow(Ctx, "SELECT 1 FROM users WHERE username = $1 AND totp_secret <> '' FOR SHARE", username).Scan(&one); err != nil {
+			if isNoRows(err) {
+				return ErrTOTPNotEnabled
+			}
+			return err
+		}
 		if _, err := tx.Exec(Ctx, "DELETE FROM recovery_codes WHERE username = $1", username); err != nil {
 			return err
 		}
@@ -183,6 +186,9 @@ func GenerateRecoveryCodes(username string) ([]string, error) {
 	return codes, nil
 }
 
+// ErrTOTPNotEnabled reports that the user has no TOTP secret.
+var ErrTOTPNotEnabled = errors.New("TOTP is not enabled")
+
 // ConsumeRecoveryCode atomically validates and consumes a recovery code,
 // returning true only if it was present (and is now removed).
 func ConsumeRecoveryCode(username, code string) bool {
@@ -194,6 +200,7 @@ func ConsumeRecoveryCode(username, code string) bool {
 	tag, err := PG.Exec(Ctx, "DELETE FROM recovery_codes WHERE username = $1 AND code_hash IN ($2, $3)",
 		username, hashRecoveryCode(code), legacyHashRecoveryCode(code))
 	if err != nil {
+		slog.Error("Failed to consume recovery code", "user", username, "error", err)
 		return false
 	}
 	return tag.RowsAffected() > 0
@@ -203,6 +210,7 @@ func ConsumeRecoveryCode(username, code string) bool {
 func CountRecoveryCodes(username string) int64 {
 	var n int64
 	if err := PG.QueryRow(Ctx, "SELECT count(*) FROM recovery_codes WHERE username = $1", username).Scan(&n); err != nil {
+		slog.Error("Failed to count recovery codes", "user", username, "error", err)
 		return 0
 	}
 	return n

@@ -9,7 +9,8 @@ document.addEventListener('DOMContentLoaded', () => {
         canvas.height = window.innerHeight;
     }
     resize();
-    window.addEventListener('resize', resize);
+    // Recompute the columns too, so a wider window is filled.
+    window.addEventListener('resize', () => { resize(); initDrops(); });
 
     const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@#$%^&*';
     const fontSize = 14;

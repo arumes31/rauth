@@ -27,7 +27,7 @@ func (k ArtifactKind) valid() bool {
 	}
 	return false
 }
-func (k ArtifactKind) ownerRequired() bool {
+func (k ArtifactKind) OwnerRequired() bool {
 	return k == Pending2FA || k == PendingEnrollment || k == EnrollmentSecret || k == PasskeyRegistration
 }
 
@@ -69,7 +69,7 @@ func (a *PostgresArtifacts) Put(ctx context.Context, kind ArtifactKind, id strin
 	if kind == Invitation {
 		limit = 7 * 24 * time.Hour
 	}
-	if ttl < time.Second || ttl > limit || len(value.Data) > 65500 || value.Generation < 0 || kind.ownerRequired() && value.Username == "" {
+	if ttl < time.Second || ttl > limit || len(value.Data) > 65500 || value.Generation < 0 || kind.OwnerRequired() && value.Username == "" {
 		return errors.New("invalid challenge parameters")
 	}
 	key, body, err := a.s.keys.sealFor("rauth-artifact-v1:"+string(kind), hash, value.Data)

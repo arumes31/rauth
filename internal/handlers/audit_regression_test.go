@@ -108,7 +108,7 @@ func TestRegression_CompleteSetupDoesNotOverwriteEnrolledTOTP(t *testing.T) {
 	core.TokenDB.Set(core.Ctx, "pending_setup_secret:"+setupToken, attackerSecret, 5*time.Minute)
 
 	// Victim enrolls their own TOTP in the meantime.
-	victimEnc, _ := core.Encrypt2FASecret("KRSXG5CTMVRXEZLU", cfg.ServerSecret)
+	victimEnc, _ := core.Encrypt2FASecret("KRSXG5CTMVRXEZLU", cfg.ServerSecret, "alice")
 	seedUserFields(t, "alice", map[string]interface{}{"2fa_secret": victimEnc})
 
 	code, _ := totp.GenerateCode(attackerSecret, time.Now())

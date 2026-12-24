@@ -16,16 +16,22 @@ export function initCluster() {
  const members = panel.querySelector('[data-cluster-members]');
  const nodes = panel.querySelector('[data-cluster-nodes]');
  const events = panel.querySelector('[data-cluster-events]');
- let loading = false;
- async function refresh() {
-  if (loading || document.hidden) return;
+ let loading = false, stopped = false, timer;
+ // Poll only while this section is shown and the session is alive.
+ const section = panel.closest?.('[data-panel]') || panel;
+ const shown = () => !document.hidden && !section.hidden;
+ const stop = () => { stopped = true; clearInterval(timer); };
+ async function refresh(force) {
+  if (stopped || loading || (force !== true && !shown())) return;
   loading = true;
+  const controller = new AbortController(); const abortTimer = setTimeout(() => controller.abort(), 8000);
   try {
-   const response = await fetch('/rauthmgmt/stats/operations', { credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: { Accept: 'application/json' } });
+   const response = await fetch('/rauthmgmt/stats/operations', { credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: controller.signal, headers: { Accept: 'application/json' } });
+   if (response.status === 401 || response.status === 403) { stop(); summary.textContent = 'Administrator access ended. Sign in again.'; return; }
    if (!response.ok) throw new Error('unavailable');
    const data = await response.json();
    const ha = data.ha_observation && typeof data.ha_observation === 'object' ? data.ha_observation : null;
-   if (!ha || !ha.configured) { summary.textContent = 'No HA observation source is configured on this node.'; message(members, 5, 'Not configured.'); }
+   if (!ha || !ha.configured) { summary.textContent = 'No HA observation source is configured on this node.'; message(members, 5, 'Not configured.'); message(events, 4, 'Not configured.'); }
    else {
     summary.textContent = ha.available ? `State ${ha.state} · Quorum ${ha.quorum_available ? 'available' : 'lost'} (${ha.healthy_voters}/3 voters)` : 'Current HA status is unknown; last observation shown.';
     members.replaceChildren();
@@ -51,8 +57,10 @@ export function initCluster() {
    if (!nodes.children.length) message(nodes, 3, data.policy_unavailable ? 'Node reports unavailable.' : 'No policy nodes.');
   } catch (_) {
    summary.textContent = 'Unable to read cluster status.';
-  } finally { loading = false; }
+  } finally { clearTimeout(abortTimer); loading = false; }
  }
- panel.querySelector('[data-cluster-refresh]').addEventListener('click', refresh);
- refresh(); setInterval(refresh, 5000);
+ panel.querySelector('[data-cluster-refresh]').addEventListener('click', () => refresh(true));
+ document.addEventListener('rauth:session-ended', stop);
+ globalThis.addEventListener?.('pagehide', stop);
+ refresh(); timer = setInterval(refresh, 5000);
 }

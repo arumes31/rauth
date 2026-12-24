@@ -1,8 +1,6 @@
 package core
 
 import (
-	"errors"
-	"fmt"
 	"net"
 	"net/netip"
 	"sort"
@@ -51,7 +49,7 @@ func (p RulePolicy) NeedsSchemaV2() bool {
 	return p.RequirePasskey || p.WindowStart != "" || p.WindowEnd != "" || p.WindowZone != "" || p.DryRun
 }
 
-var errPasskeyPublic = errors.New("a passkey requirement needs a Login required rule: Public rules allow anonymous access")
+var errPasskeyPublic = userError("a passkey requirement needs a Login required rule: Public rules allow anonymous access")
 
 // ValidateRuleAction rejects policy fields that contradict the rule's action.
 func ValidateRuleAction(action string, p RulePolicy) error {
@@ -93,10 +91,10 @@ func NormalizeRulePolicy(p RulePolicy) (RulePolicy, error) {
 		p.CountryMode = CountryAll
 	}
 	if p.CountryMode != CountryAll && p.CountryMode != CountrySelected {
-		return RulePolicy{}, errors.New("country mode must be all or selected")
+		return RulePolicy{}, userError("country mode must be all or selected")
 	}
 	if len(p.AllowedCountries) > len(policyCountries) {
-		return RulePolicy{}, errors.New("too many selected countries")
+		return RulePolicy{}, userError("too many selected countries")
 	}
 	selected := map[string]bool{}
 	for _, raw := range p.AllowedCountries {
@@ -109,14 +107,14 @@ func NormalizeRulePolicy(p RulePolicy) (RulePolicy, error) {
 			}
 		}
 		if !valid {
-			return RulePolicy{}, fmt.Errorf("invalid country code %q", raw)
+			return RulePolicy{}, userErrorf("invalid country code %q", raw)
 		}
 		selected[code] = true
 	}
 	p.AllowedCountries = nil
 	if p.CountryMode == CountrySelected {
 		if len(selected) == 0 {
-			return RulePolicy{}, errors.New("select at least one allowed country")
+			return RulePolicy{}, userError("select at least one allowed country")
 		}
 		for code := range selected {
 			p.AllowedCountries = append(p.AllowedCountries, code)

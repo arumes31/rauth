@@ -42,3 +42,9 @@ test('only explicit server confirmation shows success; failed refresh clears old
 test('legacy page without cluster panel makes no status request', async t => {
  setup(t); globalThis.document.querySelector = () => null; globalThis.fetch = async () => assert.fail('legacy status fetch'); initPolicySync(); await settle();
 });
+test('a 401 stops polling', async t => {
+ const f = setup(t); let calls = 0;
+ globalThis.fetch = async () => { calls++; return { ok: false, status: 401, json: async () => ({}) }; };
+ initPolicySync(); await settle(); assert.equal(calls, 1); assert.match(f.elements.summary.textContent, /access ended/);
+ f.poll(); await settle(); assert.equal(calls, 1);
+});

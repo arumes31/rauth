@@ -1,13 +1,12 @@
 package core
 
 import (
-	"errors"
 	"strings"
 	"sync"
 	"time"
 )
 
-var errWindow = errors.New("time window must be HH:MM-HH:MM with different start and end and a valid IANA time zone")
+var errWindow = userError("time window must be HH:MM-HH:MM with different start and end and a valid IANA time zone")
 
 // parseClock returns minutes after midnight for a canonical "HH:MM".
 func parseClock(raw string) (int, bool) {

@@ -151,7 +151,7 @@ func TestLiveFeedAccessEndsAfterSessionOrAdminRevocation(t *testing.T) {
 			case "session":
 				require.NoError(t, core.TokenDB.Del(core.Ctx, "X-rauth-authtoken=feed-session").Err())
 			case "admin":
-				require.NoError(t, core.UpdateUser("feedadmin", map[string]interface{}{"is_admin": "0"}))
+				setAdminFlagOutOfBand(t, "feedadmin", false)
 			case "generation":
 				_, err := core.BumpAuthGeneration("feedadmin")
 				require.NoError(t, err)
@@ -176,7 +176,7 @@ func TestLiveFeedRequiresLiveAdministratorSession(t *testing.T) {
 	resp := openFeed(t, srv, nil, "")
 	assert.Equal(t, http.StatusFound, resp.StatusCode)
 	require.NoError(t, resp.Body.Close())
-	require.NoError(t, core.UpdateUser("feedadmin", map[string]interface{}{"is_admin": "0"}))
+	setAdminFlagOutOfBand(t, "feedadmin", false)
 	resp = openFeed(t, srv, cookie, "")
 	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
 	require.NoError(t, resp.Body.Close())

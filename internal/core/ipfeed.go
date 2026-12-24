@@ -22,9 +22,9 @@ import (
 
 const policyMutationLockID int64 = 0x726175746670
 
-var ErrIPFeedNotFound = errors.New("IP feed not found")
-var ErrIPFeedInUse = errors.New("remove this feed from its URL rules before disabling or deleting it")
-var ErrIPFeedBusy = errors.New("feed refresh is already running")
+var ErrIPFeedNotFound = userError("IP feed not found")
+var ErrIPFeedInUse = userError("remove this feed from its URL rules before disabling or deleting it")
+var ErrIPFeedBusy = userError("feed refresh is already running")
 
 type IPFeed struct {
 	ID             string
@@ -57,11 +57,18 @@ func (f IPFeed) Stale() bool {
 	return f.LastSuccess > 0 && time.Now().Unix()-f.LastSuccess > int64(f.RefreshMinutes*120)
 }
 func policyMutation(ctx context.Context, fn func(pgx.Tx) error) error {
+	return policyMutationIf(ctx, func(tx pgx.Tx) (bool, error) { return true, fn(tx) })
+}
+
+// policyMutationIf bumps the policy source revision only when fn reports a
+// policy change, so no-op work does not trigger a republish.
+func policyMutationIf(ctx context.Context, fn func(pgx.Tx) (bool, error)) error {
 	return pgx.BeginFunc(ctx, PG, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", policyMutationLockID); err != nil {
 			return err
 		}
-		if err := fn(tx); err != nil {
+		changed, err := fn(tx)
+		if err != nil || !changed {
 			return err
 		}
 		tag, err := tx.Exec(ctx, "UPDATE cluster_policy_source_state SET revision=revision+1 WHERE singleton")
@@ -131,14 +138,14 @@ func ListIPFeeds(ctx context.Context) ([]IPFeed, error) {
 func validateFeedInput(name, source string, minutes int) (string, string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 120 || strings.ContainsAny(name, "\r\n\x00") {
-		return "", "", errors.New("feed name must contain 1 to 120 characters")
+		return "", "", userError("feed name must contain 1 to 120 characters")
 	}
 	u, err := validateFeedURL(source)
 	if err != nil {
 		return "", "", err
 	}
 	if minutes < 15 || minutes > 1440 {
-		return "", "", errors.New("refresh interval must be 15 to 1440 minutes")
+		return "", "", userError("refresh interval must be 15 to 1440 minutes")
 	}
 	return name, u.String(), nil
 }
@@ -154,7 +161,7 @@ func AddIPFeed(ctx context.Context, name, source string, minutes int, admin stri
 			return err
 		}
 		if count >= MaxIPFeeds {
-			return errors.New("maximum number of IP feeds reached")
+			return userError("maximum number of IP feeds reached")
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO ip_feeds(id,name,source_url,refresh_minutes,created_by,created_at,updated_by,updated_at) VALUES($1,$2,$3,$4,$5,$6,$5,$6)`, f.ID, name, source, minutes, admin, time.Now().Unix())
 		return err
@@ -179,7 +186,7 @@ func UpdateIPFeed(ctx context.Context, id, name, source string, minutes int, ena
 			return errWAFPresetFeed
 		}
 		if old.IsDefault() && (!enabled || source != DefaultIPFeedURL) {
-			return errors.New("the built-in default feed must remain enabled at its configured source")
+			return userError("the built-in default feed must remain enabled at its configured source")
 		}
 		name, source, err = validateFeedInput(name, source, minutes)
 		if err != nil {
@@ -191,7 +198,7 @@ func UpdateIPFeed(ctx context.Context, id, name, source string, minutes int, ena
 				return err
 			}
 			if total+old.EntryCount > MaxWorkerFeedPrefixes {
-				return errors.New("combined feed prefix limit exceeded")
+				return userError("combined feed prefix limit exceeded")
 			}
 		}
 		if !enabled {
@@ -224,7 +231,7 @@ func DeleteIPFeed(ctx context.Context, id string) error {
 	}
 	id = parsed.String()
 	if id == DefaultIPFeedID {
-		return errors.New("the built-in default feed cannot be deleted")
+		return userError("the built-in default feed cannot be deleted")
 	}
 	if wafFeedPreset(id) {
 		return errWAFPresetFeed
@@ -270,12 +277,12 @@ func syncRuleFeedReferences(ctx context.Context, tx pgx.Tx, rule string, ids []s
 		var ready bool
 		if err := tx.QueryRow(ctx, "SELECT enabled AND active_version>0 FROM ip_feeds WHERE id=$1 FOR SHARE", id).Scan(&ready); err != nil {
 			if isNoRows(err) {
-				return errors.New("selected feed does not exist")
+				return userError("selected feed does not exist")
 			}
 			return err
 		}
 		if !ready {
-			return errors.New("selected feed must be enabled and successfully refreshed first")
+			return userError("selected feed must be enabled and successfully refreshed first")
 		}
 		if _, err := tx.Exec(ctx, "INSERT INTO bypass_rule_feeds(rule,feed_id) VALUES($1,$2)", rule, id); err != nil {
 			return err
@@ -344,7 +351,7 @@ func ReloadIPFeeds(ctx context.Context) error {
 		}
 		total += index.count
 		if total > MaxWorkerFeedPrefixes {
-			return errors.New("combined feed prefix limit exceeded")
+			return userError("combined feed prefix limit exceeded")
 		}
 		next.indexes[f.ID] = index
 		next.versions[f.ID] = f.Version
@@ -379,7 +386,7 @@ func refreshIPFeed(ctx context.Context, id string, options FeedRefreshOptions, c
 		return err
 	}
 	if !f.Enabled {
-		return errors.New("enable the feed before refreshing")
+		return userError("enable the feed before refreshing")
 	}
 	lease := uuid.NewString()
 	now := time.Now().Unix()
@@ -421,50 +428,51 @@ func refreshIPFeed(ctx context.Context, id string, options FeedRefreshOptions, c
 		}
 	}
 	if f.EntryCount > 0 && index.count*2 < f.EntryCount && !options.AcceptLargeDrop && (index.count != 0 || !options.AcceptEmpty) {
-		return errors.New("feed lost over half its entries; explicit acceptance required")
+		return userError("feed lost over half its entries; explicit acceptance required")
 	}
 	checksum := sha256.Sum256(normalized)
 	digest := hex.EncodeToString(checksum[:])
-	err = policyMutation(ctx, func(tx pgx.Tx) error {
+	err = policyMutationIf(ctx, func(tx pgx.Tx) (bool, error) {
 		current, err := readFeed(tx.QueryRow(ctx, "SELECT "+feedColumns+" FROM ip_feeds WHERE id=$1 FOR UPDATE", id))
 		if err != nil {
-			return err
+			return false, err
 		}
 		if current.Revision != f.Revision || !current.Enabled {
-			return errors.New("feed was edited during refresh; retry")
+			return false, userError("feed was edited during refresh; retry")
 		}
 		var token string
 		if err := tx.QueryRow(ctx, "SELECT COALESCE(lease_token::text,'') FROM ip_feeds WHERE id=$1", id).Scan(&token); err != nil {
-			return err
+			return false, err
 		}
 		if token != lease {
-			return errors.New("feed refresh lease expired")
+			return false, errors.New("feed refresh lease expired")
 		}
 		var total int
 		if err := tx.QueryRow(ctx, "SELECT COALESCE(sum(entry_count),0) FROM ip_feeds WHERE enabled AND id<>$1", id).Scan(&total); err != nil {
-			return err
+			return false, err
 		}
 		if total+index.count > MaxWorkerFeedPrefixes {
-			return errors.New("combined feed prefix limit exceeded")
+			return false, userError("combined feed prefix limit exceeded")
 		}
 		version := current.Version
 		previous := ""
 		if version > 0 {
 			if err := tx.QueryRow(ctx, "SELECT checksum FROM ip_feed_versions WHERE feed_id=$1 AND version=$2", id, version).Scan(&previous); err != nil {
-				return err
+				return false, err
 			}
 		}
-		if digest != previous {
+		changed := digest != previous
+		if changed {
 			version++
 			if _, err := tx.Exec(ctx, "INSERT INTO ip_feed_versions(feed_id,version,checksum,payload,created_at) VALUES($1,$2,$3,$4,$5)", id, version, digest, normalized, now); err != nil {
-				return err
+				return false, err
 			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE ip_feeds SET active_version=$2,entry_count=$3,last_success=$4,last_error='' WHERE id=$1`, id, version, index.count, now); err != nil {
-			return err
+			return false, err
 		}
 		_, err = tx.Exec(ctx, "DELETE FROM ip_feed_versions WHERE feed_id=$1 AND version<$2", id, version-2)
-		return err
+		return changed, err
 	})
 	if err != nil {
 		return err
@@ -473,13 +481,13 @@ func refreshIPFeed(ctx context.Context, id string, options FeedRefreshOptions, c
 }
 func normalizeFeedIDs(ids []string) ([]string, error) {
 	if len(ids) > MaxIPFeeds {
-		return nil, errors.New("too many attached feeds")
+		return nil, userError("too many attached feeds")
 	}
 	seen := map[string]bool{}
 	for _, id := range ids {
 		parsed, err := uuid.Parse(id)
 		if err != nil {
-			return nil, errors.New("invalid feed ID")
+			return nil, userError("invalid feed ID")
 		}
 		seen[parsed.String()] = true
 	}

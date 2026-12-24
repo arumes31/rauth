@@ -113,12 +113,20 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	if err != nil {
 		return err
 	}
-	defer conn.Release()
-
 	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", migrationLockID); err != nil {
+		conn.Release()
 		return err
 	}
-	defer func() { _, _ = conn.Exec(context.Background(), "SELECT pg_advisory_unlock($1)", migrationLockID) }()
+	defer func() {
+		unlockCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if _, err := conn.Exec(unlockCtx, "SELECT pg_advisory_unlock($1)", migrationLockID); err != nil {
+			// A session lock still held must not return to the pool.
+			slog.Warn("Migration advisory unlock failed; closing connection", "error", err)
+			_ = conn.Conn().Close(unlockCtx)
+		}
+		conn.Release()
+	}()
 
 	if _, err := conn.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version    integer PRIMARY KEY,
@@ -138,6 +146,9 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		version, err := strconv.Atoi(strings.SplitN(name, "_", 2)[0])
 		if err != nil {
 			return fmt.Errorf("migration %s: name must start with a version number", name)
+		}
+		if version <= 0 {
+			return fmt.Errorf("migration %s: version must be positive", name)
 		}
 		var applied bool
 		if err := conn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)", version).Scan(&applied); err != nil {
@@ -170,27 +181,35 @@ func isNoRows(err error) bool {
 	return errors.Is(err, pgx.ErrNoRows)
 }
 
-// SQL authentication may only use verified TLS and writable-primary connections.
-// Deployment additionally routes through fenced, leader-aware endpoints that
-// terminate existing connections when a leader is withdrawn.
-func configureAuthStateDatabase(cfg *Config, poolCfg *pgxpool.Config) error {
+// validateAuthStateDatabase checks only TLS verification and reports whether
+// SQL auth state is active. pool.Config() returns a copy, so a built pool can
+// be validated here but never gains AfterConnect afterwards.
+func validateAuthStateDatabase(cfg *Config, poolCfg *pgxpool.Config) (bool, error) {
 	mode, err := configuredAuthStateMode(cfg)
-	if err != nil {
-		return err
-	}
-	if mode != "postgres" {
-		return nil
+	if err != nil || mode != "postgres" {
+		return false, err
 	}
 	verified := func(config *tls.Config) bool {
 		return config != nil && !config.InsecureSkipVerify && config.ServerName != ""
 	}
 	if !verified(poolCfg.ConnConfig.TLSConfig) {
-		return errors.New("SQL authentication requires PostgreSQL TLS hostname verification (sslmode=verify-full)")
+		return false, errors.New("SQL authentication requires PostgreSQL TLS hostname verification (sslmode=verify-full)")
 	}
 	for _, fallback := range poolCfg.ConnConfig.Fallbacks {
 		if !verified(fallback.TLSConfig) {
-			return errors.New("SQL authentication prohibits unverified PostgreSQL fallback connections")
+			return false, errors.New("SQL authentication prohibits unverified PostgreSQL fallback connections")
 		}
+	}
+	return true, nil
+}
+
+// SQL authentication may only use verified TLS and writable-primary connections.
+// Deployment additionally routes through fenced, leader-aware endpoints that
+// terminate existing connections when a leader is withdrawn.
+func configureAuthStateDatabase(cfg *Config, poolCfg *pgxpool.Config) error {
+	postgres, err := validateAuthStateDatabase(cfg, poolCfg)
+	if err != nil || !postgres {
+		return err
 	}
 	poolCfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
 		// Pool constructors outlive request cancellation; ConnectTimeout ends
@@ -207,4 +226,12 @@ func configureAuthStateDatabase(cfg *Config, poolCfg *pgxpool.Config) error {
 		return nil
 	}
 	return nil
+}
+
+// dbQueryTimeout bounds request-path SQL calls that have no caller context.
+const dbQueryTimeout = 10 * time.Second
+
+// dbCtx derives a bounded context from Ctx for one SQL call or transaction.
+func dbCtx() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(Ctx, dbQueryTimeout)
 }

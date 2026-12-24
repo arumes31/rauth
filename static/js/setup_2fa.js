@@ -45,17 +45,17 @@ document.getElementById('setup-passkey')?.addEventListener('click', async (e) =>
     msg.className = 'extra-small mt-2 text-muted';
     msg.textContent = 'Waiting for your passkey…';
     try {
-        const begin = await fetch('/rauthsetup2fa/passkey/begin', { method: 'POST', headers: { 'X-CSRF-Token': csrf } });
-        if (!begin.ok) throw new Error((await begin.json().catch(() => ({}))).message || 'Could not start passkey setup');
+        const begin = await fetch('/rauthsetup2fa/passkey/begin', { method: 'POST', headers: { 'Accept': 'application/json', 'X-CSRF-Token': csrf } });
+        if (!begin.ok) { const j = await begin.json().catch(() => ({})); throw new Error(j.error || j.message || 'Could not start passkey setup'); }
         const optionsJSON = await begin.json();
         const attestation = await SimpleWebAuthnBrowser.startRegistration({ optionsJSON });
         const finish = await fetch('/rauthsetup2fa/passkey/finish' + q, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+            headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
             body: JSON.stringify(attestation)
         });
         const result = await finish.json().catch(() => ({}));
-        if (!finish.ok) throw new Error(result.message || 'Passkey setup failed');
+        if (!finish.ok) throw new Error(result.error || result.message || 'Passkey setup failed');
         submitting = true;
         window.location.href = result.redirect || '/rauthprofile';
     } catch (err) {

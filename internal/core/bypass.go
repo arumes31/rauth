@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -86,13 +85,13 @@ const maxBypassRules = 200
 const maxBypassNote = 200
 
 var (
-	errBypassEmpty    = errors.New("rule is empty")
-	errBypassHost     = errors.New("invalid host: use a hostname like app.example.com or *.example.com (no scheme or port)")
-	errBypassPath     = errors.New("invalid path: must start with /, may only end in /*, and must not contain '..', '.', '%', '\\', ';', '?', '#' or other '*'")
-	errBypassAction   = errors.New("invalid action: must be allow or deny")
-	errBypassTooMany  = fmt.Errorf("too many rules (maximum %d)", maxBypassRules)
-	errBypassExists   = errors.New("a rule for this host and path already exists; edit it instead")
-	ErrBypassNotFound = errors.New("rule not found (rules from AUTH_BYPASS_RULES can only be changed in the environment)")
+	errBypassEmpty    = userError("rule is empty")
+	errBypassHost     = userError("invalid host: use a hostname like app.example.com or *.example.com (no scheme or port)")
+	errBypassPath     = userError("invalid path: must start with /, may only end in /*, and must not contain '..', '.', '%', '\\', ';', '?', '#' or other '*'")
+	errBypassAction   = userError("invalid action: must be allow or deny")
+	errBypassTooMany  = userErrorf("too many rules (maximum %d)", maxBypassRules)
+	ErrBypassExists   = userError("a rule for this host and path already exists; edit it instead")
+	ErrBypassNotFound = userError("rule not found (rules from AUTH_BYPASS_RULES can only be changed in the environment)")
 )
 
 // ParseBypassRule validates and normalizes a rule such as "web.example.com/webhook".
@@ -444,25 +443,61 @@ func ListBypassRules() []BypassRule {
 // SetEnvBypassRules parses AUTH_BYPASS_RULES; invalid entries are logged and
 // skipped (fail closed).
 func SetEnvBypassRules(raw []string) {
-	var rules []BypassRule
-	for _, s := range raw {
-		r, err := ParseBypassRule(s)
-		if err != nil {
-			slog.Error("Ignoring invalid AUTH_BYPASS_RULES entry", "rule", s, "error", err)
-			continue
+	rules, errs := parseEnvBypassRules(raw)
+	for _, err := range errs {
+		slog.Error("Ignoring invalid AUTH_BYPASS_RULES entry", "error", err)
+	}
+	for i := range rules {
+		rules[i].Source = "env"
+		if rules[i].Allows() && defaultFeedRequired() {
+			rules[i].DefaultFeedConfigured = true
+			rules[i].BlockedFeedIDs = appendFeedID(rules[i].BlockedFeedIDs, DefaultIPFeedID)
 		}
-		r.Source = "env"
-		if r.Allows() && defaultFeedRequired() {
-			r.DefaultFeedConfigured = true
-			r.BlockedFeedIDs = appendFeedID(r.BlockedFeedIDs, DefaultIPFeedID)
-		}
-		rules = append(rules, r)
 	}
 	cur := activeBypass.Load()
 	activeBypass.Store(&bypassSet{env: rules, ui: cur.ui})
 	if len(rules) > 0 {
 		slog.Warn("Auth bypass rules from AUTH_BYPASS_RULES are active; matching requests skip authentication", "rules", ruleTexts(rules))
 	}
+}
+
+// parseEnvBypassRules parses AUTH_BYPASS_RULES for both the standalone set
+// and the cluster policy capture. Duplicate rule texts collapse to one rule,
+// deny winning, in first-seen order. Invalid entries are returned as errors.
+func parseEnvBypassRules(raw []string) ([]BypassRule, []error) {
+	var rules []BypassRule
+	var errs []error
+	index := map[string]int{}
+	for _, s := range raw {
+		r, err := ParseBypassRule(s)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("rule %q: %w", s, err))
+			continue
+		}
+		if i, ok := index[r.Rule]; ok {
+			if r.Action == BypassDeny {
+				rules[i] = r
+			}
+			continue
+		}
+		index[r.Rule] = len(rules)
+		rules = append(rules, r)
+	}
+	return rules, errs
+}
+
+// parseStoredRuleText parses a bypass_rules key. Stored keys are canonical
+// rule texts without a "!" prefix (the action lives in meta); anything else
+// is corrupt, in standalone and cluster mode alike.
+func parseStoredRuleText(text string) (BypassRule, error) {
+	r, err := ParseBypassRule(text)
+	if err != nil {
+		return BypassRule{}, err
+	}
+	if r.Rule != text {
+		return BypassRule{}, fmt.Errorf("stored rule %q is not canonical", text)
+	}
+	return r, nil
 }
 
 // decodeStoredRuleMeta returns a stored rule's metadata with a normalized
@@ -516,9 +551,13 @@ func ReloadBypassRules() error {
 	rules := make([]BypassRule, 0, len(vals))
 	for field, meta := range vals {
 		r, err := ParseBypassRule(field)
-		if err != nil || strings.HasPrefix(field, "!") {
+		if err != nil || strings.HasPrefix(strings.TrimSpace(field), "!") {
 			slog.Error("Ignoring invalid stored bypass rule", "rule", field, "error", err)
 			continue
+		}
+		if r.Rule != field {
+			// Legacy key: keep enforcing it (a deny rule must not lapse) under its canonical form.
+			slog.Warn("Stored bypass rule key is not canonical; loading it as its canonical form", "rule", field, "canonical", r.Rule)
 		}
 		m := decodeStoredRuleMeta(field, meta)
 		r.Action = m.Action
@@ -580,7 +619,7 @@ func parseRuleInput(raw, action string) (BypassRule, error) {
 func trimNote(note string) string {
 	note = strings.TrimSpace(note)
 	if len(note) > maxBypassNote {
-		note = note[:maxBypassNote]
+		note = strings.ToValidUTF8(note[:maxBypassNote], "")
 	}
 	return note
 }
@@ -620,7 +659,8 @@ func AddBypassRule(raw, action, note, createdBy string, policies ...RulePolicy) 
 		if err := tx.QueryRow(Ctx, "SELECT count(*) FROM bypass_rules").Scan(&count); err != nil {
 			return err
 		}
-		if count >= maxBypassRules {
+		// Env rules share the limit: both end up in every active set.
+		if count+len(activeBypass.Load().env) >= maxBypassRules {
 			return errBypassTooMany
 		}
 		meta, _ := json.Marshal(BypassRule{RulePolicy: policy, Action: r.Action, Note: trimNote(note), CreatedBy: createdBy, CreatedAt: time.Now().Unix()})
@@ -629,7 +669,7 @@ func AddBypassRule(raw, action, note, createdBy string, policies ...RulePolicy) 
 			return err
 		}
 		if tag.RowsAffected() == 0 {
-			return errBypassExists
+			return ErrBypassExists
 		}
 		return syncRuleFeedReferences(Ctx, tx, r.Rule, policy.BlockedFeedIDs)
 	})
@@ -708,7 +748,7 @@ func UpdateBypassRule(oldRaw, newRaw, action, note, updatedBy string, policies .
 			return err
 		}
 		if tag.RowsAffected() == 0 {
-			return errBypassExists
+			return ErrBypassExists
 		}
 		if err := syncRuleFeedReferences(Ctx, tx, r.Rule, policy.BlockedFeedIDs); err != nil {
 			return err
@@ -726,36 +766,49 @@ func UpdateBypassRule(oldRaw, newRaw, action, note, updatedBy string, policies .
 // RemoveBypassRule deletes a UI-managed rule and returns its stored state, so
 // the caller can offer an undo.
 func RemoveBypassRule(raw string) (BypassRule, bool, error) {
-	r, err := ParseBypassRule(raw)
+	r, parseErr := ParseBypassRule(raw)
+	// Legacy or corrupt stored keys are matched by their exact text when the
+	// canonical form finds nothing, so the admin can always remove them.
+	keys := []string{raw}
+	if parseErr == nil && r.Rule != raw {
+		keys = []string{r.Rule, raw}
+	}
+	removed := false
+	err := policyMutation(Ctx, func(tx pgx.Tx) error {
+		for _, key := range keys {
+			var meta []byte
+			err := tx.QueryRow(Ctx, "DELETE FROM bypass_rules WHERE rule=$1 RETURNING meta", key).Scan(&meta)
+			if isNoRows(err) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			removed = true
+			if parseErr != nil {
+				r = BypassRule{Rule: key}
+			}
+			stored := decodeStoredRuleMeta(key, meta)
+			r.Action, r.Note, r.RulePolicy = stored.Action, stored.Note, stored.RulePolicy
+			return syncRuleFeedReferences(Ctx, tx, key, nil)
+		}
+		return nil
+	})
 	if err != nil {
 		return BypassRule{}, false, err
 	}
-	removed := false
-	err = policyMutation(Ctx, func(tx pgx.Tx) error {
-		var meta []byte
-		err := tx.QueryRow(Ctx, "DELETE FROM bypass_rules WHERE rule=$1 RETURNING meta", r.Rule).Scan(&meta)
-		if isNoRows(err) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		removed = true
-		stored := decodeStoredRuleMeta(r.Rule, meta)
-		r.Action, r.Note, r.RulePolicy = stored.Action, stored.Note, stored.RulePolicy
-		return nil
-	})
-	if err == nil {
-		reloadAfter("delete")
+	if !removed && parseErr != nil {
+		return BypassRule{}, false, parseErr
 	}
-	return r, removed, err
+	reloadAfter("delete")
+	return r, removed, nil
 }
 
 // PolicySchemaV2Ready reports whether every cluster node can enforce schema 2
 // rule fields. Nil (single node, no cluster) means the local node can.
 var PolicySchemaV2Ready func(context.Context) (bool, error)
 
-var ErrPolicySchemaV2 = errors.New("passkey, time window and dry run settings are disabled until every cluster node reports it supports policy schema 2")
+var ErrPolicySchemaV2 = userError("passkey, time window and dry run settings are disabled until every cluster node reports it supports policy schema 2")
 
 func requireSchemaV2(ctx context.Context, p RulePolicy) error {
 	if !p.NeedsSchemaV2() || PolicySchemaV2Ready == nil {
@@ -804,7 +857,7 @@ func ruleTexts(rules []BypassRule) []string {
 // Legacy non-policy callers preserve existing restrictions when editing.
 func optionalRulePolicy(policies []RulePolicy, fallback RulePolicy) (RulePolicy, error) {
 	if len(policies) > 1 {
-		return RulePolicy{}, fmt.Errorf("expected at most one policy")
+		return RulePolicy{}, userError("expected at most one policy")
 	}
 	if len(policies) == 1 {
 		fallback = policies[0]

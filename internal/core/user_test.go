@@ -51,7 +51,7 @@ func TestDeleteUserCleanup(t *testing.T) {
 	setupPG(t)
 
 	username := "cleanupuser"
-	require.NoError(t, CreateUser(username, "pass123", "u@test.com", false, ""))
+	require.NoError(t, CreateUser(username, "pass123", "u@test.com", false, "CLEANUPSECRET"))
 
 	// Simulate an active session, recovery codes, and a stored passkey.
 	TokenDB.HSet(Ctx, "X-rauth-authtoken=tok1", "status", "valid", "username", username)
@@ -103,6 +103,20 @@ func TestUpdateUser(t *testing.T) {
 	t.Run("Unknown field and user", func(t *testing.T) {
 		require.Error(t, UpdateUser(username, map[string]interface{}{"uid": "x"}))
 		require.ErrorIs(t, UpdateUser("nobody", map[string]interface{}{"email": "x"}), ErrUserNotFound)
+	})
+
+	t.Run("Bool admin flag, pending token and missing user delete", func(t *testing.T) {
+		require.NoError(t, UpdateUser(username, map[string]interface{}{"is_admin": false}))
+		require.NoError(t, UpdateUser(username, map[string]interface{}{"is_admin": true}))
+		admin, err := UserIsAdmin(username)
+		require.NoError(t, err)
+		require.True(t, admin)
+		_, _, ok := ResolvePendingToken("")
+		require.False(t, ok)
+		require.NoError(t, DeleteUser("never-existed"))
+		var n int
+		require.NoError(t, PG.QueryRow(Ctx, "SELECT count(*) FROM auth_generations WHERE username='never-existed'").Scan(&n))
+		require.Zero(t, n)
 	})
 }
 

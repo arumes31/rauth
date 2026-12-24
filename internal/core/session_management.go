@@ -123,7 +123,13 @@ func sessionDisplayFields(data map[string]string) map[string]string {
 	return fields
 }
 func legacyManagedHandle(token string) string {
-	mac := hmac.New(sha256.New, hkdfKey(ServerSecret, "rauth-session-management-v1"))
+	return legacyManagedHandleWithKey(legacyManagedHandleKey(), token)
+}
+func legacyManagedHandleKey() []byte {
+	return hkdfKey(ServerSecret, "rauth-session-management-v1")
+}
+func legacyManagedHandleWithKey(key []byte, token string) string {
+	mac := hmac.New(sha256.New, key)
 	mac.Write([]byte(token))
 	return "legacy:" + hex.EncodeToString(mac.Sum(nil))
 }
@@ -155,6 +161,7 @@ func legacyManagedTokens(ctx context.Context, user string) ([]string, error) {
 // Revocation searches incrementally and is independent of the display cap.
 // Both SCAN/SSCAN retain bounded memory and the caller's operation deadline.
 func findLegacyManagedToken(ctx context.Context, owner, handle string) (string, error) {
+	key := legacyManagedHandleKey()
 	var cursor uint64
 	for {
 		var candidates []string
@@ -172,7 +179,7 @@ func findLegacyManagedToken(ctx context.Context, owner, handle string) (string, 
 			if owner == "" {
 				candidate = strings.TrimPrefix(candidate, "X-rauth-authtoken=")
 			}
-			if hmac.Equal([]byte(legacyManagedHandle(candidate)), []byte(handle)) {
+			if hmac.Equal([]byte(legacyManagedHandleWithKey(key, candidate)), []byte(handle)) {
 				return candidate, nil
 			}
 		}
@@ -183,13 +190,12 @@ func findLegacyManagedToken(ctx context.Context, owner, handle string) (string, 
 	}
 }
 
+// revokeManagedSessionScript checks ownership, then revokes the whole family
+// like revokeFamilyScript. KEYS: session hash. ARGV: token, owner.
 var revokeManagedSessionScript = redis.NewScript(`
 local owner=redis.call("HGET",KEYS[1],"username")
-if not owner or (ARGV[1]~="" and owner~=ARGV[1]) then return 0 end
-local ip=redis.call("HGET",KEYS[1],"ip")
-redis.call("DEL",KEYS[1],KEYS[2]);redis.call("SREM","user_sessions:"..owner,ARGV[2])
-if ip then redis.call("SREM","ip_sessions:"..ip,ARGV[2]) end
-return 1`)
+if not owner or (ARGV[2]~="" and owner~=ARGV[2]) then return 0 end
+` + revokeFamilyLua)
 
 // Empty owner is reserved for an already-authorized administrator. Profile
 // handlers always pass their authenticated account, never a submitted owner.
@@ -224,6 +230,6 @@ func RevokeManagedSession(ctx context.Context, handle, owner string) (bool, erro
 	}
 	// Old forms remain accepted by the legacy authority during rolling upgrades.
 	// SQL never interprets a submitted bearer token as a management identifier.
-	n, err := revokeManagedSessionScript.Run(ctx, TokenDB, []string{"X-rauth-authtoken=" + token, "bypass_unlock:" + token}, owner, token).Int()
-	return n == 1, err
+	n, err := revokeManagedSessionScript.Run(ctx, TokenDB, []string{"X-rauth-authtoken=" + token}, token, owner).Int()
+	return n > 0, err
 }

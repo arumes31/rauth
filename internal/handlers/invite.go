@@ -24,7 +24,7 @@ func (h *InviteHandler) Create(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
 	// An invitation becomes an account; see AdminHandler.requireAdminStepUp.
-	if herr := verifyStepUp(h.Cfg, c.Get("username").(string), c.FormValue("otp_code"), c.FormValue("current_password")); herr != nil {
+	if herr := verifyStepUp(h.Cfg, c.Get("username").(string), c.RealIP(), c.FormValue("otp_code"), c.FormValue("current_password")); herr != nil {
 		return herr
 	}
 
@@ -40,7 +40,9 @@ func (h *InviteHandler) Create(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusServiceUnavailable, "Failed to create invitation")
 	}
 
-	inviteURL := h.Cfg.PublicURL + "/rauthredeem?token=" + token
+	inviteURL := strings.TrimRight(h.Cfg.PublicURL, "/") + "/rauthredeem?token=" + token
+	// The token is a credential; the audit entry records only who was invited.
+	core.LogAudit("ADMIN_CREATE_INVITE", c.Get("username").(string), c.RealIP(), map[string]interface{}{"email": email})
 
 	// The token/URL is returned to the (admin-only) caller to share manually;
 	// delivery is intentionally out of band rather than emailed by this endpoint.
@@ -79,7 +81,7 @@ func (h *InviteHandler) Redeem(c *echo.Context) error {
 	}
 
 	token := c.FormValue("token")
-	username := c.FormValue("username")
+	username := strings.TrimSpace(c.FormValue("username"))
 	password := c.FormValue("password")
 
 	emailBytes, err := core.GetAuthArtifact(core.Invitation, token)
@@ -97,7 +99,7 @@ func (h *InviteHandler) Redeem(c *echo.Context) error {
 
 	err = core.RedeemInvitation(token, username, password)
 	if err != nil {
-		if strings.Contains(err.Error(), "already exists") {
+		if errors.Is(err, core.ErrUserExists) {
 			return h.renderRedeemError(c, http.StatusConflict, token, email, "Username already taken")
 		}
 		if errors.Is(err, core.ErrAuthArtifactMissing) {

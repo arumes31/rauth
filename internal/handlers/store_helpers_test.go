@@ -120,3 +120,12 @@ func usePG(t testing.TB) {
 	core.PG = pgtest.Open(t, core.Migrate)
 	pgtest.Reset(t, core.PG)
 }
+
+// setAdminFlagOutOfBand changes the admin flag without core.UpdateUser's
+// session revocation, to test the live admin recheck on its own.
+func setAdminFlagOutOfBand(t testing.TB, username string, admin bool) {
+	t.Helper()
+	if _, err := core.PG.Exec(core.Ctx, "UPDATE users SET is_admin = $2 WHERE username = $1", username, admin); err != nil {
+		t.Fatalf("set admin flag of %s: %v", username, err)
+	}
+}

@@ -210,22 +210,21 @@ func (r *Reader) Lookup(parent context.Context, node string) (Enrollment, error)
 	}
 	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
-	tx, err := begin(ctx, r.pool)
-	if err != nil {
-		return Enrollment{}, err
-	}
-	defer rollback(tx)
+	var primary bool
 	var result Enrollment
 	var address string
 	var pins [][]byte
 	var scopes []string
-	err = tx.QueryRow(ctx, `SELECT revision,role,host(service_ip),spki_pins,scopes,enabled,expires_at,updated_at
-      FROM cluster_nodes WHERE cluster_id=$1 AND node_id=$2`, r.cluster, node).Scan(&result.Revision, &result.Role, &address, &pins, &scopes, &result.Enabled, &result.ExpiresAt, &result.UpdatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Enrollment{}, ErrNotFound
-	}
-	if err != nil {
+	// One statement, one snapshot, like Authorize: a missing row yields revision 0.
+	err := r.pool.QueryRow(ctx, `SELECT NOT pg_is_in_recovery() AND current_setting('transaction_read_only')='off',
+ COALESCE(n.revision,0),COALESCE(n.role,''),COALESCE(host(n.service_ip),''),COALESCE(n.spki_pins,'{}'),COALESCE(n.scopes,'{}'),
+ COALESCE(n.enabled,false),COALESCE(n.expires_at,'epoch'),COALESCE(n.updated_at,'epoch')
+ FROM (SELECT 1) one LEFT JOIN cluster_nodes n ON n.cluster_id=$1 AND n.node_id=$2`, r.cluster, node).Scan(&primary, &result.Revision, &result.Role, &address, &pins, &scopes, &result.Enabled, &result.ExpiresAt, &result.UpdatedAt)
+	if err != nil || !primary {
 		return Enrollment{}, clustertransport.ErrUnavailable
+	}
+	if result.Revision == 0 {
+		return Enrollment{}, ErrNotFound
 	}
 	result.NodeID = node
 	result.ServiceIP, err = netip.ParseAddr(address)

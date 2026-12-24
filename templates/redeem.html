@@ -7,6 +7,7 @@
     <title>Redeem Invitation | RAuth</title>
     <link rel="icon" type="image/png" href="/static/favicon.png">
     <link href="/static/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/static/css/bootstrap-icons.min.css" rel="stylesheet">
     <link href="/static/css/modern.css" rel="stylesheet">
     <style>
         body { background: #000; color: #fff; font-family: 'Courier New', Courier, monospace; }
@@ -47,12 +48,12 @@
                         <input type="hidden" name="csrf" value="{{.csrf}}">
                         <input type="hidden" name="token" value="{{.token}}">
                         <div class="mb-3">
-                            <label class="form-label small text-uppercase">Username</label>
-                            <input type="text" name="username" class="form-control" required autofocus>
+                            <label class="form-label small text-uppercase" for="redeemUsername">Username</label>
+                            <input type="text" name="username" id="redeemUsername" class="form-control" required autofocus>
                         </div>
                         <div class="mb-3">
-                            <label class="form-label small text-uppercase">Password</label>
-                            <input type="password" name="password" class="form-control" required>
+                            <label class="form-label small text-uppercase" for="redeemPassword">Password</label>
+                            <input type="password" name="password" id="redeemPassword" class="form-control" required>
                         </div>
                         <div class="d-grid gap-2 mt-4">
                             <button type="submit" class="btn btn-danger py-2 text-uppercase fw-bold">Initialize Account</button>

@@ -86,7 +86,7 @@ func (h *AdminHandler) UnlockBypass(c *echo.Context) error {
 	if token == "" {
 		return echo.NewHTTPError(http.StatusUnauthorized, "Session required")
 	}
-	if herr := verifyStepUp(h.Cfg, admin, c.FormValue("otp_code"), c.FormValue("current_password")); herr != nil {
+	if herr := verifyStepUp(h.Cfg, admin, c.RealIP(), c.FormValue("otp_code"), c.FormValue("current_password")); herr != nil {
 		return herr
 	}
 
@@ -103,9 +103,13 @@ func (h *AdminHandler) UnlockBypass(c *echo.Context) error {
 	}
 	generation, _ := c.Get("auth_gen").(string)
 	replaced, err := core.ReplaceSessionWithPublicAccessGrant(c.Request().Context(), token, newToken, admin, generation, bypassUnlockTTL)
-	if err != nil || !replaced {
+	if err != nil {
 		slog.Error("Failed to replace session for bypass unlock", "admin", admin, "error", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to unlock")
+		return echo.NewHTTPError(http.StatusServiceUnavailable, "Failed to unlock")
+	}
+	if !replaced {
+		// The session was revoked or rotated while the step-up ran.
+		return echo.NewHTTPError(http.StatusUnauthorized, "Session changed, sign in again")
 	}
 	writeSessionCookie(c, h.Cfg, encrypted, time.Duration(h.Cfg.TokenValidityMinutes)*time.Minute)
 
@@ -124,6 +128,8 @@ func (h *AdminHandler) LockBypass(c *echo.Context) error {
 			return echo.NewHTTPError(http.StatusServiceUnavailable, "Failed to lock public access management")
 		}
 	}
+	admin, _ := c.Get("username").(string)
+	core.LogAudit("ADMIN_BYPASS_LOCK", admin, c.RealIP(), nil)
 	return c.Redirect(http.StatusFound, "/rauthmgmt?success=bypass_locked#bypass")
 }
 

@@ -22,6 +22,9 @@ func CountUsersWithPasskeys(ctx context.Context) (int, error) {
 // day for the last days days, oldest first. Days older than the audit
 // retention simply read as zero.
 func DailyFailedLogins(ctx context.Context, days int, now time.Time) ([]int, error) {
+	if days <= 0 {
+		return []int{}, nil
+	}
 	if PG == nil {
 		return nil, errNoPG
 	}

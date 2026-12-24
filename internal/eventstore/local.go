@@ -2,6 +2,7 @@ package eventstore
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -118,8 +119,9 @@ func (l *LocalStats) discardAfter(at time.Time) {
 			}
 		}
 	}
-	kept := l.recentLocked()[:0]
-	for _, e := range l.recentLocked() {
+	recent := l.recentLocked()
+	kept := recent[:0] // in-place filter: writes never pass reads
+	for _, e := range recent {
 		if !e.Time.After(at) {
 			kept = append(kept, e)
 		}
@@ -165,7 +167,7 @@ func (q StatsQuery) rawFiltered() bool {
 }
 
 func (q StatsQuery) matches(e requestevent.Event, start, end time.Time) bool {
-	return !e.Time.Before(start) && !e.Time.After(end) && (q.Country == "" || e.Country == q.Country) && (q.Action == "" || e.Action == q.Action) && (q.Domain == "" || eventDomain(e.URL) == q.Domain) && (q.Source == "" || e.Source == q.Source) && (q.URL == "" || e.URL == q.URL) && (q.Reason == "" || e.Reason == q.Reason)
+	return !e.Time.Before(start) && !e.Time.After(end) && (q.Country == "" || e.Country == q.Country) && (q.Action == "" || e.Action == q.Action) && (q.Domain == "" || slices.Contains(q.domains(), eventDomain(e.URL))) && (q.Source == "" || e.Source == q.Source) && (q.URL == "" || e.URL == q.URL) && (q.Reason == "" || e.Reason == q.Reason)
 }
 
 func (l *LocalStats) Statistics(ctx context.Context, q StatsQuery) (StatsSnapshot, error) {

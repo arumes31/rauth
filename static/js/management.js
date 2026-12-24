@@ -33,7 +33,8 @@ const messages = {
     'bypass_updated': 'Public access rule updated.',
     'bypass_restored': 'Public access rule restored.',
     'bypass_unlocked': 'Public access changes unlocked for 15 minutes.',
-    'bypass_locked': 'Public access changes locked.'
+    'bypass_locked': 'Public access changes locked.',
+    'waf_saved': 'WAF settings saved.'
 };
 
 const successSection = {
@@ -41,8 +42,19 @@ const successSection = {
     '2fa_reset': 'users', '2fa_reminder_sent': 'overview', 'password_changed': 'users', 'email_updated': 'users',
     'user_created': 'users', 'user_deleted': 'users', 'bulk_done': 'users', 'bulk_partial': 'users', 'session_terminated': 'sessions', 'sessions_revoked': 'sessions',
     'bypass_added': 'bypass', 'bypass_deleted': 'bypass', 'bypass_updated': 'bypass', 'bypass_restored': 'bypass',
-    'bypass_unlocked': 'bypass', 'bypass_locked': 'bypass'
+    'bypass_unlocked': 'bypass', 'bypass_locked': 'bypass', 'waf_saved': 'waf'
 };
+
+// Bulk redirects carry per-user counts.
+{
+    const q = new URLSearchParams(location.search);
+    if (q.has('done')) {
+        const n = (k) => parseInt(q.get(k) || '0', 10) || 0;
+        const text = `Applied to ${n('done')} user(s); failed for ${n('failed')}, skipped ${n('skipped')}.`;
+        messages.bulk_done = text;
+        messages.bulk_partial = text + ' Check the audit log.';
+    }
+}
 
 function showAuditKind(kind) {
     setFieldValue($('#auditKind'), kind);
@@ -105,7 +117,7 @@ function initUserEditor() {
         $('#editUserTitle').textContent = u;
         $('#editUserMeta').textContent = `${btn.dataset.email || 'No email'} \u00B7 ${sessions} active session(s)`;
         $('#editUserAvatar').src = $(`img[data-identicon="${CSS.escape(u)}"]`)?.src || '';
-        ['#emailUsernameInput', '#passwordUsernameInput', '#reset2faUsernameInput', '#revokeSessionsUsernameInput'].forEach(id => { $(id).value = u; });
+        ['#emailUsernameInput', '#passwordUsernameInput', '#reset2faUsernameInput', '#revokeSessionsUsernameInput', '#deleteUsernameInput'].forEach(id => { $(id).value = u; });
         $('#emailInput').value = btn.dataset.email || '';
         $('#adminNewPassword').value = '';
 
@@ -113,6 +125,8 @@ function initUserEditor() {
         chip.className = 'chip ms-1 ' + (has2fa ? 'ok' : 'warn');
         chip.textContent = has2fa ? 'Enabled' : 'Not set up';
         $('#reset2faBtn').disabled = !has2fa;
+        // The root administrator and your own account cannot be deleted (the server refuses too).
+        $('#deleteUserBtn').disabled = u === modal.dataset.rootUser || u === modal.dataset.self;
 
         const tab = btn.dataset.editTab || '#editTabEmail';
         bootstrap.Tab.getOrCreateInstance($(`[data-bs-target="${tab}"]`, modal)).show();
@@ -140,7 +154,8 @@ function initBulkUsers() {
         const n = picks.filter(p => p.checked).length;
         $('[data-bulk-count]', form).textContent = n;
         form.hidden = n === 0;
-        all.checked = n > 0 && n === picks.length;
+        const visible = picks.filter(p => !p.closest('[data-row]').hidden);
+        all.checked = visible.length > 0 && visible.every(p => p.checked);
     };
     picks.forEach(p => p.addEventListener('change', update));
     // Never act on users the current filter hides.
@@ -196,10 +211,10 @@ function initInvites() {
         const submit = $('#inviteSubmit');
         submit.disabled = true;
         try {
-            const response = await fetch('/rauthmgmt/invite/create', { method: 'POST', body: new FormData(form) });
+            const response = await fetch('/rauthmgmt/invite/create', { method: 'POST', headers: { 'Accept': 'application/json' }, body: new FormData(form) });
             if (!response.ok) {
                 let msg = 'The server rejected the request.';
-                try { const j = await response.json(); msg = j.message || j.error || msg; } catch (_) { /* not JSON */ }
+                try { const j = await response.json(); msg = j.error || j.message || msg; } catch (_) { /* not JSON */ }
                 alertDialog({ title: 'Invitation failed', message: msg, icon: 'bi-envelope-x', variant: 'danger' });
                 return;
             }

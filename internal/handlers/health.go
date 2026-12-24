@@ -26,15 +26,34 @@ type HealthStatus struct {
 	System    map[string]interface{} `json:"system,omitempty"`
 }
 
-func redisPing(client *redis.Client) func() error {
+func redisPing(parent context.Context, client *redis.Client) func() error {
 	return func() error {
 		if client == nil {
 			return errors.New("redis authority is not initialized")
 		}
-		ctx, cancel := context.WithTimeout(core.Ctx, 3*time.Second)
+		ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 		defer cancel()
 		return client.Ping(ctx).Err()
 	}
+}
+
+var memAlloc struct {
+	sync.Mutex
+	at    time.Time
+	alloc uint64
+}
+
+// cachedMemAlloc throttles runtime.ReadMemStats, which stops the world, to
+// once per few seconds however often /health is polled.
+func cachedMemAlloc() uint64 {
+	memAlloc.Lock()
+	defer memAlloc.Unlock()
+	if time.Since(memAlloc.at) > 5*time.Second {
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		memAlloc.at, memAlloc.alloc = time.Now(), m.Alloc
+	}
+	return memAlloc.alloc
 }
 
 func (h *HealthHandler) Check(c *echo.Context) error {
@@ -69,13 +88,13 @@ func (h *HealthHandler) Check(c *echo.Context) error {
 		checkFuncs = append(checkFuncs, struct {
 			name string
 			ping func() error
-		}{"redis_token", redisPing(core.TokenDB)}, struct {
+		}{"redis_token", redisPing(c.Request().Context(), core.TokenDB)}, struct {
 			name string
 			ping func() error
-		}{"redis_rate", redisPing(core.RateLimitDB)}, struct {
+		}{"redis_rate", redisPing(c.Request().Context(), core.RateLimitDB)}, struct {
 			name string
 			ping func() error
-		}{"redis_invite", redisPing(core.InviteDB)})
+		}{"redis_invite", redisPing(c.Request().Context(), core.InviteDB)})
 	}
 
 	var wg sync.WaitGroup
@@ -104,7 +123,7 @@ func (h *HealthHandler) Check(c *echo.Context) error {
 
 	// GeoIP Metadata
 	geoMetadata := core.GetGeoMetadata()
-	if geoMetadata["loaded"].(bool) {
+	if loaded, _ := geoMetadata["loaded"].(bool); loaded {
 		checks["geoip_database"] = "OK"
 	} else {
 		checks["geoip_database"] = "WARN: Not Loaded"
@@ -125,11 +144,9 @@ func (h *HealthHandler) Check(c *echo.Context) error {
 	// System Info (trusted clients only)
 	var systemInfo map[string]interface{}
 	if detailed {
-		var m runtime.MemStats
-		runtime.ReadMemStats(&m)
 		systemInfo = map[string]interface{}{
 			"goroutines":     runtime.NumGoroutine(),
-			"memory_alloc":   m.Alloc / 1024 / 1024, // MB
+			"memory_alloc":   cachedMemAlloc() / 1024 / 1024, // MB
 			"go_version":     runtime.Version(),
 			"uptime_seconds": int(time.Since(core.StartTime).Seconds()),
 		}
@@ -139,7 +156,7 @@ func (h *HealthHandler) Check(c *echo.Context) error {
 
 	response := HealthStatus{
 		Status:    status,
-		Timestamp: time.Now().Format(time.RFC3339),
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
 		Checks:    checks,
 		GeoIP:     geoMetadata,
 		System:    systemInfo,

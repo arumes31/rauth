@@ -67,7 +67,7 @@ func CaptureWorkerPolicy(parent context.Context, pool *pgxpool.Pool, options Wor
 	if pool == nil {
 		return nil, errors.New("missing policy capture database")
 	}
-	if err = configureAuthStateDatabase(options.Config, pool.Config()); err != nil {
+	if _, err = validateAuthStateDatabase(options.Config, pool.Config()); err != nil {
 		return nil, err
 	}
 	if len(options.Profiles) < 1 || len(options.Profiles) > 64 {
@@ -104,16 +104,11 @@ func CaptureWorkerPolicy(parent context.Context, pool *pgxpool.Pool, options Wor
 		return nil, err
 	}
 	// Environmental allow rules inherit the managed default just as in legacy mode.
-	envRules := map[string]BypassRule{}
-	for _, raw := range options.Config.AuthBypassRules {
-		r, e := ParseBypassRule(raw)
-		if e != nil {
-			return nil, e
-		}
-		old, exists := envRules[r.Rule]
-		if !exists || r.Action == BypassDeny || old.Action != BypassDeny {
-			envRules[r.Rule] = r
-		}
+	// Unlike standalone mode, an invalid entry refuses the capture: the last
+	// signed bundle stays in force instead of a policy missing a rule.
+	envRules, envErrs := parseEnvBypassRules(options.Config.AuthBypassRules)
+	if len(envErrs) > 0 {
+		return nil, envErrs[0]
 	}
 	for _, r := range envRules {
 		p := RulePolicy{}
@@ -134,8 +129,8 @@ func CaptureWorkerPolicy(parent context.Context, pool *pgxpool.Pool, options Wor
 			rows.Close()
 			return nil, err
 		}
-		r, e := ParseBypassRule(text)
-		if e != nil || r.Rule != text {
+		_, e := parseStoredRuleText(text)
+		if e != nil {
 			rows.Close()
 			return nil, errors.New("invalid stored policy rule")
 		}

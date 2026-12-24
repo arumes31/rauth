@@ -41,8 +41,8 @@ export function initSections({ messages = {}, successSection = {} } = {}) {
     const success = params.get('success');
     const error = params.get('error');
     if (success) {
-        toast(messages[success] || 'Done.');
-        if (!initial && successSection[success]) initial = successSection[success];
+        toast((Object.hasOwn(messages, success) && messages[success]) || 'Done.');
+        if (!initial && Object.hasOwn(successSection, success)) initial = successSection[success];
     }
     // Only known keys are shown, so a crafted link cannot put text on the page.
     if (error) toast((Object.hasOwn(messages, error) && messages[error]) || 'That did not work. Try again.', 'error');

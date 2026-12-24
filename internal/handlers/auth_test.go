@@ -71,6 +71,11 @@ func TestGetRD(t *testing.T) {
 			expected: "/dashboard",
 		},
 		{
+			name:     "unencoded redirect with its own query after another parameter",
+			target:   "/webauthn/login/finish?username=alice&rd=https://app.example.com/x?a=1&b=2",
+			expected: "https://app.example.com/x?a=1&b=2",
+		},
+		{
 			name:     "duplicate encoded redirect takes the first",
 			target:   "/rauthlogin?rd=%2Fa&rd=%2Fb",
 			expected: "/a",
@@ -581,7 +586,7 @@ func TestAuthHandler_CompleteSetup2FA(t *testing.T) {
 		assert.Equal(t, http.StatusFound, rec.Code)
 
 		saved := userField(t, username, "2fa_secret")
-		decrypted := core.Decrypt2FASecret(saved, cfg.ServerSecret)
+		decrypted := core.Decrypt2FASecret(saved, cfg.ServerSecret, username)
 		assert.Equal(t, secret, decrypted)
 
 		// Verify cleanup
@@ -696,7 +701,7 @@ func TestAuthHandler_Setup2FA(t *testing.T) {
 
 	t.Run("Successful 2FA Setup page rendering", func(t *testing.T) {
 		username := "setupuser"
-		setupToken := "valid-setup-token"
+		setupToken := "valid-setup-token-0123456789abcdef"
 		encryptedToken, _ := core.EncryptToken(setupToken, cfg.ServerSecret)
 		core.TokenDB.Set(core.Ctx, "pending_setup:"+setupToken, username, 10*time.Minute)
 
@@ -720,7 +725,7 @@ func TestAuthHandler_Setup2FA(t *testing.T) {
 
 	t.Run("Setup2FA handles rd parameter", func(t *testing.T) {
 		username := "setupuser"
-		setupToken := "valid-setup-token-rd"
+		setupToken := "valid-setup-token-rd-0123456789abcdef"
 		encryptedToken, _ := core.EncryptToken(setupToken, cfg.ServerSecret)
 		core.TokenDB.Set(core.Ctx, "pending_setup:"+setupToken, username, 10*time.Minute)
 

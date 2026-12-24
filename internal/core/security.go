@@ -14,6 +14,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -31,6 +33,9 @@ func ValidateEmail(email string) error {
 	if email == "" {
 		return errors.New("email is required")
 	}
+	if len(email) > 254 {
+		return errors.New("email must be at most 254 characters")
+	}
 	if !emailRegex.MatchString(email) {
 		return errors.New("invalid email format")
 	}
@@ -38,7 +43,7 @@ func ValidateEmail(email string) error {
 }
 
 func ValidatePassword(password string, cfg *Config) error {
-	if len(password) < cfg.MinPasswordLength {
+	if utf8.RuneCountInString(password) < cfg.MinPasswordLength {
 		return fmt.Errorf("password must be at least %d characters long", cfg.MinPasswordLength)
 	}
 	// bcrypt silently truncates input beyond 72 bytes, so anything longer would
@@ -54,8 +59,7 @@ func ValidatePassword(password string, cfg *Config) error {
 	hasNumber := false
 	hasSpecial := false
 
-	for i := 0; i < len(password); i++ {
-		c := password[i]
+	for _, c := range password {
 		switch {
 		case c >= 'A' && c <= 'Z':
 			hasUpper = true
@@ -63,7 +67,7 @@ func ValidatePassword(password string, cfg *Config) error {
 			hasLower = true
 		case c >= '0' && c <= '9':
 			hasNumber = true
-		case c == '!' || c == '@' || c == '#' || c == '$' || c == '%' || c == '^' || c == '&' || c == '*':
+		case unicode.IsPunct(c) || unicode.IsSymbol(c):
 			hasSpecial = true
 		}
 	}
@@ -198,29 +202,66 @@ func GenerateRandomString(n int) string {
 
 // Encrypt2FASecret encrypts a TOTP secret for storage. It fails closed: on an
 // encryption error it returns an error instead of storing the plaintext.
-func Encrypt2FASecret(secret string, key string) (string, error) {
+// New values use "enc2:": a TOTP-only key and the username as AAD, so a
+// ciphertext cannot be decrypted as a cookie or moved to another account.
+func Encrypt2FASecret(secret, key, username string) (string, error) {
 	if secret == "" {
 		return "", nil
 	}
-	encrypted, err := EncryptToken(secret, key)
+	gcm, err := totpGCM(key)
 	if err != nil {
 		return "", fmt.Errorf("encrypt 2FA secret: %w", err)
 	}
-	return "enc:" + encrypted, nil
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
+		return "", fmt.Errorf("encrypt 2FA secret: %w", err)
+	}
+	return "enc2:" + base64.StdEncoding.EncodeToString(gcm.Seal(nonce, nonce, []byte(secret), []byte(username))), nil
+}
+
+func totpGCM(key string) (cipher.AEAD, error) {
+	block, err := aes.NewCipher(hkdfKey(key, "rauth-totp-secret-v2"))
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
 }
 
 // Decrypt2FASecret returns the plaintext TOTP secret. Legacy unprefixed values
-// are returned as-is. An "enc:" value that fails to decrypt yields "", which
-// callers must treat as "no usable secret" (fail closed) rather than falling
-// back to the stored ciphertext.
-func Decrypt2FASecret(secret string, key string) string {
+// are returned as-is and legacy "enc:" values (shared key, no AAD) stay
+// readable and are left as they are (only new enrollments write "enc2:",
+// so old nodes keep verifying existing secrets during a roll). A value that
+// fails to decrypt yields "", which callers must treat as "no usable secret"
+// (fail closed) rather than falling back to the stored ciphertext.
+func Decrypt2FASecret(secret, key, username string) string {
 	if secret == "" {
 		return ""
 	}
-	if !strings.HasPrefix(secret, "enc:") {
+	var decrypted string
+	var err error
+	switch {
+	case strings.HasPrefix(secret, "enc2:"):
+		var data []byte
+		var gcm cipher.AEAD
+		if data, err = base64.StdEncoding.DecodeString(secret[5:]); err == nil {
+			if gcm, err = totpGCM(key); err == nil {
+				err = errors.New("ciphertext too short")
+				if len(data) >= gcm.NonceSize() {
+					var plain []byte
+					plain, err = gcm.Open(nil, data[:gcm.NonceSize()], data[gcm.NonceSize():], []byte(username))
+					decrypted = string(plain)
+				}
+			}
+		}
+	case strings.HasPrefix(secret, "enc:"):
+		decrypted, err = DecryptToken(secret[4:], key)
+		// A pre-enc2 node's startup migration may have wrapped an enc2 value.
+		if err == nil && strings.HasPrefix(decrypted, "enc2:") {
+			return Decrypt2FASecret(decrypted, key, username)
+		}
+	default:
 		return secret // Already plain
 	}
-	decrypted, err := DecryptToken(secret[4:], key)
 	if err != nil {
 		slog.Error("Failed to decrypt stored 2FA secret", "error", err)
 		return ""

@@ -1,13 +1,13 @@
 package handlers
 
 import (
-	"time"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"rauth/internal/core"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -25,7 +25,7 @@ func (h *ProfileHandler) Show(c *echo.Context) error {
 	userData, err := core.GetUser(username)
 	if err != nil && !errors.Is(err, core.ErrUserNotFound) {
 		slog.Error("Failed to fetch user data", "user", username, "error", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to load profile")
+		return userLookupError(err, http.StatusNotFound, "User not found")
 	}
 
 	sessionPage, err := core.ListManagedSessions(c.Request().Context(), username, currentToken, c.QueryParam("session_cursor"), 200)
@@ -126,7 +126,7 @@ func (h *ProfileHandler) GenerateRecoveryCodes(c *echo.Context) error {
 
 	rec, err := core.GetUser(username)
 	if err != nil && !errors.Is(err, core.ErrUserNotFound) {
-		return echo.NewHTTPError(http.StatusInternalServerError, "Internal error")
+		return userLookupError(err, http.StatusNotFound, "User not found")
 	}
 	secret := rec.TwoFactor
 	if secret == "" {
@@ -139,6 +139,9 @@ func (h *ProfileHandler) GenerateRecoveryCodes(c *echo.Context) error {
 	}
 
 	codes, err := core.GenerateRecoveryCodes(username)
+	if errors.Is(err, core.ErrTOTPNotEnabled) {
+		return echo.NewHTTPError(http.StatusBadRequest, "Enable TOTP before generating recovery codes")
+	}
 	if err != nil {
 		slog.Error("Failed to generate recovery codes", "user", username, "error", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to generate recovery codes")
@@ -170,6 +173,9 @@ func (h *ProfileHandler) RenamePasskey(c *echo.Context) error {
 	}
 
 	if err := core.UpdateWebAuthnNickname(username, credID, nickname); err != nil {
+		if errors.Is(err, core.ErrCredentialGone) {
+			return echo.NewHTTPError(http.StatusNotFound, "Passkey not found")
+		}
 		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to rename passkey")
 	}
 
@@ -185,7 +191,7 @@ func (h *ProfileHandler) RevokePasskey(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "ID is required")
 	}
 
-	if herr := verifyStepUp(h.Cfg, username, c.FormValue("otp_code"), c.FormValue("current_password")); herr != nil {
+	if herr := verifyStepUp(h.Cfg, username, c.RealIP(), c.FormValue("otp_code"), c.FormValue("current_password")); herr != nil {
 		return herr
 	}
 
@@ -227,14 +233,15 @@ func (h *ProfileHandler) DisableTOTP(c *echo.Context) error {
 
 	rec, err := core.GetUser(username)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "Internal error")
+		return userLookupError(err, http.StatusNotFound, "User not found")
 	}
 	secret, email := rec.TwoFactor, rec.Email
 
-	if secret != "" {
-		if err := h.validateTOTP(username, otpCode, secret); err != nil {
-			return c.JSON(err.Code, map[string]string{"error": err.Message})
-		}
+	if secret == "" {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "TOTP is not enabled"})
+	}
+	if err := h.validateTOTP(username, otpCode, secret); err != nil {
+		return c.JSON(err.Code, map[string]string{"error": err.Message})
 	}
 
 	// Recovery codes are tied to TOTP and go with it. Removing a factor is a
@@ -313,17 +320,22 @@ func (h *ProfileHandler) ChangePassword(c *echo.Context) error {
 	userData, err := core.GetUser(username)
 	if err != nil && !errors.Is(err, core.ErrUserNotFound) {
 		slog.Error("Failed to fetch user data for password change", "user", username, "error", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "Internal error")
+		return userLookupError(err, http.StatusNotFound, "User not found")
 	}
 	// Count the attempt before the bcrypt check so concurrent guesses cannot
 	// overshoot the budget; a correct password refunds it (as validateTOTP).
-	if exceeded, _, _ := core.ReserveRateLimitAttempt("login_fail_user:"+username, h.Cfg.RateLimitLoginFailUserMax, h.Cfg.RateLimitLoginFailUserDecay); exceeded {
+	failKey := loginFailUserKey(username, c.RealIP())
+	exceeded, _, err := core.ReserveRateLimitAttempt(failKey, h.Cfg.RateLimitLoginFailUserMax, h.Cfg.RateLimitLoginFailUserDecay)
+	if err != nil {
+		return rateLimitUnavailable()
+	}
+	if exceeded {
 		return c.JSON(http.StatusTooManyRequests, map[string]string{"error": "Too many failed attempts. Please try again later."})
 	}
 	if !core.CheckPasswordHash(current, userData.Password) {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "Current password incorrect"})
 	}
-	core.ResetRateLimit("login_fail_user:" + username)
+	core.ResetRateLimit(failKey)
 
 	// 2FA Verification if enabled
 	if userData.TwoFactor != "" {
@@ -378,15 +390,21 @@ func (h *ProfileHandler) ChangePassword(c *echo.Context) error {
 }
 
 func (h *ProfileHandler) validateTOTP(username, otpCode, encryptedSecret string) *echo.HTTPError {
+	// Authenticator apps often show "123 456", as at login.
+	otpCode = strings.Join(strings.Fields(otpCode), "")
 	if otpCode == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "2FA code required")
 	}
 	// Count the attempt atomically before checking it so concurrent guesses
 	// cannot overshoot the budget; a valid code refunds it below.
-	if exceeded, _, _ := core.ReserveRateLimitAttempt("2fa_fail_user:"+username, h.Cfg.RateLimitLoginFailUserMax, h.Cfg.RateLimitLoginFailUserDecay); exceeded {
+	exceeded, _, err := core.ReserveRateLimitAttempt("2fa_fail_user:"+username, h.Cfg.RateLimitLoginFailUserMax, h.Cfg.RateLimitLoginFailUserDecay)
+	if err != nil {
+		return rateLimitUnavailable()
+	}
+	if exceeded {
 		return echo.NewHTTPError(http.StatusTooManyRequests, "Too many failed attempts. Please try again later.")
 	}
-	secret := core.Decrypt2FASecret(encryptedSecret, h.Cfg.ServerSecret)
+	secret := core.Decrypt2FASecret(encryptedSecret, h.Cfg.ServerSecret, username)
 	// An undecryptable secret must never validate: an empty TOTP key would
 	// make codes trivially computable.
 	if secret == "" {
@@ -430,8 +448,9 @@ func (h *ProfileHandler) RevokeTrustedDevice(c *echo.Context) error {
 		slog.Error("Failed to revoke trusted device", "user", username, "error", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to revoke device")
 	}
-	if ok {
-		core.LogAudit("TRUSTED_DEVICE_REVOKED", username, c.RealIP(), nil)
+	if !ok {
+		return echo.NewHTTPError(http.StatusNotFound, "Device not found")
 	}
+	core.LogAudit("TRUSTED_DEVICE_REVOKED", username, c.RealIP(), nil)
 	return c.Redirect(http.StatusFound, "/rauthprofile?success=trusted_device_revoked#sessions")
 }

@@ -16,7 +16,8 @@ export function initPolicyForms() {
         };
         const access = fields.form?.querySelector('[name="action"]');
         const defaultFeed = fields.querySelector('[data-default-feed]');
-        access?.addEventListener('change', () => {
+        // Only a new rule follows the action; an edit keeps the stored feed choice.
+        if (fields.form?.getAttribute('action') === '/rauthmgmt/bypass/add') access?.addEventListener('change', () => {
             if (defaultFeed) defaultFeed.checked = access.value === 'allow';
         });
         mode.addEventListener('change', sync);

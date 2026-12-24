@@ -40,7 +40,8 @@ func TestImportFromRedis(t *testing.T) {
 	userDB.SAdd(Ctx, "user:alice:recovery_codes", hashRecoveryCode("aaaaa-bbbbb-ccccc-ddddd"), "h2")
 	userDB.Set(Ctx, "authgen:alice", "3", 0)
 	userDB.Set(Ctx, "authgen:deleted", "9", 0)
-	userDB.HSet(Ctx, "auth_bypass_rules", "app.example.com/hook", `{"action":"allow","note":"n"}`, "bad.example.com", "not-json")
+	userDB.HSet(Ctx, "auth_bypass_rules", "app.example.com/hook", `{"action":"allow","note":"n"}`, "bad.example.com", "not-json",
+		"nul.example.com", `{"action":"allow","note":"n\u0000"}`)
 
 	e1, _ := json.Marshal(AuditLog{Timestamp: 10, Action: "LOGIN", Username: "alice", IP: "1.1.1.1", Details: map[string]interface{}{"k": "v"}})
 	e2, _ := json.Marshal(AuditLog{Timestamp: 20, Action: "LOGIN_FAILED", IP: "2.2.2.2"})
@@ -85,13 +86,13 @@ func TestImportFromRedis(t *testing.T) {
 
 	require.NoError(t, ReloadBypassRules())
 	rules := activeBypass.Load().ui
-	require.Len(t, rules, 2)
+	require.Len(t, rules, 3, "a \\u0000 escape must not abort the jsonb insert")
 	for _, r := range rules {
 		if r.Host == "bad.example.com" {
 			assert.Equal(t, BypassDeny, r.Action, "unreadable metadata must fail closed")
 		} else {
 			assert.Equal(t, BypassAllow, r.Action)
-			assert.Equal(t, "n", r.Note)
+			assert.Contains(t, r.Note, "n")
 		}
 	}
 
@@ -103,6 +104,9 @@ func TestImportFromRedis(t *testing.T) {
 	assert.Equal(t, "v", logs[1].Details["k"])
 	assert.Equal(t, "admin�zzz", logs[3].Username)
 	assert.Equal(t, "b�", logs[3].Details["a�"])
+	chain, err := VerifyAuditChain(Ctx, 100)
+	require.NoError(t, err)
+	assert.True(t, chain.OK(), "batched import must keep the hash chain intact")
 
 	// The import runs once: a second call changes nothing.
 	userDB.HSet(Ctx, "user:carol", "username", "carol")

@@ -127,3 +127,17 @@ func TestBurstDetectorGlobalCap(t *testing.T) {
 		t.Fatal("the cap must reset after an hour")
 	}
 }
+
+func TestBurstDetectorEvictsLowest(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	d := NewBurstDetector(100, func() time.Time { return now })
+	for i := range burstMaxIPs {
+		d.Observe(RequestEvent{Source: strconv.Itoa(i), Action: "blocked", Time: now})
+	}
+	d.Observe(RequestEvent{Source: "0", Action: "blocked", Time: now})
+	// Full and nothing expired: a new source evicts a one-off entry, not "0".
+	d.Observe(RequestEvent{Source: "new", Action: "blocked", Time: now})
+	assert.Contains(t, d.ips, "new")
+	assert.Contains(t, d.ips, "0")
+	assert.Len(t, d.ips, burstMaxIPs)
+}
