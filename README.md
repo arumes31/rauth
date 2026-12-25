@@ -90,12 +90,13 @@ Set these in `.env`. RAuth does not start with the example secret.
 
 - `SERVER_SECRET`: the output of `openssl rand -hex 32`
 - `PUBLIC_URL`, `COOKIE_DOMAIN`: for example `https://auth.example.com` and `example.com`
-- `TRUSTED_PROXIES`: the exact IP of your reverse proxy as RAuth sees it; for a proxy on the Docker host, the gateway of `rauth_auth-network`
+- `TRUSTED_PROXIES`: the exact, fixed IP of your reverse proxy as RAuth sees it ([how to find it](docs/deployment.md#step-3-configure-reverse-proxy-trust))
 - `INITIAL_PASSWORD`: 8 or more characters with upper case, lower case, a number and a symbol; a weaker one creates no admin
 - `REDIS_PASSWORD`, `POSTGRES_PASSWORD`: two new passwords
 - `INITIAL_2FA_SECRET`, `SMTP_HOST`, `MAXMIND_ACCOUNT_ID`, `MAXMIND_LICENSE_KEY`: empty, or your own values; a free [GeoLite2 key](https://www.maxmind.com/en/geolite2/signup) adds country lookups
 
 ```bash
+mkdir -p geoip-data && sudo chown -R 10001:10001 geoip-data   # Linux: the image runs as UID 10001
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
@@ -151,7 +152,7 @@ docker run -d --name rauth -p 127.0.0.1:5980:8080 -v "$PWD/geoip-data:/app/geoip
 | `stable` | A build promoted by hand after it ran in production (none yet). |
 | `X.Y.Z`, `X.Y` | A release, and the newest patch of that minor version (none yet). |
 
-To update, dump PostgreSQL first, then pull. Keep `SERVER_SECRET` with it, stored separately: without it the TOTP secrets in the [backup](docs/deployment.md#backup-and-restore) cannot be read. Migrations run at start.
+To update, dump PostgreSQL first, then pull. Keep `SERVER_SECRET` with it, stored separately: without it the TOTP secrets in the [backup](docs/deployment.md#backup-and-restore) cannot be read. Migrations run at start. With Traefik, set `--providers.docker.allowEmptyServices=true` first ([why](docs/proxy-integration.md#traefik)).
 
 ```bash
 docker exec rauth-auth-postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > rauth.dump
@@ -164,8 +165,7 @@ docker compose -f docker-compose.ghcr.yml up -d
 
 - **`denied` on pull:** the image is public, so this is an expired login. Run `docker logout ghcr.io` and pull again.
 - **Apple Silicon:** the `arm64` image is pulled automatically.
-- **Permission denied on `geoip-data`:** the container runs as UID and GID `10001`; run the `chown` line above.
-- **`rauth-auth-postgres is unhealthy` on the first start:** a slow disk needed too long to create the database. Run `up -d` again.
+- **Permission denied on `geoip-data`:** the container runs as UID and GID `10001`; run the `chown` line above and restart RAuth.
 - **Status and logs:** `docker ps` shows `healthy` once RAuth answers; `docker logs -f rauth-auth-service` (or `docker logs -f rauth`) shows why it does not.
 
 More in [docs/troubleshooting.md](docs/troubleshooting.md).

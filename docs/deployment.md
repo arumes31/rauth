@@ -34,8 +34,8 @@ With the MaxMind GeoLite2 databases RAuth knows the country of a visitor. Withou
    ALLOWED_HOSTS=auth.example.com,app.example.com
    PUBLIC_URL=https://auth.example.com
 
-   # Exact address of your reverse proxy as RAuth sees it (see step 3)
-   TRUSTED_PROXIES=172.18.0.10
+   # Exact, fixed address of your reverse proxy as RAuth sees it (see step 3)
+   TRUSTED_PROXIES=
 
    # Geo-IP credentials from step 1, or empty
    MAXMIND_ACCOUNT_ID=
@@ -55,10 +55,43 @@ With the MaxMind GeoLite2 databases RAuth knows the country of a visitor. Withou
    ```
 
 ### Step 3: Configure reverse proxy trust
-Set `TRUSTED_PROXIES` to the exact IP of your reverse proxy (e.g. `TRUSTED_PROXIES=172.18.0.10`; a network CIDR would trust every host in it). RAuth then only honours forwarding headers from those peers (`X-Forwarded-For` always, `X-Real-IP`/`CF-Connecting-IP` only with their flag below), so another container or a LAN client cannot pick its own IP to dodge rate limits or the country allowlist. Without it, RAuth falls back to legacy **Smart IP Detection** (any private-network peer is trusted) and logs a warning at startup. Then choose which header to trust:
+Set `TRUSTED_PROXIES` to the exact IP of your reverse proxy (a network CIDR would trust every host in it). RAuth then only honours forwarding headers from those peers (`X-Forwarded-For` always, `X-Real-IP`/`CF-Connecting-IP` only with their flag below), so another container or a LAN client cannot pick its own IP to dodge rate limits or the country allowlist. Without it, RAuth falls back to legacy **Smart IP Detection** (any private-network peer is trusted) and logs a warning at startup. Then choose which header to trust:
 - `TRUST_X_FORWARDED_FOR=true`: If your proxy sends the standard `X-Forwarded-For` header.
 - `TRUST_X_REAL_IP=true`: If your proxy sends a single IP in `X-Real-IP`.
 - `TRUST_CLOUDFLARE_IP=true`: If you are using Cloudflare.
+
+The address must be right and stay the same. With a wrong one, RAuth takes your proxy for the visitor: the WAF and public access rules stop working, all visitors share one rate limit, and `ALLOWED_COUNTRIES` refuses every sign-in.
+
+- **Proxy on the Docker host:** RAuth sees the gateway of its network. Look it up after the first `up -d`, set it in `.env` and run `up -d` again. `docker compose down` can change it.
+
+  ```bash
+  docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' rauth_auth-network
+  ```
+
+- **Proxy in a container:** Docker hands out addresses in start order, so a reboot can change them. Give the network a subnet and the proxy a fixed address in it, here `172.30.0.10`. Stop an existing stack with `docker compose down` first; your data stays.
+
+  ```yaml
+  # docker-compose.ghcr.yml
+  networks:
+    auth-network:
+      driver: bridge
+      ipam:
+        config:
+          - subnet: 172.30.0.0/24
+            ip_range: 172.30.0.128/25   # for containers without a fixed address
+  ```
+
+  ```yaml
+  # Compose file of the proxy
+  services:
+    proxy:
+      networks:
+        rauth_auth-network:
+          ipv4_address: 172.30.0.10
+  networks:
+    rauth_auth-network:
+      external: true
+  ```
 
 ### Step 4: Choose a deployment mode and launch
 
@@ -119,13 +152,18 @@ Keep `SERVER_SECRET` as well, but not next to the dump: the TOTP secrets in it a
 To restore, start the stack with the same `SERVER_SECRET`, then replace its data. This deletes the current database, so dump that first if you may still need it:
 
 ```bash
-pw="$(docker exec rauth-auth-service printenv REDIS_PASSWORD)"
-docker stop rauth-auth-service
-docker exec -i rauth-auth-postgres sh -c 'dropdb -f -U "$POSTGRES_USER" "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB" && pg_restore --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < rauth.dump
-# Sign everyone out: sessions revoked after the backup would otherwise be valid again
-for db in 1 2 4; do docker exec -e REDISCLI_AUTH="$pw" rauth-auth-redis redis-cli -n $db FLUSHDB; done
-docker start rauth-auth-service
+(
+  set -e   # stop at the first error and leave RAuth off
+  docker stop rauth-auth-service
+  docker exec -i rauth-auth-postgres sh -c 'dropdb -f -U "$POSTGRES_USER" "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB" && pg_restore --single-transaction --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < rauth.dump
+  # Sign everyone out: sessions revoked after the backup would otherwise be valid again
+  pw="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' rauth-auth-service | sed -n 's/^REDIS_PASSWORD=//p')"
+  for db in 1 2 4; do docker exec -e REDISCLI_AUTH="$pw" rauth-auth-redis redis-cli -e -n $db FLUSHDB; done
+  docker start rauth-auth-service
+)
 ```
+
+This also deletes open invitations, lockouts and WAF bans. Accounts, passkeys and trusted devices that were removed after the backup are back, so remove them again.
 
 ### Clustered mode (in progress)
 An opt-in multi-node mode is being built. It is not ready for production; the design notes and current status of each piece are in [`deploy/ha/`](../deploy/ha/). Without `CLUSTER_CONFIG_FILE`, RAuth runs as the single instance described above.

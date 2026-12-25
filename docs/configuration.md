@@ -58,7 +58,7 @@ RAuth is configured with environment variables. [`example.env`](../example.env) 
 | **Security**| `METRICS_ALLOWED_IPS`| CIDR list for `/metrics` and detailed `/health` access. Without `TRUSTED_PROXIES`, both the direct peer and the forwarded client address must match, so behind a proxy either set `TRUSTED_PROXIES` or list the proxy too | (Private + Tailscale) |
 | **Geo-IP** | `MAXMIND_ACCOUNT_ID` | Account ID of a free MaxMind GeoLite2 account. Without it RAuth runs, but the country of public addresses is `unknown`, so `ALLOWED_COUNTRIES` refuses them | (None) |
 | **Geo-IP** | `MAXMIND_LICENSE_KEY` | License key of that account | (None) |
-| **Geo-IP** | `GEOIP_EDITION_IDS` | Databases to download; GeoLite2-City (optional) adds the city to sessions. Keep GeoLite2-Country first, the download stops at the first error | `GeoLite2-Country GeoLite2-City` |
+| **Geo-IP** | `GEOIP_EDITION_IDS` | Databases to download; GeoLite2-City (optional) adds the city to sessions. Keep GeoLite2-Country first, the download stops at the first error. Outside Compose, `MAXMIND_EDITION_IDS` does the same and wins | `GeoLite2-Country GeoLite2-City` |
 | **Geo-IP** | `MAXMIND_DB_PATH` | Path to local MaxMind .mmdb file | `/app/geoip/GeoLite2-Country.mmdb` |
 | **Email**  | `SMTP_HOST` | SMTP server hostname | (None) |
 | **Email**  | `SMTP_PORT` | SMTP server port (e.g., 587) | `587` |
@@ -85,7 +85,7 @@ RAuth is configured with environment variables. [`example.env`](../example.env) 
 | **Throttle**| `RATE_LIMIT_LOGIN_FAIL_IP_MAX`| Max global IP failures before block | `50` |
 | **Throttle**| `RATE_LIMIT_LOGIN_FAIL_IP_DECAY`| Global IP block duration (seconds) | `600` |
 | **Regional**| `TZ` | Container Timezone (e.g., `Europe/Berlin`) | `UTC` |
-| **Cluster** | `CLUSTER_CONFIG_FILE`, `AUTH_STATE_MODE`, `AUTH_STATE_KEY_FILE`, `AUTH_STATE_ABSOLUTE_MINUTES`, `SSO_CANONICAL_ORIGIN`, `SSO_APPLICATION_ORIGINS` | Opt-in multi-node mode only, see [`deploy/ha/`](../deploy/ha/); the compose files do not pass them | (None) |
+| **Cluster** | `CLUSTER_CONFIG_FILE`, `AUTH_STATE_MODE`, `AUTH_STATE_KEY_FILE`, `AUTH_STATE_ABSOLUTE_MINUTES`, `SSO_CANONICAL_ORIGIN`, `SSO_APPLICATION_ORIGINS` | Opt-in multi-node mode only, see [`deploy/ha/`](../deploy/ha/); the compose files do not pass them | `AUTH_STATE_MODE`: `redis`, `AUTH_STATE_ABSOLUTE_MINUTES`: `43200`, others none |
 
 GeoIP lookups use the local MaxMind database only. No IP-geolocation API is queried, including when the database is missing or has no result. In a cluster, the master supplies the database and workers use its verified local copy.
 
