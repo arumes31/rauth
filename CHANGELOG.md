@@ -41,7 +41,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Security
 - Access rules: a forwarded host that is not a plain host name no longer gets the rules of a similar name. If one host was public, a request without a login could reach an app that your proxy also serves under unknown names. Update soon, and [let your proxy refuse unknown names](docs/proxy-integration.md#refuse-unknown-host-names); the nginx example now does.
-- Proxy examples: each one now replaces the client address and identity headers on every request. Updating RAuth does not change your proxy, so compare its configuration with [docs/proxy-integration.md](docs/proxy-integration.md).
+- Proxy examples: each one now replaces the client address and identity headers on every request. Updating RAuth does not change your proxy, so compare its configuration with [docs/proxy-integration.md](docs/proxy-integration.md). Caddy needs 2.11.4 or newer. If you use Caddy with `trusted_proxies`, add the new `X-Forwarded-Host` line: without it, a client can name a public host to reach a protected app.
 - Compose: PostgreSQL 18.7 and Redis 7.4.12, both security releases. Existing data directories keep working.
 - HA: the PostgreSQL image moves to 18.7 too and is scanned before it is published. Running clusters pin it by digest, so roll it out yourself, standbys first.
 - RAuth refuses the example `SERVER_SECRET` that docs/deployment.md used to show. It logs an error for the one that `docker-compose.yml` and `example.env` contained until January 2026. If you see one of these messages, set a new secret: [docs/troubleshooting.md](docs/troubleshooting.md#infrastructure--networking).

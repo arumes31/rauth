@@ -107,17 +107,17 @@ real_ip_recursive on;
 Then set **`TRUSTED_PROXIES`** to nginx's exact address (e.g. `TRUSTED_PROXIES=172.18.0.10`; a whole Docker network CIDR would trust every container on it) and **`TRUST_X_REAL_IP=true`** on the RAuth container. This is safe because nginx overwrites `X-Real-IP` with `$remote_addr`, which a client cannot spoof through the proxy, and with `TRUSTED_PROXIES` set RAuth ignores forwarding headers from any other peer. The full annotated config is in [`nginx-proxy-example.conf`](../nginx-proxy-example.conf).
 
 > [!WARNING]
-> Your proxy **must overwrite** `X-Real-IP` (nginx: `proxy_set_header X-Real-IP $remote_addr;`, Caddy: `header_up X-Real-IP {remote_host}`). Without that line, Caddy and many Traefik/HAProxy setups pass a client-supplied `X-Real-IP` through unchanged; with those, leave `TRUST_X_REAL_IP` off and set `TRUSTED_PROXIES`: RAuth then ignores `X-Real-IP` and uses `X-Forwarded-For`, walked right-to-left and skipping `TRUSTED_PROXIES`. Without `TRUSTED_PROXIES` (legacy mode), an enabled `TRUST_*` flag is honoured from **every** peer.
+> Your proxy **must overwrite** `X-Real-IP` (nginx: `proxy_set_header X-Real-IP $remote_addr;`, Caddy: `header_up X-Real-IP {client_ip}`). Without that line, Caddy and many Traefik/HAProxy setups pass a client-supplied `X-Real-IP` through unchanged; with those, leave `TRUST_X_REAL_IP` off and set `TRUSTED_PROXIES`: RAuth then ignores `X-Real-IP` and uses `X-Forwarded-For`, walked right-to-left and skipping `TRUSTED_PROXIES`. Without `TRUSTED_PROXIES` (legacy mode), an enabled `TRUST_*` flag is honoured from **every** peer.
 
 ### Caddy
 
-Caddy's built-in `forward_auth` directive calls RAuth directly. Use Caddy 2.11.2 or newer: 2.10.0 to 2.11.1 pass a client's own copy of a `copy_headers` header to your app when RAuth does not send it ([CVE-2026-30851](https://github.com/advisories/GHSA-7r4p-vjf4-gxv4)).
+Caddy's built-in `forward_auth` directive calls RAuth directly. Use Caddy 2.11.4 or newer: older versions can pass a client's own copy of an `X-RAuth-*` header to your app ([CVE-2026-30851](https://github.com/advisories/GHSA-7r4p-vjf4-gxv4), [CVE-2026-52845](https://github.com/advisories/GHSA-f59h-q822-g45g)).
 
 ```caddy
 # RAuth itself: a plain reverse proxy, without forward_auth
 auth.example.com {
     reverse_proxy http://rauth-auth-service:8080 {
-        header_up X-Real-IP {remote_host}
+        header_up X-Real-IP {client_ip}
     }
 }
 
@@ -127,7 +127,10 @@ app.example.com {
     forward_auth http://rauth-auth-service:8080 {
         uri /rauthvalidate
         # Must be inside this block: a request_header line runs after forward_auth
-        header_up X-Real-IP {remote_host}
+        header_up X-Real-IP {client_ip}
+        # Access rules use this name. Keep the line although Caddy logs that it is unnecessary:
+        # with trusted_proxies, Caddy would otherwise pass on a client's own value
+        header_up X-Forwarded-Host {hostport}
         copy_headers X-RAuth-User X-RAuth-Groups X-RAuth-Admin X-RAuth-Anonymous
 
         # RAuth answers 401 without a redirect; send the visitor to the login page
@@ -139,6 +142,17 @@ app.example.com {
 
     # 2. Reverse proxy to your backend service if authorized
     reverse_proxy http://your-app-backend:8080
+}
+```
+
+`{client_ip}` is the address that connects to Caddy. If a CDN or another proxy sits in front of Caddy, name it in the global options and set `TRUST_X_REAL_IP=true` for RAuth. Keep the strict line, and `X-Forwarded-Host` in the example above: without them, a client can choose its own address, or the host name RAuth checks.
+
+```caddy
+{
+    servers {
+        trusted_proxies static 203.0.113.10   # only addresses of the proxy in front
+        trusted_proxies_strict
+    }
 }
 ```
 
