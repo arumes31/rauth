@@ -15,9 +15,22 @@ All notable changes to this project are documented here. The format follows [Kee
 - Audit log: filter chips, shareable links, CSV copy, before/after values, and a hash chain.
 - Profile: security score, sign-in email opt-out and sign-out everywhere.
 - Login: an invisible proof-of-work check on password sign-in (`LOGIN_POW_DIFFICULTY`) that makes each guessed password cost a bot CPU time.
+- WAF: rules on path, URL, method, User-Agent and headers that log, challenge or deny a request before sign-in, managed in the console, with host settings and a kill switch (`WAF_DISABLED`). See [docs/waf.md](docs/waf.md).
+- WAF: IP reputation feeds. Spamhaus DROP and FireHOL level 1 deny by default, also after an upgrade.
+- WAF: a threat score per client network with bans of 1 hour, 24 hours and 7 days, detection of fake search-engine crawlers, and a trap link with a tarpit.
+- HA: PostgreSQL images on Debian trixie with post-quantum TLS key exchange (X25519MLKEM768).
+- Image: an `edge` tag that always follows `main`, a Docker health check and signed build provenance.
 
 ### Changed
 - README reworked into a short landing page; the full reference moved to [`docs/`](docs/README.md).
+- Console: one unlock covers Public Access, IP Feeds and the WAF.
+- Console: deleting a user or changing an email address needs the admin's step-up, and a change of groups or admin rights ends that user's sessions.
+- Compose: the services restart unless you stop them.
 
 ### Fixed
 - A passkey now always counts as the second factor; passkey-only accounts can't be sent to TOTP setup with a password alone.
+- Console: a failed 2FA reminder shows a message instead of a 502 page.
+- Stats: the page loads its data again.
+
+### Security
+- Fixes from an internal audit: WAF rule order and bans, second-factor enrolment, step-up checks, rate limits, session revocation, and outgoing requests for feeds, webhooks and email.

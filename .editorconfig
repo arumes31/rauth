@@ -11,6 +11,12 @@ indent_size = 2
 [*.go]
 indent_style = tab
 
+[*.{conf,css,html,js,py}]
+indent_size = 4
+
+[Dockerfile]
+indent_size = 4
+
 [Makefile]
 indent_style = tab
 

@@ -1,0 +1,11 @@
+name: Question
+description: Ask how to set up or use RAuth.
+labels: [question]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: What you want to do, and what you tried. Remove secrets, cookies and IPs you don't want to share.
+    validations:
+      required: true
