@@ -47,16 +47,16 @@ RAuth is a self-hosted forward-auth gate written in Go. For each request, nginx,
 
 <table>
 <tr>
-<td width="50%"><img src="./assets/readme/screenshots/login.png" alt="RAuth login page: username, password, a Use Security Key button, help for a lost device and an English or German switch"><br><b>Sign-in</b><br>Password plus TOTP, or a passkey alone. New users set up a second factor on first sign-in.</td>
-<td width="50%"><img src="./assets/readme/screenshots/live-feed.png" alt="Live feed: requests with URL, source IP, country, an action such as Allowed, Bypass or Blocked, and the reason"><br><b>Live feed</b><br>Every allow and deny as it happens, with the rule or reason behind it.</td>
+<td width="50%"><img src="./assets/readme/screenshots/login.png" alt="RAuth login page: username, password, a Use Security Key button, help for a lost device and an English or German switch"><br><b>Sign-in</b><br>Password plus TOTP, or a passkey alone.</td>
+<td width="50%"><img src="./assets/readme/screenshots/live-feed.png" alt="Live feed: requests with URL, source IP, country, an action such as Allowed, Bypass or Blocked, and the reason"><br><b>Live feed</b><br>Every allow and deny as it happens, with the reason.</td>
 </tr>
 <tr>
-<td><img src="./assets/readme/screenshots/public-access.png" alt="Public Access rules for hosts and paths, one with a night-time window and one that needs a passkey"><br><b>Public access</b><br>Per-host and per-path rules for webhooks and apps with their own auth, with country, time-window and passkey limits.</td>
-<td><img src="./assets/readme/screenshots/users.png" alt="User directory with role, two-factor status, passkeys, last seen and sessions per account"><br><b>Users and sessions</b><br>Bulk actions, last seen, passkey counts, and one click to end every session of a user.</td>
+<td><img src="./assets/readme/screenshots/public-access.png" alt="Public Access rules for hosts and paths, one with a night-time window and one that needs a passkey"><br><b>Public access</b><br>Open a host or path without login, limited by country, time or IP blocklist.</td>
+<td><img src="./assets/readme/screenshots/users.png" alt="User directory with role, two-factor status, passkeys, last seen and sessions per account"><br><b>Users and sessions</b><br>Bulk actions, last seen, and one click to end a user's sessions.</td>
 </tr>
 <tr>
-<td><img src="./assets/readme/screenshots/audit-log.png" alt="Audit log with filters by event and time, a Chain verified badge and a Copy CSV button"><br><b>Audit log</b><br>Filter by user, action and time, copy as CSV, with a hash chain that shows gaps and edits.</td>
-<td><img src="./assets/readme/screenshots/profile.png" alt="User profile: account security rated Strong, a checklist of password, TOTP, passkeys and recovery codes, and recent activity"><br><b>Profile</b><br>Each user's security score, passkeys, recovery codes, devices and sign-in alerts.</td>
+<td><img src="./assets/readme/screenshots/audit-log.png" alt="Audit log with filters by event and time, a Chain verified badge and a Copy CSV button"><br><b>Audit log</b><br>Filters, CSV copy, and a hash chain that shows gaps and edits.</td>
+<td><img src="./assets/readme/screenshots/profile.png" alt="User profile: account security rated Strong, a checklist of password, TOTP, passkeys and recovery codes, and recent activity"><br><b>Profile</b><br>Security score, passkeys, recovery codes, devices and sign-in alerts.</td>
 </tr>
 </table>
 
@@ -90,7 +90,7 @@ Set these in `.env`. RAuth does not start with the example secret.
 
 - `SERVER_SECRET`: the output of `openssl rand -hex 32`
 - `PUBLIC_URL`, `COOKIE_DOMAIN`: for example `https://auth.example.com` and `example.com`
-- `TRUSTED_PROXIES`: the exact IP of your reverse proxy as RAuth sees it (a proxy on the Docker host shows up as the gateway of the `rauth_auth-network` network)
+- `TRUSTED_PROXIES`: the exact IP of your reverse proxy as RAuth sees it; for a proxy on the Docker host, the gateway of `rauth_auth-network`
 - `INITIAL_PASSWORD`: 8 or more characters with upper case, lower case, a number and a symbol; a weaker one creates no admin
 - `REDIS_PASSWORD`, `POSTGRES_PASSWORD`: two new passwords
 - `INITIAL_2FA_SECRET`, `SMTP_HOST`, `MAXMIND_ACCOUNT_ID`, `MAXMIND_LICENSE_KEY`: empty, or your own values; a free [GeoLite2 key](https://www.maxmind.com/en/geolite2/signup) adds country lookups
@@ -186,7 +186,7 @@ RAuth reads environment variables. [`example.env`](example.env) is a commented t
 
 | Variable | Default | Required | Description |
 |:---|:---|:---:|:---|
-| `SERVER_SECRET` | | yes | 32+ characters; encrypts tokens and TOTP secrets. |
+| `SERVER_SECRET` | | yes | 32+&nbsp;characters;&nbsp;encrypts&nbsp;tokens&nbsp;and TOTP secrets. |
 | `PUBLIC_URL` | `http://localhost:5980` | yes | Where users reach RAuth; also the default passkey origin. |
 | `COOKIE_DOMAIN` | `example.com` | yes | Domain your apps share. |
 | `TRUSTED_PROXIES` | | yes | Required behind a proxy: its exact IP as RAuth sees it. Without it, RAuth believes any private-network peer about the client address. |
