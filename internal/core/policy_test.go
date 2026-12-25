@@ -40,7 +40,7 @@ func TestRulePolicyCountryDecisions(t *testing.T) {
 		{"8.8.8.8", "DE", false, "country_blocked"},
 		{"8.8.8.8", "unknown", false, "country_blocked"},
 		{"127.0.0.1", "AT", false, "country_blocked"},
-		{"100.95.137.18", "AT", false, "country_blocked"},
+		{"100.64.0.7", "AT", false, "country_blocked"},
 		{"fd7a:115c:a1e0::1", "AT", false, "country_blocked"},
 		{"bad", "AT", false, "invalid_client_ip"},
 		{"fe80::1%eth0", "AT", false, "invalid_client_ip"},
@@ -51,7 +51,7 @@ func TestRulePolicyCountryDecisions(t *testing.T) {
 		assert.Equal(t, tc.reason, d.Reason)
 	}
 	p.AllowPrivateNetworks = true
-	assert.True(t, p.Evaluate("100.95.137.18", "Tailscale").Allowed)
+	assert.True(t, p.Evaluate("100.64.0.7", "Tailscale").Allowed)
 	assert.True(t, p.Evaluate("::ffff:192.168.1.3", "Internal").Allowed)
 	for _, ip := range []string{"169.254.1.1", "fe80::1"} {
 		assert.Equal(t, "Internal", GetCountryCode(ip), ip)
