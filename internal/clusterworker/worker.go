@@ -135,7 +135,7 @@ func NewWithContext[T io.Closer](parent context.Context, root string, v *cluster
 	}
 	return w, nil
 }
-func (w *Worker[T]) reportHead(err error)  { w.mu.Lock(); w.headErr = err; w.mu.Unlock() }
+func (w *Worker[T]) reportHead(err error) { w.mu.Lock(); w.headErr = err; w.mu.Unlock() }
 func (w *Worker[T]) reportStage(err error) {
 	w.mu.Lock()
 	changed := err != nil && (w.stageErr == nil || w.stageErr.Error() != err.Error())

@@ -107,9 +107,15 @@ func TestWorkerPolicyCompilerRejectsIncompleteOrIncompatibleInputs(t *testing.T)
 	}{
 		{"wrong-schema", func(d *WorkerPolicyDocument, _ map[string][]byte) { d.Schema = MaxWorkerPolicySchema + 1 }},
 		{"waf-in-schema-2", func(d *WorkerPolicyDocument, _ map[string][]byte) { w := DefaultWAFConfig(); d.WAF, d.Schema = &w, 2 }},
-		{"waf-feeds-in-schema-3", func(d *WorkerPolicyDocument, _ map[string][]byte) { w := DefaultWAFConfig(); w.Score = nil; d.WAF, d.Schema = &w, 3 }},
+		{"waf-feeds-in-schema-3", func(d *WorkerPolicyDocument, _ map[string][]byte) {
+			w := DefaultWAFConfig()
+			w.Score = nil
+			d.WAF, d.Schema = &w, 3
+		}},
 		{"waf-score-in-schema-4", func(d *WorkerPolicyDocument, _ map[string][]byte) { w := DefaultWAFConfig(); d.WAF, d.Schema = &w, 4 }},
-		{"invalid-waf", func(d *WorkerPolicyDocument, _ map[string][]byte) { d.WAF, d.Schema = &WAFConfig{Enabled: true, Rules: []WAFRule{{ID: "x"}}}, 3 }},
+		{"invalid-waf", func(d *WorkerPolicyDocument, _ map[string][]byte) {
+			d.WAF, d.Schema = &WAFConfig{Enabled: true, Rules: []WAFRule{{ID: "x"}}}, 3
+		}},
 		{"zero-schema", func(d *WorkerPolicyDocument, _ map[string][]byte) { d.Schema = 0 }},
 		{"v2-field-in-schema-1", func(d *WorkerPolicyDocument, _ map[string][]byte) { d.Rules[0].Policy.DryRun = true }},
 		{"v2-window-in-schema-1", func(d *WorkerPolicyDocument, _ map[string][]byte) {
