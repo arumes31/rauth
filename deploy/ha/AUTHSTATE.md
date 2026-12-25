@@ -84,9 +84,15 @@ Two events need it:
 - A restored dump: it brings back sessions that were revoked after the backup.
 - A new SERVER_SECRET, for example after a leak: the fingerprint refuses any other.
 
-Drain and stop every RAuth instance as in step 2. For a new secret, write it to
-the cookie_secret_file of every node. Then delete the marker on the writable
-primary and continue with step 3:
+Drain and stop every RAuth instance as in step 2, then:
+
+- For a new secret, write it to the cookie_secret_file of every node.
+- After a restored dump, empty the cache_root directory of every node, but keep
+  the directory itself. If the restored access policy is older than the last one
+  the nodes saw, they refuse it and answer 503. The key file must still contain
+  every encryption key from the time of the backup.
+
+Now delete the marker on the writable primary and continue with step 3:
 
 ```sql
 DELETE FROM app_meta WHERE key = 'auth_state_authority';
