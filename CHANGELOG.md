@@ -37,6 +37,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Console: a failed 2FA reminder shows a message instead of a 502 page.
 - Stats: the page loads its data again.
 - Compose: the first start no longer fails when creating the database takes more than a minute.
+- Access rules: signed-in users no longer get a 403 for paths such as `/files/a;b` on a host that also has a public path. A request that fits no single rule needs a login and must meet the restrictions of every rule of that host.
 
 ### Security
 - Access rules: a forwarded host that is not a plain host name no longer gets the rules of a similar name. If one host was public, a request without a login could reach an app that your proxy also serves under unknown names. Update soon, and [let your proxy refuse unknown names](docs/proxy-integration.md#refuse-unknown-host-names); the nginx example now does.

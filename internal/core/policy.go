@@ -157,6 +157,12 @@ type PolicyDecision struct {
 	FeedID  string
 }
 
+// Denies reports whether the decision refuses the request. Dry run only softens
+// the rule's own restrictions; a policy that cannot be read still fails closed.
+func (d PolicyDecision) Denies(dryRun bool) bool {
+	return !d.Allowed && (!dryRun || d.Reason == "policy_invalid" || d.Reason == "invalid_client_ip")
+}
+
 func (p RulePolicy) Evaluate(clientIP, country string) PolicyDecision {
 	return p.evaluate(clientIP, country, activeFeeds.Load())
 }
@@ -209,15 +215,20 @@ func HasRestrictedBypassRulesForHost(rawHost string) bool {
 }
 
 func (s *bypassSet) restrictedForHost(rawHost string) bool {
+	return len(s.restrictedRules(rawHost)) > 0
+}
+
+func (s *bypassSet) restrictedRules(rawHost string) []BypassRule {
 	names := namedHosts(rawHost)
+	var rules []BypassRule
 	for _, list := range [][]BypassRule{s.env, s.ui} {
 		for _, rule := range list {
 			if rule.Restricted() && slices.ContainsFunc(names, rule.matchesHost) {
-				return true
+				rules = append(rules, rule)
 			}
 		}
 	}
-	return false
+	return rules
 }
 
 func (p RulePolicy) FeedCodes() string { return strings.Join(p.BlockedFeedIDs, ",") }

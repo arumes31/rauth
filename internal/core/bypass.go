@@ -93,6 +93,8 @@ var (
 	errBypassTooMany  = userErrorf("too many rules (maximum %d)", maxBypassRules)
 	ErrBypassExists   = userError("a rule for this host and path already exists; edit it instead")
 	ErrBypassNotFound = userError("rule not found (rules from AUTH_BYPASS_RULES can only be changed in the environment)")
+	// ErrOtherHost marks a request target that names another host than the proxy reports.
+	ErrOtherHost = userError("the request target names another host")
 )
 
 // ParseBypassRule validates and normalizes a rule such as "web.example.com/webhook".
@@ -403,11 +405,11 @@ func selectBypassRule(set *bypassSet, rawHost, rawURI string) (BypassRule, bool,
 		return BypassRule{}, false, nil
 	}
 	host := normalizeRequestHost(rawHost)
-	if host == "" {
-		return BypassRule{}, false, errBypassPath
-	}
 	// An absolute-form target naming another host is not a request for this one.
-	if authority, abs := absoluteFormAuthority(rawURI); abs && normalizeRequestHost(authority) != host {
+	if authority, abs := absoluteFormAuthority(rawURI); abs && (host == "" || normalizeRequestHost(authority) != host) {
+		return BypassRule{}, false, ErrOtherHost
+	}
+	if host == "" {
 		return BypassRule{}, false, errBypassPath
 	}
 	reqPath, ok := safeRequestPath(rawURI)

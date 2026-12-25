@@ -40,6 +40,15 @@ func RestrictedBypassHostForContext(ctx context.Context, host string) bool {
 	}
 	return HasRestrictedBypassRulesForHost(host)
 }
+
+// RestrictedBypassRulesForContext lists every restricted rule of a host. A
+// request that fits no single rule must meet them all.
+func RestrictedBypassRulesForContext(ctx context.Context, host string) []BypassRule {
+	if snapshot, ok := PolicySnapshotFromContext(ctx); ok {
+		return snapshot.rules.restrictedRules(host)
+	}
+	return activeBypass.Load().restrictedRules(host)
+}
 func MatchBypassForContext(ctx context.Context, host, uri string) (BypassRule, bool) {
 	r, found, err := SelectBypassRuleForContext(ctx, host, uri)
 	return r, err == nil && found && r.Allows()
