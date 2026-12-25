@@ -147,6 +147,9 @@ services:
 > [!NOTE]
 > `/rauthvalidate` answers an unauthenticated request with a bare `401` and no redirect, and Traefik's `ForwardAuth` passes that response to the visitor unchanged. With Traefik alone, visitors without a session see a 401 instead of the login page; they need to sign in at `https://auth.example.com/rauthlogin` first. nginx (`error_page 401`) and Caddy (`handle_response`) can turn the 401 into a redirect, as shown above.
 
+> [!NOTE]
+> Traefik ignores a container until its [health check](monitoring.md) passes. Protected apps therefore answer `404` for about 5 seconds after RAuth starts (30 seconds on Docker before version 25) and while it is unhealthy. `--providers.docker.allowEmptyServices=true` keeps the middleware loaded during that time.
+
 > [!WARNING]
 > Leave `trustForwardHeader` off (the default). With it enabled, Traefik passes client-supplied `X-Forwarded-*` headers to RAuth, so a client could pick its own `X-Forwarded-Host` / `X-Forwarded-Uri` and match a [bypass rule](public-access.md#public-access-and-bypass-rules). Real client IPs belong in the entrypoint's `forwardedHeaders.trustedIPs` instead.
 

@@ -58,7 +58,7 @@ RAuth is configured with environment variables. [`example.env`](../example.env) 
 | **Security**| `METRICS_ALLOWED_IPS`| CIDR list for `/metrics` and detailed `/health` access. Without `TRUSTED_PROXIES`, both the direct peer and the forwarded client address must match, so behind a proxy either set `TRUSTED_PROXIES` or list the proxy too | (Private + Tailscale) |
 | **Geo-IP** | `MAXMIND_ACCOUNT_ID` | Your Account ID for Geo-IP updates | **REQUIRED** |
 | **Geo-IP** | `MAXMIND_LICENSE_KEY` | Your License Key for Geo-IP updates | **REQUIRED** |
-| **Geo-IP** | `GEOIP_EDITION_IDS` | Databases to download; GeoLite2-City (optional) adds the city to sessions | `GeoLite2-Country GeoLite2-City` |
+| **Geo-IP** | `GEOIP_EDITION_IDS` | Databases to download; GeoLite2-City (optional) adds the city to sessions. Keep GeoLite2-Country first, the download stops at the first error | `GeoLite2-Country GeoLite2-City` |
 | **Geo-IP** | `MAXMIND_DB_PATH` | Path to local MaxMind .mmdb file | `/app/geoip/GeoLite2-Country.mmdb` |
 | **Email**  | `SMTP_HOST` | SMTP server hostname | (None) |
 | **Email**  | `SMTP_PORT` | SMTP server port (e.g., 587) | `587` |

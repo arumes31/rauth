@@ -1,40 +1,12 @@
-# Git
-.git
-.gitignore
-.gitattributes
-.github
-
-# Environment and Secrets
-.env
-example.env
-
-# Go
-bin
-rauth
-rauth.exe
-rauth-test
-*_test.go
-
-# Redis and Data
-redis-data
-postgres-data
-geoip-data
-*.out
-*.coverprofile
-
-# Docker and Compose
-docker-compose*.yml
-Dockerfile
-.dockerignore
-
-# Documentation and Project Files
-README.md
-LICENSE
-plan.md
-nginx-proxy-example.conf
-.jules
-.goreleaser.yaml
-
-# Temporary and OS files
-.DS_Store
-Thumbs.db
+# Allowlist: only what the Dockerfile reads, so secrets, data directories and docs
+# never reach a build, and changing them does not invalidate its cache.
+*
+!*.go
+!go.mod
+!go.sum
+!cmd
+!internal
+!static
+!templates
+!entrypoint.sh
+**/*_test.go

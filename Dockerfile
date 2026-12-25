@@ -1,17 +1,17 @@
 # Build stage
-FROM golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS builder
+FROM golang:1.27.5-alpine3.25@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS builder
 
 # Add dependencies for build
 RUN apk add --no-cache ca-certificates tzdata git
 
-# Build geoipupdate from source with the current Go toolchain and patched
-# dependencies (upstream's prebuilt image ships a stale Go 1.24.5 stdlib:
-# CVE-2026-42504, CVE-2026-27145, CVE-2026-42507, CVE-2026-39824)
-RUN git clone --depth 1 --branch v7.1.1 https://github.com/maxmind/geoipupdate /tmp/geoipupdate \
-    && test "$(git -C /tmp/geoipupdate rev-parse HEAD)" = "6664d8b979d8ee43be2cfd2f92b8bdeed93c0ad7" \
+# Leave symbol tables, DWARF and build paths out of every binary; panic traces stay complete.
+ENV GOFLAGS="-trimpath -ldflags=-s"
+
+# Build geoipupdate from source with the current Go toolchain (upstream's
+# binaries keep the standard library of their release day).
+RUN git clone --depth 1 --branch v8.0.0 https://github.com/maxmind/geoipupdate /tmp/geoipupdate \
+    && test "$(git -C /tmp/geoipupdate rev-parse HEAD)" = "07618e0e7cacbe7aaebbc26cafb54c2a9f2f3bc3" \
     && cd /tmp/geoipupdate \
-    && go get golang.org/x/net@v0.58.0 golang.org/x/sys@v0.47.0 \
-    && go mod tidy \
     && CGO_ENABLED=0 GOOS=linux go build -o /usr/bin/geoipupdate ./cmd/geoipupdate
 
 WORKDIR /app
@@ -33,6 +33,8 @@ RUN CGO_ENABLED=0 GOOS=linux go build -v -o rauth . \
 # Runtime stage
 FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS runtime
 
+LABEL org.opencontainers.image.source=https://github.com/arumes31/rauth
+
 # Install runtime dependencies. CI builds this stage with no-cache-filters:
 # runtime so the upgrade pulls current Alpine fixes instead of a cached layer.
 RUN apk --no-cache upgrade \
@@ -50,8 +52,6 @@ COPY --from=builder --chown=10001:10001 /app/rauth-feed-bootstrap ./rauth-feed-b
 COPY --from=builder --chown=10001:10001 /app/rauth-authstate-cutover ./rauth-authstate-cutover
 COPY --from=builder --chown=10001:10001 /app/rauth-node-profile ./rauth-node-profile
 COPY --from=builder --chown=10001:10001 /app/rauth-event-store ./rauth-event-store
-COPY --from=builder --chown=10001:10001 /app/templates ./templates
-COPY --from=builder --chown=10001:10001 /app/static ./static
 COPY --chown=10001:10001 entrypoint.sh ./entrypoint.sh
 RUN chmod 0555 entrypoint.sh
 
@@ -63,5 +63,13 @@ ENV LISTEN_ADDR=:8080
 USER 10001:10001
 
 EXPOSE 8080
+
+# Standalone binds LISTEN_ADDR; a cluster node ignores it and binds public_listen from its node file.
+# wget tries only one address of a name, so localhost and wildcards become 127.0.0.1.
+# The first start downloads the GeoIP databases before it listens, hence the long start period.
+HEALTHCHECK --start-period=5m CMD a=${LISTEN_ADDR:-:80}; \
+    [ -z "$CLUSTER_CONFIG_FILE" ] || a=$(sed -n 's/.*"public_listen"[^"]*"\([^"]*\)".*/\1/p' "$CLUSTER_CONFIG_FILE"); \
+    case $a in :*|localhost:*|'[::]':*) a=127.0.0.1:${a##*:};; esac; \
+    wget -q -Y off -O /dev/null "http://$a/health"
 
 ENTRYPOINT ["/app/entrypoint.sh"]

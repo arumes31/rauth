@@ -14,3 +14,5 @@ RAuth exposes Prometheus metrics at `/metrics`. Key series:
 - `rauth_audit_logs_total`: audit events by action (e.g. `USER_CHANGE_PASSWORD`, `ADMIN_DELETE_USER`).
 
 `/metrics` and the detailed `/health` are restricted by `METRICS_ALLOWED_IPS`, by default to localhost, private subnets (`10.0.0.0/8`, etc.) and the Tailscale range (`100.64.0.0/10`).
+
+The image's Docker health check requests `/health` every 30 seconds. `docker ps` shows `unhealthy` after three failures in a row, for example while PostgreSQL or Redis is down (`503`). It follows `LISTEN_ADDR`, or `public_listen` on a cluster node.
