@@ -90,7 +90,7 @@ func TestSelectedSQLRuntimeLogin2FARecoveryAndManagement(t *testing.T) {
 	}
 	require.NotEmpty(t, currentHandle)
 	admin := &AdminHandler{Cfg: cfg}
-	c, _ = createTestContext(e, http.MethodPost, "/rauthmgmt/session/invalidate", url.Values{"token": {currentHandle}})
+	c, _ = createTestContext(e, http.MethodPost, "/rauthmgmt/session/invalidate", url.Values{"token": {currentHandle}, "username": {user}})
 	c.Set("username", user)
 	require.NoError(t, admin.InvalidateSession(c))
 	c, validated = createTestContext(e, http.MethodGet, "/rauthvalidate", nil)

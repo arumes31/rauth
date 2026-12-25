@@ -59,6 +59,7 @@ func TestAdminHandler_InvalidateSession(t *testing.T) {
 
 		f := make(url.Values)
 		f.Set("token", token)
+		f.Set("username", "victim")
 		c, rec := createTestContext(e, http.MethodPost, "/rauthmgmt/session/invalidate", f)
 		c.Set("username", "admin")
 

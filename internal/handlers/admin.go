@@ -345,18 +345,27 @@ func (h *AdminHandler) UpdateUserEmail(c *echo.Context) error {
 	return c.Redirect(http.StatusFound, "/rauthmgmt?success=email_updated")
 }
 
+// InvalidateSession ends one session of the named account. The account decides
+// whether the root guard applies, and the revocation checks that it holds the session.
 func (h *AdminHandler) InvalidateSession(c *echo.Context) error {
-	token := c.FormValue("token")
-	if token == "" {
-		return echo.NewHTTPError(http.StatusBadRequest, "Token is required")
+	token, target := c.FormValue("token"), c.FormValue("username")
+	if token == "" || target == "" {
+		return echo.NewHTTPError(http.StatusBadRequest, "Token and username are required")
 	}
 	admin := c.Get("username").(string)
+	if herr := h.guardRootAdmin(target, admin); herr != nil {
+		return herr
+	}
 
-	if _, err := core.RevokeManagedSession(c.Request().Context(), token, ""); err != nil {
+	changed, err := core.RevokeManagedSession(c.Request().Context(), token, target)
+	if err != nil {
 		return sessionManagementError(err)
 	}
-	slog.Info("Session invalidated by admin", "admin", admin)
-	core.LogAudit("ADMIN_INVALIDATE_SESSION", admin, c.RealIP(), nil)
+	if !changed {
+		return echo.NewHTTPError(http.StatusNotFound, "Session not found")
+	}
+	slog.Info("Session invalidated by admin", "admin", admin, "user", target)
+	core.LogAudit("ADMIN_INVALIDATE_SESSION", admin, c.RealIP(), map[string]interface{}{"target": target})
 
 	return c.Redirect(http.StatusFound, "/rauthmgmt?success=session_terminated")
 }

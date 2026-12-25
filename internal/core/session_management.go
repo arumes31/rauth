@@ -197,8 +197,9 @@ local owner=redis.call("HGET",KEYS[1],"username")
 if not owner or (ARGV[2]~="" and owner~=ARGV[2]) then return 0 end
 ` + revokeFamilyLua)
 
-// Empty owner is reserved for an already-authorized administrator. Profile
-// handlers always pass their authenticated account, never a submitted owner.
+// RevokeManagedSession ends the session behind handle if owner holds it. Profile
+// handlers pass their authenticated account, the admin handler the account its
+// form names. An empty owner would match any account; no handler passes one.
 func RevokeManagedSession(ctx context.Context, handle, owner string) (bool, error) {
 	if handle == "" {
 		return false, ErrInvalidSessionHandle

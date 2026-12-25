@@ -92,7 +92,7 @@ func TestManagementTemplateNeverRendersSecrets(t *testing.T) {
 		"csrf":                "test-csrf",
 		"users":               []handlers.AdminUserView{{Username: "boss", IsAdmin: "1", Has2FA: true, Sessions: 2}},
 		"stats":               handlers.AdminStats{Users: 1, Admins: 1, With2FA: 1, Sessions: 2, FailedLogins: 1},
-		"sessions":            []map[string]string{{"username": "boss", "handle": "admin-handle", "token": "ADMIN_BEARER_SECRET", "ttl": "90000", "created_at": "1700000000", "is_current": "1"}},
+		"sessions":            []map[string]string{{"username": "boss", "handle": "admin-handle", "token": "ADMIN_BEARER_SECRET", "ttl": "90000", "created_at": "1700000000", "is_current": "1"}, {"username": "alice", "handle": "alice-handle", "ttl": "60", "created_at": "1700000000", "is_current": "0"}},
 		"session_max_minutes": 3000,
 		"logs":                []core.AuditLog{{Action: "ADMIN_RESET_2FA", Username: "boss", Details: map[string]interface{}{"target": "x"}}},
 		"audit_query":         handlers.AuditQuery{Actor: "boss", ActionChips: []handlers.AuditChip{{Label: "Admin", Href: "/rauthmgmt?audit_action=ADMIN_&audit_actor=boss#audit", Active: true}}},
@@ -108,6 +108,8 @@ func TestManagementTemplateNeverRendersSecrets(t *testing.T) {
 	assert.Contains(t, body, `aria-valuenow="50"`, "expiry bar")
 	assert.Contains(t, body, "This device")
 	assert.NotContains(t, body, `name="token" value="admin-handle"`, "own session has no end button")
+	assert.Contains(t, body, `name="token" value="alice-handle"`)
+	assert.Contains(t, body, `name="username" value="alice"`, "the end button names the account")
 	assert.Contains(t, body, "Admin reset 2FA")
 	assert.NotContains(t, body, "ADMIN_BEARER_SECRET")
 	assert.Contains(t, body, `data-kind="admin"`)
