@@ -82,8 +82,10 @@ The canonical auth host must serve login/profile/WebAuthn/authorize routes on ea
 frontend without recursive auth_request. Admin routes still go to the control
 service; worker-role enforcement and routing are a later stage.
 
-Reserve and collision-check /_rauth/start, /_rauth/callback and /_rauth/logout on
-every enrolled application. Proxy these exact paths to the local worker without
+Reserve and collision-check /_rauth/start, /_rauth/callback, /_rauth/logout and,
+for the WAF challenge, /_rauth/challenge, /_rauth/challenge.js and
+/_rauth/pow-worker.js on every enrolled application. The challenge page needs GET
+and POST. Proxy these exact paths to the local worker without
 its own auth_request; do not exempt an unrestricted path prefix or forward
 arbitrary application paths to the auth service. Keep existing Basic Auth, ACLs,
 TLS, native application challenges, backend routes and upload behavior intact.
@@ -114,6 +116,8 @@ logs, tracing or analytics. RAuth redacts those query keys (and nested rd), send
 no-store/no-referrer, and keeps query strings out of its request feed. The feed
 observes /rauthvalidate decisions only; it does not read NPM logs. The callback
 must redirect immediately and must not serve third-party content or assets.
+The rd of /_rauth/challenge repeats the page address with its query, which the
+proxy already logged for the page request; it holds no code, state or transaction.
 GET /_rauth/logout must be proxied too: its confirmation form supplies the CSRF
 token for browsers/clients without Fetch Metadata. POST logout uses the normal
 CSRF and cross-origin protection; do not exempt it.

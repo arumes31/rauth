@@ -43,6 +43,11 @@ func (h *AuthHandler) wafDecision(c *echo.Context, clientIP string) error {
 		return errWAFContinue
 	}
 	score := core.WAFScoreFor(req.Context(), wreq.Host)
+	verdict, evalErr := core.EvaluateWAF(req.Context(), wreq)
+	// Old links that hit a deny rule must not add up to a ban of a search engine.
+	if verdict.Crawler {
+		score.Enabled = false
+	}
 	if score.Enabled {
 		// A counter outage skips the ban check: bans fail open.
 		if banned, err := core.WAFBanned(clientIP); err == nil && banned {
@@ -50,9 +55,8 @@ func (h *AuthHandler) wafDecision(c *echo.Context, clientIP string) error {
 			return denyRequestPolicy(c, "waf_banned")
 		}
 	}
-	verdict, err := core.EvaluateWAF(req.Context(), wreq)
-	if err != nil {
-		return h.wafFailure(c, verdict, err)
+	if evalErr != nil {
+		return h.wafFailure(c, verdict, evalErr)
 	}
 	if score.Enabled {
 		if done, err := h.wafScore(c, clientIP, score, &verdict); done {

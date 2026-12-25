@@ -78,9 +78,10 @@ func (h *AuthHandler) SSOStart(c *echo.Context) error {
 	if !authstate.SSOLocalReturn(returnURI) {
 		return ssoFailure(authstate.ErrSSOInvalid)
 	}
-	// The NPM return header is not repeated after the challenge, so the
-	// return target travels in rd.
-	if redirected, err := h.wafChallengeRedirect(c, "/_rauth/start?rd="+url.QueryEscape(returnURI)); redirected {
+	// Return to the page, not to this route: it always goes on to the login, and
+	// a public or signed-in visitor would be left there. The proxy starts the
+	// login again if the page needs one.
+	if redirected, err := h.wafChallengeRedirect(c, returnURI); redirected {
 		return err
 	}
 	exceeded, _, err := core.ReserveRateLimitAttempt("sso_start:"+core.RateLimitIP(c.RealIP()), 30, 300)

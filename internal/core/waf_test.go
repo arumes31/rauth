@@ -415,6 +415,53 @@ func TestWAFFakeCrawler(t *testing.T) {
 	}
 }
 
+func TestWAFVerifiedCrawlerIsNotChallenged(t *testing.T) {
+	list, _, err := parseFeed([]byte(`{"prefixes":[{"ipv4Prefix":"66.249.64.0/27"}]}`), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := DefaultWAFConfig()
+	c.Enabled = true
+	indexes := map[string]*compiledIPFeed{}
+	for i := range c.Rules {
+		switch c.Rules[i].ID {
+		case "fake-browser":
+			c.Rules[i].Enabled = true
+		case "fake-googlebot":
+			indexes[c.Rules[i].Match.NotInFeeds[0]] = list
+		case "feed-datacenter":
+			indexes[c.Rules[i].Match.Feeds[0]] = list
+		}
+	}
+	c.Rules = append(c.Rules, WAFRule{ID: "custom-deny", Name: "D", Enabled: true, Mode: WAFModeEnforce, Action: WAFActionDeny, Match: WAFMatch{PathPrefixes: []string{"/private"}}})
+	w, err := compileWAF(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const google, other = "66.249.64.10", "203.0.113.5"
+	eval := func(ip, ua, uri string, feeds map[string]*compiledIPFeed) WAFVerdict {
+		req := wafReq(uri, "User-Agent", ua, "Accept-Language", "")
+		req.feeds, req.ClientIP = &feedSnapshot{indexes: feeds}, netip.MustParseAddr(ip)
+		return w.evaluate(req)
+	}
+	const bot = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
+	if v := eval(google, bot, "/", indexes); v.Enforce || len(v.Scored) != 0 {
+		t.Fatalf("real Googlebot challenged or scored: %+v", v)
+	}
+	if v := eval(google, bot, "/private", indexes); v.Action != WAFActionDeny {
+		t.Fatalf("a deny rule must still apply to a crawler: %+v", v)
+	}
+	for name, v := range map[string]WAFVerdict{
+		"claimed from another address": eval(other, bot, "/", indexes),
+		"browser from Google":          eval(google, "Mozilla/5.0 Chrome/143.0", "/", indexes),
+		"list not loaded":              eval(google, bot, "/", map[string]*compiledIPFeed{}),
+	} {
+		if v.Action != WAFActionChallenge || !v.Enforce {
+			t.Fatalf("%s: not challenged: %+v", name, v)
+		}
+	}
+}
+
 func TestWAFAuditEdgeCases(t *testing.T) {
 	// A challenge match must not hide a later deny rule.
 	c := WAFConfig{Enabled: true, Rules: []WAFRule{

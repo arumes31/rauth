@@ -24,7 +24,9 @@ These ship disabled and challenge once enabled: scanner trap paths (`.env`, `.gi
 
 ## Challenge
 
-A challenged request gets `401` with `X-RAuth-Challenge: 1`. The proxy's normal login redirect sends the browser to the login page or `/_rauth/start`, which forward a challenged client to `/_rauth/challenge` first. The page solves a short proof of work in the browser and returns. A pass is stored per client network (IPv4 address or IPv6 /64) in the shared security counters, so it holds on every cluster node, for `WAF_CHALLENGE_PASS_MINUTES`.
+A challenged request gets `401` with `X-RAuth-Challenge: 1`. The proxy's normal login redirect sends the browser to the login page or `/_rauth/start`, which forward a challenged client to `/_rauth/challenge` first. The page solves a short proof of work in the browser and returns to the page the visitor asked for. A pass is stored per client network (IPv4 address or IPv6 /64) in the shared security counters, so it holds on every cluster node, for `WAF_CHALLENGE_PASS_MINUTES`.
+
+**Search engines.** Crawlers cannot solve the challenge, so challenge and score rules skip Googlebot, Bingbot, Applebot and DuckDuckBot when the address is in the list the engine publishes. Deny rules still apply, but add no points. The lists come with the `fake-…` rules below; an engine whose list is not loaded is treated like any other client.
 
 ## Host settings
 

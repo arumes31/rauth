@@ -38,6 +38,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - A passkey now always counts as the second factor; passkey-only accounts can't be sent to TOTP setup with a password alone.
 - Console: a failed 2FA reminder shows a message instead of a 502 page.
 - Stats: the page loads its data again.
+- WAF: search engine crawlers from their published addresses are no longer challenged or scored. The "Browser User-Agent without browser headers" rule stopped Googlebot and Bingbot, which could drop public sites from the search results.
+- WAF: on SSO app hosts, a visitor who solved the challenge returns to the page instead of the sign-in form.
 - Compose: the first start no longer fails when creating the database takes more than a minute.
 - Access rules: signed-in users no longer get a 403 for paths such as `/files/a;b` on a host that also has a public path. A request that fits no single rule needs a login and must meet the restrictions of every rule of that host. Visitors get the login page for it instead of a 403, so it no longer counts for the burst alert.
 
