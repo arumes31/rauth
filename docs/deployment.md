@@ -155,10 +155,10 @@ To restore, start the stack with the same `SERVER_SECRET`, then replace its data
 (
   set -e   # stop at the first error and leave RAuth off
   docker stop rauth-auth-service
-  docker exec -i rauth-auth-postgres sh -c 'dropdb -f -U "$POSTGRES_USER" "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB" && pg_restore --single-transaction --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < rauth.dump
   # Sign everyone out: sessions revoked after the backup would otherwise be valid again
   pw="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' rauth-auth-service | sed -n 's/^REDIS_PASSWORD=//p')"
   for db in 1 2 4; do docker exec -e REDISCLI_AUTH="$pw" rauth-auth-redis redis-cli -e -n $db FLUSHDB; done
+  docker exec -i rauth-auth-postgres sh -c 'dropdb -f -U "$POSTGRES_USER" "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB" && pg_restore --single-transaction --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < rauth.dump
   docker start rauth-auth-service
 )
 ```
