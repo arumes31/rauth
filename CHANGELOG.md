@@ -18,6 +18,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - WAF: rules on path, URL, method, User-Agent and headers that log, challenge or deny a request before sign-in, managed in the console, with host settings and a kill switch (`WAF_DISABLED`). See [docs/waf.md](docs/waf.md).
 - WAF: IP reputation feeds. Spamhaus DROP and FireHOL level 1 deny by default, also after an upgrade.
 - WAF: an optional rule for addresses that attacked the sensors of NetAPI in the last 48 hours (`feed-netapi`), off by default.
+- WAF: each list rule in the console links to the page of the list's publisher.
 - WAF: a threat score per client network with bans of 1 hour, 24 hours and 7 days, detection of fake search-engine crawlers, and a trap link with a tarpit.
 - HA: PostgreSQL images on Debian trixie with post-quantum TLS key exchange (X25519MLKEM768).
 - Image: an `edge` tag that always follows `main`, a Docker health check and signed build provenance. Traefik's Docker provider ignores a container until it is healthy, so set `--providers.docker.allowEmptyServices=true` before you update.

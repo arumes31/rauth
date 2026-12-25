@@ -60,6 +60,7 @@
      {{if .Match.HostIsIP}}Host is an IP address. {{end}}
      {{range .Match.Feeds}}{{$f := index $.waf_feeds .}}{{if $f}}<span class="me-2">Client listed in <strong>{{$f.Name}}</strong>: {{if $f.Ready}}{{$f.EntryCount}} entries{{else if $f.Enabled}}downloading{{else}}not downloaded while off{{end}}{{with $f.LastError}} · <span class="text-danger">{{.}}</span>{{end}}</span>{{else if $.waf_feeds_failed}}<span class="me-2">Feed status unavailable</span>{{else}}<span class="me-2">Client listed in a feed that is not installed yet</span>{{end}}{{end}}
      {{range .Match.NotInFeeds}}{{$f := index $.waf_feeds .}}{{if $f}}<span class="me-2">Address checked against <strong>{{$f.Name}}</strong>: {{if $f.Ready}}{{$f.EntryCount}} entries{{else if $f.Enabled}}downloading{{else}}not downloaded while off{{end}}{{with $f.LastError}} · <span class="text-danger">{{.}}</span>{{end}}</span>{{else if $.waf_feeds_failed}}<span class="me-2">Feed status unavailable</span>{{else}}<span class="me-2">Address checked against a feed that is not installed yet</span>{{end}}{{end}}
+     {{with index $.waf_sources .ID}}<a class="me-2" href="{{.}}" target="_blank" rel="noopener noreferrer">List source</a>{{end}}
      {{with .Hosts}}· Only on {{range .}}<code class="me-1">{{.}}</code>{{end}}{{end}}
     </div>
     {{if $edit}}

@@ -6,6 +6,7 @@ import (
 	"path"
 	"rauth/internal/core"
 	"rauth/internal/handlers"
+	"strings"
 	"testing"
 
 	"github.com/labstack/echo/v5"
@@ -117,6 +118,26 @@ func TestManagementTemplateNeverRendersSecrets(t *testing.T) {
 	assert.Contains(t, body, `href="/rauthmgmt?audit_action=ADMIN_&amp;audit_actor=boss#audit"`)
 	assert.Contains(t, body, `name="audit_actor" value="boss"`)
 	assert.Contains(t, body, "Chain verified")
+}
+
+func TestWAFListRulesLinkTheirSource(t *testing.T) {
+	e := echo.New()
+	setupRenderer(e)
+	rules, lists := core.BuiltinWAFRules(), 0
+	for _, r := range rules {
+		if len(r.Match.Feeds)+len(r.Match.NotInFeeds) > 0 {
+			lists++
+		}
+	}
+	var page bytes.Buffer
+	require.NoError(t, e.Renderer.Render(nil, &page, "management.html", map[string]interface{}{
+		"username": "admin", "users": []handlers.AdminUserView{}, "sessions": []map[string]string{}, "stats": handlers.AdminStats{},
+		"csrf": "test", "bypass_rules": []handlers.BypassRuleView{}, "logs": []core.AuditLog{},
+		"waf": core.WAFConfig{Rules: rules, Score: &core.WAFScore{}}, "waf_feeds": map[string]*core.IPFeed{}, "waf_sources": core.WAFFeedSources(),
+	}))
+	// NetAPI's licence (CC BY 4.0) asks for this link wherever the list is used.
+	assert.Contains(t, page.String(), `href="https://netapi.com/compromised-ips/" target="_blank" rel="noopener noreferrer"`)
+	assert.Equal(t, lists, strings.Count(page.String(), `href="https://`), "every list rule links its source, and nothing else links outside")
 }
 
 func TestEventClass(t *testing.T) {

@@ -57,44 +57,54 @@ var wafFeedRules = []struct {
 	on               bool
 	feeds            []WAFFeedPreset
 	crawler          string // set: a fake crawler rule (UA claims it, address not listed)
+	source           string // the publisher's page, linked in the console
 }{
 	{"feed-spamhaus-drop", "Spamhaus DROP (hijacked networks)", WAFActionDeny, true, []WAFFeedPreset{
 		{"WAF: Spamhaus DROP IPv4", "https://www.spamhaus.org/drop/drop.txt", 720},
 		{"WAF: Spamhaus DROP IPv6", "https://www.spamhaus.org/drop/dropv6.txt", 720},
-	}, ""},
+	}, "", "https://www.spamhaus.org/blocklists/do-not-route-or-peer/"},
 	{"feed-firehol-l1", "FireHOL level 1 (attacks, malware, bogons)", WAFActionDeny, true, []WAFFeedPreset{
 		{"WAF: FireHOL level 1", "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset", 360},
-	}, ""},
+	}, "", "https://iplists.firehol.org/?ipset=firehol_level1"},
 	{"feed-datacenter", "Datacenter and hosting networks (X4BNet), score only", WAFActionScore, true, []WAFFeedPreset{
 		{"WAF: Datacenter IPv4 (X4BNet)", "https://raw.githubusercontent.com/X4BNet/lists_vpn/main/output/datacenter/ipv4.txt", 1440},
 		{"WAF: Datacenter IPv6 (X4BNet)", "https://raw.githubusercontent.com/X4BNet/lists_vpn/main/output/datacenter/ipv6.txt", 1440},
-	}, ""},
+	}, "", "https://github.com/X4BNet/lists_vpn"},
 	// R8: a User-Agent claiming a search engine from an address outside that
 	// engine's published list is a fake crawler (+20 points).
 	{"fake-googlebot", "Fake Googlebot", WAFActionScore, true, []WAFFeedPreset{
 		{"WAF: Googlebot addresses", "https://developers.google.com/static/search/apis/ipranges/googlebot.json", 360},
-	}, "googlebot"},
+	}, "googlebot", "https://developers.google.com/crawling/docs/crawlers-fetchers/verify-google-requests"},
 	{"fake-bingbot", "Fake Bingbot", WAFActionScore, true, []WAFFeedPreset{
 		{"WAF: Bingbot addresses", "https://www.bing.com/toolbox/bingbot.json", 360},
-	}, "bingbot"},
+	}, "bingbot", "https://www.bing.com/webmasters/help/how-to-verify-bingbot-3905dc26"},
 	{"fake-applebot", "Fake Applebot", WAFActionScore, true, []WAFFeedPreset{
 		{"WAF: Applebot addresses", "https://search.developer.apple.com/applebot.json", 360},
-	}, "applebot"},
+	}, "applebot", "https://support.apple.com/en-us/119829"},
 	{"fake-duckduckbot", "Fake DuckDuckBot", WAFActionScore, true, []WAFFeedPreset{
 		{"WAF: DuckDuckBot addresses", "https://duckduckgo.com/duckduckbot.json", 360},
-	}, "duckduckbot"},
+	}, "duckduckbot", "https://duckduckgo.com/duckduckgo-help-pages/results/duckduckbot"},
 	{"feed-feodo", "abuse.ch Feodo Tracker (botnet C2)", WAFActionDeny, false, []WAFFeedPreset{
 		{"WAF: Feodo Tracker", "https://feodotracker.abuse.ch/downloads/ipblocklist.txt", 60},
-	}, ""},
+	}, "", "https://feodotracker.abuse.ch/blocklist/"},
 	{"feed-ipsum-3", "IPsum level 3 (on 3+ blocklists)", WAFActionChallenge, false, []WAFFeedPreset{
 		{"WAF: IPsum level 3", "https://raw.githubusercontent.com/stamparm/ipsum/master/levels/3.txt", 1440},
-	}, ""},
+	}, "", "https://github.com/stamparm/ipsum"},
 	{"feed-netapi", "NetAPI compromised IPs (attacked its sensors in the last 48 hours)", WAFActionChallenge, false, []WAFFeedPreset{
 		{"WAF: NetAPI compromised IPs", "https://netapi.com/api2/netapi-compromised-ips.txt", 60},
-	}, ""},
+	}, "", "https://netapi.com/compromised-ips/"},
 	{"feed-tor-exits", "Tor exit nodes", WAFActionChallenge, false, []WAFFeedPreset{
 		{"WAF: Tor exit nodes", "https://check.torproject.org/torbulkexitlist", 60},
-	}, ""},
+	}, "", "https://blog.torproject.org/changes-tor-exit-list-service/"},
+}
+
+// WAFFeedSources maps each list rule to its publisher's page.
+func WAFFeedSources() map[string]string {
+	out := make(map[string]string, len(wafFeedRules))
+	for _, f := range wafFeedRules {
+		out[f.id] = f.source
+	}
+	return out
 }
 
 func builtinWAFFeedRules() []WAFRule {
