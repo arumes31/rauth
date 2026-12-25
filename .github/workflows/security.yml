@@ -6,6 +6,7 @@ on:
     paths-ignore:
       - '**.md'
       - 'docs/**'
+      - 'deploy/**'
       - '.gitignore'
       - '.gitleaksignore'
       - 'docker-compose*.yml'
@@ -15,6 +16,7 @@ on:
     paths-ignore:
       - '**.md'
       - 'docs/**'
+      - 'deploy/**'
       - '.gitignore'
       - '.gitleaksignore'
       - 'docker-compose*.yml'
@@ -60,7 +62,6 @@ jobs:
           load: true
           tags: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}:latest
           cache-from: type=gha
-          cache-to: type=gha,mode=max
           no-cache-filters: runtime
 
       - name: Run Trivy vulnerability scanner

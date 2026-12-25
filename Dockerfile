@@ -1,5 +1,6 @@
-# Build stage
-FROM golang:1.27.5-alpine3.25@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS builder
+# The build stages run on the build machine's own architecture and Go compiles for
+# the target, which is much faster than emulating the target.
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.25@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS base
 
 # Add dependencies for build
 RUN apk add --no-cache ca-certificates tzdata git
@@ -9,11 +10,15 @@ ENV GOFLAGS="-trimpath -ldflags=-s"
 
 # Build geoipupdate from source with the current Go toolchain (upstream's
 # binaries keep the standard library of their release day).
-RUN git clone --depth 1 --branch v8.0.0 https://github.com/maxmind/geoipupdate /tmp/geoipupdate \
+FROM base AS geoipupdate
+ARG TARGETARCH
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    git clone --depth 1 --branch v8.0.0 https://github.com/maxmind/geoipupdate /tmp/geoipupdate \
     && test "$(git -C /tmp/geoipupdate rev-parse HEAD)" = "07618e0e7cacbe7aaebbc26cafb54c2a9f2f3bc3" \
     && cd /tmp/geoipupdate \
-    && CGO_ENABLED=0 GOOS=linux go build -o /usr/bin/geoipupdate ./cmd/geoipupdate
+    && CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -o /usr/bin/geoipupdate ./cmd/geoipupdate
 
+FROM base AS builder
 WORKDIR /app
 
 COPY go.mod go.sum ./
@@ -21,14 +26,18 @@ RUN go mod download
 
 COPY . .
 # Minify before the build: main.go embeds static/*. The minifier is pinned.
-RUN find static/js -type f -name '*.js' ! -name '*.min.js' -print0 \
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    find static/js -type f -name '*.js' ! -name '*.min.js' -print0 \
       | xargs -0 -r go run github.com/tdewolff/minify/v2/cmd/minify@v2.24.17 --inplace \
     && test -z "$(find static/js -type f -name '*.js' -empty)"
-RUN CGO_ENABLED=0 GOOS=linux go build -v -o rauth . \
-    && CGO_ENABLED=0 GOOS=linux go build -o rauth-feed-bootstrap ./cmd/rauth-feed-bootstrap \
-    && CGO_ENABLED=0 GOOS=linux go build -o rauth-authstate-cutover ./cmd/rauth-authstate-cutover \
-    && CGO_ENABLED=0 GOOS=linux go build -o rauth-node-profile ./cmd/rauth-node-profile \
-    && CGO_ENABLED=0 GOOS=linux go build -o rauth-event-store ./cmd/rauth-event-store
+# Only from here on do the steps differ per target; the ones above run once.
+ARG TARGETARCH
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -v -o rauth . \
+    && CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -o rauth-feed-bootstrap ./cmd/rauth-feed-bootstrap \
+    && CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -o rauth-authstate-cutover ./cmd/rauth-authstate-cutover \
+    && CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -o rauth-node-profile ./cmd/rauth-node-profile \
+    && CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -o rauth-event-store ./cmd/rauth-event-store
 
 # Runtime stage
 FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS runtime
@@ -42,8 +51,8 @@ RUN apk --no-cache upgrade \
     && addgroup -S -g 10001 rauth \
     && adduser -S -D -H -u 10001 -G rauth rauth
 
-# Copy geoipupdate binary built from source in the builder stage
-COPY --from=builder /usr/bin/geoipupdate /usr/bin/geoipupdate
+# Copy geoipupdate binary built from source in its own stage
+COPY --from=geoipupdate /usr/bin/geoipupdate /usr/bin/geoipupdate
 
 WORKDIR /app
 

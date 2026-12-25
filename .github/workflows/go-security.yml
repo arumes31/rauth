@@ -3,22 +3,21 @@ name: Go Security (gosec, govulncheck, dependencies)
 on:
   push:
     branches: [ main ]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.gitignore'
-      - '.gitleaksignore'
-      - 'docker-compose*.yml'
-      - 'nginx-proxy-example.conf'
+    # The last matching pattern decides.
+    paths: &paths
+      - '**'
+      - '!**.md'
+      - '!docs/**'
+      - '!deploy/**'
+      - '!.gitignore'
+      - '!.gitleaksignore'
+      - '!docker-compose*.yml'
+      - '!nginx-proxy-example.conf'
+      - '!.github/**'
+      - '.github/workflows/go-security.yml'
   pull_request:
     branches: [ main ]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.gitignore'
-      - '.gitleaksignore'
-      - 'docker-compose*.yml'
-      - 'nginx-proxy-example.conf'
+    paths: *paths
   schedule:
     - cron: '0 0 * * 1' # Weekly (Mon); PRs, pushes and Dependabot already run these scanners
   workflow_dispatch:
@@ -52,6 +51,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+          # A key of its own: license-audit fills the shared one and compiles nothing.
+          cache-dependency-path: |
+            go.sum
+            .github/workflows/go-security.yml
 
       - name: Cache security tools
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

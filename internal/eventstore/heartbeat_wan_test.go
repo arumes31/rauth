@@ -11,8 +11,10 @@ import (
 
 // Lifecycle and observation both heartbeat the same reserved session.
 func TestConcurrentCollectorHeartbeatsAcrossWAN(t *testing.T) {
+	t.Parallel()
 	for _, delay := range []time.Duration{225 * time.Millisecond, 400 * time.Millisecond} {
 		t.Run(delay.String(), func(t *testing.T) {
+			t.Parallel()
 			s, _, _, _ := coldReaderStore(t, delay)
 			pid := s.lock.Conn().PgConn().PID()
 			for round := 0; round < 3; round++ {

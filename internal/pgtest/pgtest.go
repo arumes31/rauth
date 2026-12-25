@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -30,6 +31,10 @@ var (
 	once    sync.Once
 	pool    *pgxpool.Pool
 	openErr error
+	perTest atomic.Int32 // schemas handed out by OpenPerTest
+	// slots keeps the parallel tests of a machine with many cores within the
+	// server's connection limit.
+	slots = make(chan struct{}, 8)
 )
 
 var nonIdent = regexp.MustCompile(`[^a-z0-9_]+`)
@@ -42,9 +47,34 @@ func schemaName() string {
 	return "rauth_test_" + nonIdent.ReplaceAllString(base, "_")
 }
 
-// Open returns a pool whose search_path is a schema recreated empty on the
-// first call in this process. migrate is run once to create the tables.
-func Open(t testing.TB, migrate func(context.Context, *pgxpool.Pool) error) *pgxpool.Pool {
+// newPool returns a pool whose search_path is the given schema, recreated empty
+// and migrated.
+func newPool(url, schema string, migrate func(context.Context, *pgxpool.Pool) error) (*pgxpool.Pool, error) {
+	ctx := context.Background()
+	admin, err := pgx.Connect(ctx, url)
+	if err != nil {
+		return nil, err
+	}
+	ident := pgx.Identifier{schema}.Sanitize()
+	_, err = admin.Exec(ctx, fmt.Sprintf("DROP SCHEMA IF EXISTS %s CASCADE; CREATE SCHEMA %s", ident, ident))
+	_ = admin.Close(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, err
+	}
+	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	cfg.MaxConns = 8
+	p, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return p, migrate(ctx, p)
+}
+
+func serverURL(t testing.TB) string {
 	t.Helper()
 	url := os.Getenv(EnvURL)
 	if url == "" {
@@ -53,39 +83,36 @@ func Open(t testing.TB, migrate func(context.Context, *pgxpool.Pool) error) *pgx
 		}
 		t.Skipf("%s not set; skipping test that needs Postgres", EnvURL)
 	}
-	once.Do(func() {
-		ctx := context.Background()
-		schema := schemaName()
-		admin, err := pgx.Connect(ctx, url)
-		if err != nil {
-			openErr = err
-			return
-		}
-		ident := pgx.Identifier{schema}.Sanitize()
-		_, err = admin.Exec(ctx, fmt.Sprintf("DROP SCHEMA IF EXISTS %s CASCADE; CREATE SCHEMA %s", ident, ident))
-		_ = admin.Close(ctx)
-		if err != nil {
-			openErr = err
-			return
-		}
-		cfg, err := pgxpool.ParseConfig(url)
-		if err != nil {
-			openErr = err
-			return
-		}
-		cfg.ConnConfig.RuntimeParams["search_path"] = schema
-		cfg.MaxConns = 8
-		pool, err = pgxpool.NewWithConfig(ctx, cfg)
-		if err != nil {
-			openErr = err
-			return
-		}
-		openErr = migrate(ctx, pool)
-	})
+	return url
+}
+
+// Open returns a pool whose search_path is a schema recreated empty on the
+// first call in this process. migrate is run once to create the tables.
+func Open(t testing.TB, migrate func(context.Context, *pgxpool.Pool) error) *pgxpool.Pool {
+	t.Helper()
+	url := serverURL(t)
+	once.Do(func() { pool, openErr = newPool(url, schemaName(), migrate) })
 	if openErr != nil {
 		t.Fatalf("test Postgres: %v", openErr)
 	}
 	return pool
+}
+
+// OpenPerTest is Open with a new schema and pool on every call, so tests that
+// use it may run in parallel.
+func OpenPerTest(t testing.TB, migrate func(context.Context, *pgxpool.Pool) error) *pgxpool.Pool {
+	t.Helper()
+	url := serverURL(t)
+	slots <- struct{}{}
+	t.Cleanup(func() { <-slots })
+	p, err := newPool(url, fmt.Sprintf("%s_%d", schemaName(), perTest.Add(1)), migrate)
+	if p != nil {
+		t.Cleanup(p.Close)
+	}
+	if err != nil {
+		t.Fatalf("test Postgres: %v", err)
+	}
+	return p
 }
 
 var (

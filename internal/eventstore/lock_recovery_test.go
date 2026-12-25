@@ -13,6 +13,7 @@ import (
 )
 
 func TestCollectorOrphanLockExpiresAndFencesStaleWriter(t *testing.T) {
+	t.Parallel()
 	pool := setup(t)
 	o := options()
 	old := open(t, pool, o)
@@ -48,6 +49,7 @@ func TestCollectorOrphanLockExpiresAndFencesStaleWriter(t *testing.T) {
 }
 
 func TestCollectorStatusHeartbeatsKeepLockAlive(t *testing.T) {
+	t.Parallel()
 	pool := setup(t)
 	o := options()
 	s := open(t, pool, o)
@@ -111,6 +113,7 @@ func TestCollectorStatusAndCloseSerializeReservedConnection(t *testing.T) {
 }
 
 func TestCollectorLockQueryHasServerDeadline(t *testing.T) {
+	t.Parallel()
 	pool := setup(t)
 	s := open(t, pool, options())
 	pid := s.lock.Conn().PgConn().PID()

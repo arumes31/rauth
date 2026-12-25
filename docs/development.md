@@ -36,7 +36,9 @@ tests/                    frontend regression tests (node --test)
    | [Dependency review](../.github/workflows/dependency-review.yml), [Licenses](../.github/workflows/licenses.yml) | new dependencies and their licenses |
    | [Build](../.github/workflows/build.yml), [Container scan](../.github/workflows/security.yml) | image build and vulnerability scan |
 
-4. A merge to `main` publishes `ghcr.io/arumes31/rauth-auth` as `:latest`, `:edge`, `:main` and `:sha-<commit>`, unless it only changes documentation, Compose files, `nginx-proxy-example.conf`, `.gitignore` or `.gitleaksignore`. `:stable` moves only when the [promote workflow](../.github/workflows/promote-stable.yml) is run by hand from `main`. Version tags publish a [release](../.github/workflows/release.yml).
+   The Go checks and the image build are skipped when a pull request only changes files they do not use, such as `docs/` or `deploy/`.
+
+4. A merge to `main` publishes `ghcr.io/arumes31/rauth-auth` as `:latest`, `:edge`, `:main` and `:sha-<commit>`, unless it only changes documentation, `deploy/`, Compose files, `nginx-proxy-example.conf`, `.gitignore` or `.gitleaksignore`. `:stable` moves only when the [promote workflow](../.github/workflows/promote-stable.yml) is run by hand from `main`. Version tags publish a [release](../.github/workflows/release.yml).
 
 Local prerequisites: Go 1.27+, Docker, and for the tests Redis (the suite uses [miniredis](https://github.com/alicebob/miniredis)) and PostgreSQL (see [Testing](#testing)).
 

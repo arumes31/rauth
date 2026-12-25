@@ -6,23 +6,25 @@ permissions:
 on:
   push:
     branches: [ main ]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.gitignore'
-      - '.gitleaksignore'
-      - 'nginx-proxy-example.conf'
+    # The last matching pattern decides.
+    paths: &paths
+      - '**'
+      - '!**.md'
+      - '!docs/**'
+      - '!deploy/**'
+      - '!.gitignore'
+      - '!.gitleaksignore'
+      - '!nginx-proxy-example.conf'
+      - '!.github/**'
+      - '.github/scripts/**'
+      - '.github/workflows/tests.yml'
   pull_request:
     branches: [ "**" ]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.gitignore'
-      - '.gitleaksignore'
-      - 'nginx-proxy-example.conf'
+    paths: *paths
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Every commit on main gets its own group, so none waits for or replaces another.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -49,6 +51,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+          # A key of its own: license-audit fills the shared one and compiles nothing.
+          cache-dependency-path: |
+            go.sum
+            .github/workflows/tests.yml
 
       - name: Check dependency metadata
         run: go mod tidy -diff
@@ -59,5 +65,7 @@ jobs:
       - name: Run frontend regressions
         run: node --test tests/*.test.mjs
 
+      # -count=1: the restored build cache also holds old test results.
+      # The longest packages start first, so the job does not end waiting for one of them.
       - name: Run Tests
-        run: go test -v -race ./...
+        run: go test -v -race -count=1 ./internal/handlers ./internal/eventstore ./internal/clusterregistry ./internal/core ./internal/eventrelay ./...

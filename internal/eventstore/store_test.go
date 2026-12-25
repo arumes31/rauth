@@ -22,10 +22,7 @@ func options() Options {
 }
 func setup(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	pool := pgtest.Open(t, Migrate)
-	_, err := pool.Exec(background, "TRUNCATE event_node_samples,event_traffic_minute,request_events,event_ledgers")
-	require.NoError(t, err)
-	return pool
+	return pgtest.OpenPerTest(t, Migrate)
 }
 func open(t *testing.T, pool *pgxpool.Pool, o Options) *Store {
 	t.Helper()
