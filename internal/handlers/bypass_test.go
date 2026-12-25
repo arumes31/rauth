@@ -168,7 +168,11 @@ func TestValidate_TailscaleSourceBypass(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, code, "Login required rule beats the Tailscale grant")
 	code, _ = validateTarget("private.example.com", "/", "100.64.160.58", "10.253.42.3:5000")
 	assert.Equal(t, http.StatusOK, code, "paths outside the deny rule still pass")
+	code, _ = validateTarget("private.example.com", "//health", "100.64.160.58", "10.253.42.3:5000")
+	assert.Equal(t, http.StatusUnauthorized, code, "an unclear path could be the one that needs a login")
 	core.SetEnvBypassRules(nil)
+	code, _ = validateTarget("private.example.com", "//health", "100.64.160.58", "10.253.42.3:5000")
+	assert.Equal(t, http.StatusOK, code, "no path rule, so any path passes")
 
 	code, hdr := validate("100.64.160.58", "10.253.42.3:5000")
 	assert.Equal(t, http.StatusOK, code, "listed Tailscale host")

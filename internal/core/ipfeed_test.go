@@ -232,6 +232,12 @@ func TestPolicyPreviewDoesNotFetchAndReportsWinningRule(t *testing.T) {
 	assert.False(t, p.Allowed)
 	assert.Equal(t, "app.example.com/restricted", p.Rule)
 	assert.Equal(t, "country_blocked", p.Reason)
+	r.DryRun = true
+	activeBypass.Store(&bypassSet{ui: []BypassRule{r}})
+	p, err = PreviewURLPolicy("https://app.example.com//x/restricted", "127.0.0.1")
+	require.NoError(t, err)
+	assert.True(t, p.Allowed)
+	assert.Equal(t, "would_deny_country_blocked", p.Reason)
 	r.AllowPrivateNetworks = true
 	activeBypass.Store(&bypassSet{ui: []BypassRule{r}})
 	p, err = PreviewURLPolicy("https://app.example.com//x/restricted", "127.0.0.1")

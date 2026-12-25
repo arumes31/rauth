@@ -39,9 +39,13 @@ func PreviewURLPolicyForContext(ctx context.Context, rawURL, clientIP string) (P
 		p.Reason = "login_required"
 		for _, r := range RestrictedBypassRulesForContext(ctx, u.Host) {
 			p.Passkey = p.Passkey || (r.RequirePasskey && !r.DryRun)
-			if d := EvaluateRuleForContext(ctx, r.RulePolicy, p.Source); d.Denies(r.DryRun) {
+			d := EvaluateRuleForContext(ctx, r.RulePolicy, p.Source)
+			if d.Denies(r.DryRun) {
 				p.Rule, p.Allowed, p.Reason, p.FeedID = r.Rule, false, d.Reason, d.FeedID
 				break
+			}
+			if !d.Allowed && p.Reason == "login_required" {
+				p.Reason = "would_deny_" + d.Reason
 			}
 		}
 		return p, nil

@@ -142,7 +142,9 @@ func (h *AuthHandler) Validate(c *echo.Context) error {
 			}
 		}
 		if err != nil {
-			c.Set("policy_rule", "") // the live feed must not name a rule that was not selected
+			// The live feed must not name a rule that was not selected, nor its feed.
+			c.Set("policy_rule", "")
+			c.Set("policy_feed_id", "")
 		}
 	}
 
