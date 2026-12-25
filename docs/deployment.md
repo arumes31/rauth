@@ -68,7 +68,11 @@ Set `TRUSTED_PROXIES` to the exact IP of your reverse proxy (e.g. `TRUSTED_PROXI
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-The application container runs read-only, with all capabilities dropped and `no-new-privileges`. The image is published as `ghcr.io/arumes31/rauth-auth:latest`; `:stable` is promoted from `main` separately if you prefer to update less often.
+The application container runs read-only, with all capabilities dropped and `no-new-privileges`. The image is published as `ghcr.io/arumes31/rauth-auth:latest`; `:stable` is promoted from `main` separately if you prefer to update less often, and `:edge` is always the newest `main` build. Verify that an image was built by this repository's workflow with:
+
+```bash
+gh attestation verify oci://ghcr.io/arumes31/rauth-auth:latest --repo arumes31/rauth
+```
 
 The application image runs as UID/GID `10001`. On Linux hosts, make sure the
 `geoip-data` directory is writable by that identity before starting the stack
