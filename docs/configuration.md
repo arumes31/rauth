@@ -13,7 +13,7 @@ RAuth is configured with environment variables. [`example.env`](../example.env) 
 | **Logging** | `LOG_LEVEL` | `debug`, `info`, `warn` or `error` | `info` |
 | **Admin**  | `INITIAL_USER` | Initial (root) admin username; protected from deletion | `admin` |
 | **Admin**  | `INITIAL_PASSWORD` | Initial admin password | (None) |
-| **Admin**  | `INITIAL_EMAIL` | Initial admin email address | `admin@example.com` |
+| **Admin**  | `INITIAL_EMAIL` | Initial admin email address | `admin@local` (compose files: `admin@example.com`) |
 | **Admin**  | `INITIAL_2FA_SECRET` | Optional: Pre-set Base32 2FA secret | (None) |
 | **Redis**  | `REDIS_HOST` | Hostname of the Redis instance | `rauth-auth-redis` |
 | **Redis**  | `REDIS_PORT` | Port of the Redis instance | `6379` |
@@ -85,6 +85,7 @@ RAuth is configured with environment variables. [`example.env`](../example.env) 
 | **Throttle**| `RATE_LIMIT_LOGIN_FAIL_IP_MAX`| Max global IP failures before block | `50` |
 | **Throttle**| `RATE_LIMIT_LOGIN_FAIL_IP_DECAY`| Global IP block duration (seconds) | `600` |
 | **Regional**| `TZ` | Container Timezone (e.g., `Europe/Berlin`) | `UTC` |
+| **Cluster** | `CLUSTER_CONFIG_FILE`, `AUTH_STATE_MODE`, `AUTH_STATE_KEY_FILE`, `AUTH_STATE_ABSOLUTE_MINUTES`, `SSO_CANONICAL_ORIGIN`, `SSO_APPLICATION_ORIGINS` | Opt-in multi-node mode only, see [`deploy/ha/`](../deploy/ha/); the compose files do not pass them | (None) |
 
 GeoIP lookups use the local MaxMind database only. No IP-geolocation API is queried, including when the database is missing or has no result. In a cluster, the master supplies the database and workers use its verified local copy.
 
