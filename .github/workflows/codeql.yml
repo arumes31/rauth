@@ -3,22 +3,21 @@ name: "CodeQL"
 on:
   push:
     branches: [ "main", "master" ]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.gitignore'
-      - '.gitleaksignore'
-      - 'docker-compose*.yml'
-      - 'nginx-proxy-example.conf'
+    # The last matching pattern decides.
+    paths: &paths
+      - '**'
+      - '!**.md'
+      - '!docs/**'
+      - '!deploy/**'
+      - '!.gitignore'
+      - '!.gitleaksignore'
+      - '!docker-compose*.yml'
+      - '!nginx-proxy-example.conf'
+      - '!.github/**'
+      - '.github/workflows/codeql.yml'
   pull_request:
     branches: [ "main", "master" ]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.gitignore'
-      - '.gitleaksignore'
-      - 'docker-compose*.yml'
-      - 'nginx-proxy-example.conf'
+    paths: *paths
   schedule:
     - cron: '0 0 * * 0'
 
