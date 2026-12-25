@@ -104,7 +104,7 @@ real_ip_recursive on;
 #   proxy_set_header X-Real-IP $remote_addr;
 ```
 
-Then set **`TRUSTED_PROXIES`** to nginx's exact address (e.g. `TRUSTED_PROXIES=172.18.0.10`; a whole Docker network CIDR would trust every container on it) and **`TRUST_X_REAL_IP=true`** on the RAuth container. This is safe because nginx overwrites `X-Real-IP` with `$remote_addr`, which a client cannot spoof through the proxy, and with `TRUSTED_PROXIES` set RAuth ignores forwarding headers from any other peer. The full annotated config is in [`nginx-proxy-example.conf`](../nginx-proxy-example.conf).
+Then set **`TRUSTED_PROXIES`** to nginx's exact address (e.g. `TRUSTED_PROXIES=172.18.0.10`; a whole Docker network CIDR would trust every container on it) and **`TRUST_X_REAL_IP=true`** on the RAuth container. This is safe because nginx overwrites `X-Real-IP` with `$remote_addr`, which a client cannot spoof through the proxy, and with `TRUSTED_PROXIES` set RAuth ignores forwarding headers from any other peer. The full annotated config is in [`nginx-proxy-example.conf`](nginx-proxy-example.conf).
 
 > [!WARNING]
 > Your proxy **must overwrite** `X-Real-IP` (nginx: `proxy_set_header X-Real-IP $remote_addr;`, Caddy: `header_up X-Real-IP {client_ip}`). Without that line, Caddy and many Traefik/HAProxy setups pass a client-supplied `X-Real-IP` through unchanged; with those, leave `TRUST_X_REAL_IP` off and set `TRUSTED_PROXIES`: RAuth then ignores `X-Real-IP` and uses `X-Forwarded-For`, walked right-to-left and skipping `TRUSTED_PROXIES`. Without `TRUSTED_PROXIES` (legacy mode), an enabled `TRUST_*` flag is honoured from **every** peer.

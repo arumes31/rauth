@@ -3,9 +3,10 @@
 ## Project structure
 
 ```text
-main.go, render.go        HTTP server, routes, middleware chain, template rendering
-cluster_*.go              wiring for the opt-in clustered mode
-cmd/                      helper binaries (rauth-feed-bootstrap, rauth-event-store, ...)
+cmd/rauth/                the program: HTTP server, routes, middleware chain, template rendering;
+                          cluster_*.go is the wiring for the opt-in clustered mode
+cmd/rauth-*/              helper binaries (rauth-feed-bootstrap, rauth-event-store, ...)
+embed.go                  builds templates/ and static/ into the program
 internal/core/            config, users, sessions, 2FA, WebAuthn, bypass rules, IP feeds, audit, rate limits
 internal/handlers/        login, profile, admin console, invites, live feed, health
 internal/middleware/      session and admin checks, request feed capture
@@ -38,7 +39,7 @@ tests/                    frontend regression tests (node --test)
 
    The Go checks and the image build are skipped when a pull request only changes files they do not use, such as `docs/` or `deploy/`.
 
-4. A merge to `main` publishes `ghcr.io/arumes31/rauth-auth` as `:latest`, `:edge`, `:main` and `:sha-<commit>`, unless it only changes documentation, `deploy/`, Compose files, `nginx-proxy-example.conf`, `.gitignore` or `.gitleaksignore`. `:stable` moves only when the [promote workflow](../.github/workflows/promote-stable.yml) is run by hand from `main`. Version tags publish a [release](../.github/workflows/release.yml).
+4. A merge to `main` publishes `ghcr.io/arumes31/rauth-auth` as `:latest`, `:edge`, `:main` and `:sha-<commit>`, unless it only changes documentation, `deploy/`, Compose files, `.gitignore` or `.gitleaksignore`. `:stable` moves only when the [promote workflow](../.github/workflows/promote-stable.yml) is run by hand from `main`. Version tags publish a [release](../.github/workflows/release.yml).
 
 Local prerequisites: Go 1.27+, Docker, and for the tests Redis (the suite uses [miniredis](https://github.com/alicebob/miniredis)) and PostgreSQL (see [Testing](#testing)).
 
@@ -51,7 +52,7 @@ Local prerequisites: Go 1.27+, Docker, and for the tests Redis (the suite uses [
 - **Fail closed**: a missing header, an unreadable policy or a store error denies the request. It never falls back to "allow".
 - **Secrets**: passwords, tokens, TOTP secrets and recovery codes are never logged or put in audit entries.
 - **Admin changes** write an audit entry, and sensitive ones require the step-up unlock.
-- **Security fixes** come with a regression test (see [`audit_regression_test.go`](../audit_regression_test.go)).
+- **Security fixes** come with a regression test (see [`audit_regression_test.go`](../cmd/rauth/audit_regression_test.go)).
 
 
 ## Testing

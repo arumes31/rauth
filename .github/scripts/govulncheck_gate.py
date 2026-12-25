@@ -3,7 +3,7 @@
 
 Reads `govulncheck -format json` output on stdin. A finding counts only when
 its trace reaches a function (the code is called), matching govulncheck's own
-text-mode exit status. Accepted IDs live in .govulncheck-allow.json, each with
+text-mode exit status. Accepted IDs live in .github/.govulncheck-allow.json, each with
 a reason and a review date; an entry past its review date fails the gate so an
 exception cannot be forgotten.
 """

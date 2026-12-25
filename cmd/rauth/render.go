@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"rauth"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,7 +37,7 @@ func (t *TemplateRenderer) Render(c *echo.Context, w io.Writer, name string, dat
 
 func setupRenderer(e *echo.Echo) {
 	cachedRendererOnce.Do(func() {
-		cachedTemplates = template.Must(template.New("").Funcs(templateFuncs()).ParseFS(templateFS, templatePatterns...))
+		cachedTemplates = template.Must(template.New("").Funcs(templateFuncs()).ParseFS(rauth.Templates, templatePatterns...))
 	})
 	e.Renderer = &TemplateRenderer{
 		templates: cachedTemplates,

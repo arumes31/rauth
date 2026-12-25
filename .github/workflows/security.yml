@@ -10,7 +10,6 @@ on:
       - '.gitignore'
       - '.gitleaksignore'
       - 'docker-compose*.yml'
-      - 'nginx-proxy-example.conf'
   pull_request:
     branches: [ main ]
     paths-ignore:
@@ -20,7 +19,6 @@ on:
       - '.gitignore'
       - '.gitleaksignore'
       - 'docker-compose*.yml'
-      - 'nginx-proxy-example.conf'
   schedule:
     - cron: '0 12 * * *' # Daily at noon
   workflow_dispatch:

@@ -170,7 +170,7 @@ func TestSetupSecurityMiddlewareIncludesTrustedFormActions(t *testing.T) {
 // break its page; inline handlers and scripts belong in static/js.
 func TestTemplatesHaveNoInlineScripts(t *testing.T) {
 	inline := regexp.MustCompile(`(?i)<script(\s[^>]*)?>|\son[a-z]+\s*=\s*["']|javascript:`)
-	err := filepath.WalkDir("templates", func(path string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir("../../templates", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
