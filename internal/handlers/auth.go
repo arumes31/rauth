@@ -27,8 +27,7 @@ type AuthHandler struct {
 // dummyBcryptHash returns a bcrypt hash used to perform a constant-time
 // comparison when no real user/credential exists, mitigating
 // username-enumeration timing attacks. It is built once, on first use (after
-// main has applied BCRYPT_COST), so its cost matches real password hashes. It
-// is a var so tests can substitute a low-cost hash.
+// main has applied BCRYPT_COST), so its cost matches real password hashes.
 var dummyBcryptHash = sync.OnceValue(newDummyHash)
 
 func newDummyHash() string {

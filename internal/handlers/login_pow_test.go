@@ -18,8 +18,6 @@ import (
 func TestLoginRequiresProofOfWork(t *testing.T) {
 	cfg := setupSQLRuntimeTest(t)
 	cfg.LoginPowDifficulty = 4
-	core.SetBcryptCost(4)
-	t.Cleanup(func() { core.SetBcryptCost(12) })
 	const user = "pow-user"
 	require.NoError(t, core.CreateUser(user, "Password123!", "", true, "JBSWY3DPEHPK3PXP"))
 	e := echo.New()

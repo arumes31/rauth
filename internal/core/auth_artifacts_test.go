@@ -29,8 +29,6 @@ func sqlSecurityFixture(t *testing.T) {
 }
 func TestSQLArtifactsCoreFlowsWithoutRedis(t *testing.T) {
 	sqlSecurityFixture(t)
-	SetBcryptCost(4)
-	t.Cleanup(func() { SetBcryptCost(12) })
 	require.NoError(t, CreateUser("enroll-user", "Password123", "", false, ""))
 	gen := currentGen(t, "enroll-user")
 	id := strings.Repeat("a", 64)
@@ -65,8 +63,6 @@ func TestSQLArtifactsCoreFlowsWithoutRedis(t *testing.T) {
 }
 func TestSQLInvitationAccountAndClaimCommitTogether(t *testing.T) {
 	sqlSecurityFixture(t)
-	SetBcryptCost(4)
-	t.Cleanup(func() { SetBcryptCost(12) })
 	require.NoError(t, CreateUser("existing", "Password123", "", false, ""))
 	id := strings.Repeat("b", 64)
 	require.NoError(t, StoreAuthArtifact(Invitation, id, []byte("invite@example.com"), "", "", 24*time.Hour))

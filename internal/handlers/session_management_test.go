@@ -45,8 +45,6 @@ func TestSessionManagementReportsBackendFailure(t *testing.T) {
 
 func TestCommittedCredentialChangesKeepAuditWhenSessionEnds(t *testing.T) {
 	setupHandlersTest(t)
-	core.SetBcryptCost(4)
-	t.Cleanup(func() { core.SetBcryptCost(12) })
 	require.NoError(t, core.CreateUser("changed-user", "OldPassword123!", "", false, ""))
 	h := &ProfileHandler{Cfg: &core.Config{MinPasswordLength: 8, RateLimitLoginFailUserMax: 10, RateLimitLoginFailUserDecay: 60}}
 	e := echo.New()

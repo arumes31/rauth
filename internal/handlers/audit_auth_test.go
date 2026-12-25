@@ -17,8 +17,6 @@ import (
 
 func TestAdminUpdateUserEmailWithStepUp(t *testing.T) {
 	setupHandlersTest(t)
-	core.SetBcryptCost(4)
-	t.Cleanup(func() { core.SetBcryptCost(12) })
 	require.NoError(t, core.CreateUser("boss", "BossPassword1", "", true, ""))
 	require.NoError(t, core.CreateUser("member", "MemberPass1", "old@example.com", false, ""))
 	h := &AdminHandler{Cfg: &core.Config{RateLimitLoginFailUserMax: 10, RateLimitLoginFailUserDecay: 60}}

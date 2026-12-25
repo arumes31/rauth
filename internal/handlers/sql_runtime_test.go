@@ -28,8 +28,6 @@ func responseCookie(t *testing.T, rec *httptest.ResponseRecorder, name string) *
 
 func TestSelectedSQLRuntimeLogin2FARecoveryAndManagement(t *testing.T) {
 	cfg := setupSQLRuntimeTest(t)
-	core.SetBcryptCost(4)
-	t.Cleanup(func() { core.SetBcryptCost(12) })
 	const user = "sql-handler-user"
 	const secret = "JBSWY3DPEHPK3PXP"
 	require.NoError(t, core.CreateUser(user, "Password123!", "", true, secret))

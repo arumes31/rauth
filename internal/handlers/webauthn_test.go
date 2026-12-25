@@ -428,8 +428,6 @@ func TestRegistrationProofBoundToBrowserAndGeneration(t *testing.T) {
 
 func TestRegistrationProofSurvivesNormalSessionRotation(t *testing.T) {
 	setupHandlersTest(t)
-	core.SetBcryptCost(4)
-	t.Cleanup(func() { core.SetBcryptCost(12) })
 	user := "rotation-proof-user"
 	require.NoError(t, core.CreateUser(user, "Password123!", "", false, ""))
 	cfg := &core.Config{ServerSecret: strings.Repeat("s", 32), CookieDomains: []string{"localhost"}, RateLimitRegistrationMax: 100, RateLimitRegistrationDecay: 60, RateLimitLoginFailUserMax: 10, RateLimitLoginFailUserDecay: 60}

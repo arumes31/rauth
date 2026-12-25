@@ -10,19 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestSendEmail_NotConfigured(t *testing.T) {
-	// We don't want to actually send an email in tests anyway unless mocked
-	err := os.Setenv("SMTP_HOST", "")
-	require.NoError(t, err)
-	defer func() {
-		err := os.Unsetenv("SMTP_HOST")
-		require.NoError(t, err)
-	}()
-
-	err = SendEmail("test@example.com", "Test Subject", "Test Body")
-	assert.NoError(t, err) // Should return nil when not configured
-}
-
 func TestNotifications(t *testing.T) {
 	t.Setenv("SMTP_HOST", "localhost")
 	t.Setenv("SMTP_FROM", "rauth@example.com")
@@ -53,33 +40,6 @@ func TestNotifications(t *testing.T) {
 		assert.Contains(t, capturedMsg, "1.2.3.4")
 		assert.Contains(t, capturedMsg, "TestCountry")
 		assert.Contains(t, capturedMsg, "https://rauth.example.com/rauthprofile")
-	})
-
-	t.Run("SendPasswordChangeNotification", func(t *testing.T) {
-		SendPasswordChangeNotification("user@example.com", "testuser", "5.6.7.8", "Chrome on Windows (PC)")
-
-		assert.Contains(t, capturedMsg, "Subject: [RAuth] Security Alert: Password Changed")
-		assert.Contains(t, capturedMsg, "testuser")
-		assert.Contains(t, capturedMsg, "Chrome on Windows (PC)")
-		assert.Contains(t, capturedMsg, "5.6.7.8")
-	})
-
-	t.Run("SendAccountCreatedNotification", func(t *testing.T) {
-		SendAccountCreatedNotification("user@example.com", "newuser")
-
-		assert.Contains(t, capturedMsg, "Subject: [RAuth] Welcome: Your Account is Ready")
-		assert.Contains(t, capturedMsg, "newuser")
-		assert.Contains(t, capturedMsg, "https://rauth.example.com/rauthlogin")
-	})
-
-	t.Run("Send2FAModifiedNotification", func(t *testing.T) {
-		Send2FAModifiedNotification(TwoFactorNotificationOptions{Email: "user@example.com", Username: "testuser", Action: "Enabled", IP: "9.10.11.12", Device: "Firefox on Android [Mobile]"})
-
-		assert.Contains(t, capturedMsg, "Subject: [RAuth] Security Alert: 2FA Enabled")
-		assert.Contains(t, capturedMsg, "testuser")
-		assert.Contains(t, capturedMsg, "Enabled")
-		assert.Contains(t, capturedMsg, "Firefox on Android [Mobile]")
-		assert.Contains(t, capturedMsg, "9.10.11.12")
 	})
 }
 

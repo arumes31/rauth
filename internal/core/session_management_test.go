@@ -15,8 +15,6 @@ import (
 
 func TestSQLManagedSessionsWithoutRedis(t *testing.T) {
 	sqlSecurityFixture(t)
-	SetBcryptCost(4)
-	t.Cleanup(func() { SetBcryptCost(12) })
 	for _, user := range []string{"management-alice", "management-bob"} {
 		require.NoError(t, CreateUser(user, "Password123", "", false, ""))
 	}

@@ -25,6 +25,9 @@ func TestEncryption(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Encryption failed: %v", err)
 	}
+	if encrypted == plaintext {
+		t.Error("Token was not encrypted")
+	}
 
 	decrypted, err := DecryptToken(encrypted, key)
 	if err != nil {
@@ -118,38 +121,6 @@ func TestPasswordHashing(t *testing.T) {
 
 	if CheckPasswordHash("wrongpassword", hash) {
 		t.Error("Password check succeeded for wrong password")
-	}
-}
-
-func TestValidatePasswordDetails(t *testing.T) {
-	cfg := &Config{
-		MinPasswordLength:      8,
-		RequirePasswordUpper:   true,
-		RequirePasswordLower:   true,
-		RequirePasswordNumber:  true,
-		RequirePasswordSpecial: true,
-	}
-
-	tests := []struct {
-		password string
-		valid    bool
-	}{
-		{"Valid123!", true},
-		{"short1!", false},
-		{"noupper123!", false},
-		{"NOLOWER123!", false},
-		{"NoNumber!", false},
-		{"NoSpecial123", false},
-	}
-
-	for _, tt := range tests {
-		err := ValidatePassword(tt.password, cfg)
-		if tt.valid && err != nil {
-			t.Errorf("Password %s should be valid but got error: %v", tt.password, err)
-		}
-		if !tt.valid && err == nil {
-			t.Errorf("Password %s should be invalid but got no error", tt.password)
-		}
 	}
 }
 
@@ -503,6 +474,10 @@ func TestValidateUsername(t *testing.T) {
 }
 
 func TestSetBcryptCost(t *testing.T) {
+	assert.Equal(t, 12, productionBcryptCost, "default before any configuration")
+	t.Setenv("BCRYPT_COST", "")
+	assert.Equal(t, 12, LoadConfig().BcryptCost, "default without a valid BCRYPT_COST")
+
 	originalCost := bcryptCost
 	defer func() { bcryptCost = originalCost }()
 

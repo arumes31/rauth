@@ -13,8 +13,6 @@ import (
 // A TOTP and a passkey setup for the same pending enrollment cannot both win.
 func TestSetupPasskeyEnrollmentLosesToTOTP(t *testing.T) {
 	sqlSecurityFixture(t)
-	SetBcryptCost(4)
-	t.Cleanup(func() { SetBcryptCost(12) })
 	require.NoError(t, CreateUser("race-user", "Password123", "", false, ""))
 	gen := currentGen(t, "race-user")
 	id := strings.Repeat("b", 64)
@@ -38,8 +36,6 @@ func TestSetupPasskeyEnrollmentLosesToTOTP(t *testing.T) {
 
 func TestSaveWebAuthnCredentialRejectsDuplicate(t *testing.T) {
 	sqlSecurityFixture(t)
-	SetBcryptCost(4)
-	t.Cleanup(func() { SetBcryptCost(12) })
 	require.NoError(t, CreateUser("dup-user", "Password123", "", false, ""))
 	gen := currentGen(t, "dup-user")
 	cred := &webauthn.Credential{ID: []byte("same")}
@@ -49,8 +45,6 @@ func TestSaveWebAuthnCredentialRejectsDuplicate(t *testing.T) {
 
 func TestGenerateRecoveryCodesRequiresTOTP(t *testing.T) {
 	sqlSecurityFixture(t)
-	SetBcryptCost(4)
-	t.Cleanup(func() { SetBcryptCost(12) })
 	require.NoError(t, CreateUser("nocodes", "Password123", "", false, ""))
 	_, err := GenerateRecoveryCodes("nocodes")
 	require.ErrorIs(t, err, ErrTOTPNotEnabled)
@@ -58,8 +52,6 @@ func TestGenerateRecoveryCodesRequiresTOTP(t *testing.T) {
 
 func TestUpdateUserAdminFlagRevokesSessions(t *testing.T) {
 	sqlSecurityFixture(t)
-	SetBcryptCost(4)
-	t.Cleanup(func() { SetBcryptCost(12) })
 	require.NoError(t, CreateUser("demoted", "Password123", "", true, ""))
 	before := currentGen(t, "demoted")
 	require.NoError(t, UpdateUser("demoted", map[string]interface{}{"email": "d@example.com"}))
@@ -83,8 +75,6 @@ func TestValidatePasswordUnicodeAndPunctuation(t *testing.T) {
 // a TOTP enrollment on another proof is refused.
 func TestSetupPasskeyEnrollmentWinsBeforeTOTP(t *testing.T) {
 	sqlSecurityFixture(t)
-	SetBcryptCost(4)
-	t.Cleanup(func() { SetBcryptCost(12) })
 	require.NoError(t, CreateUser("pk-first", "Password123", "", false, ""))
 	gen := currentGen(t, "pk-first")
 	id := strings.Repeat("d", 64)

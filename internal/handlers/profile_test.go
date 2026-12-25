@@ -363,7 +363,7 @@ func TestProfileHandler_validateTOTP(t *testing.T) {
 // The timing dummy must use the configured BCRYPT_COST, not a fixed cost.
 func TestNewDummyHashUsesConfiguredCost(t *testing.T) {
 	core.SetBcryptCost(5)
-	t.Cleanup(func() { core.SetBcryptCost(12) })
+	t.Cleanup(func() { core.SetBcryptCost(bcrypt.MinCost) })
 	cost, err := bcrypt.Cost([]byte(newDummyHash()))
 	assert.NoError(t, err)
 	assert.Equal(t, 5, cost)
@@ -373,8 +373,7 @@ func TestNewDummyHashUsesConfiguredCost(t *testing.T) {
 // cost, so real users and the timing dummy cost the same.
 func TestVerifyCredentialsUpgradesHashCost(t *testing.T) {
 	setupHandlersTest(t)
-	core.SetBcryptCost(4)
-	t.Cleanup(func() { core.SetBcryptCost(12) })
+	t.Cleanup(func() { core.SetBcryptCost(bcrypt.MinCost) })
 	require.NoError(t, core.CreateUser("rehash-user", "Password123!", "", false, ""))
 	gen := mustGen(t, "rehash-user")
 	core.SetBcryptCost(5)

@@ -21,17 +21,16 @@ var (
 	sharedMiniredis *miniredis.Miniredis
 )
 
+// TestMain hashes at bcrypt's lowest cost: under -race one cost-12 hash takes seconds.
+func TestMain(m *testing.M) {
+	core.SetBcryptCost(bcrypt.MinCost)
+	m.Run()
+}
+
 func setupHandlersTest(t *testing.T) {
 	globalTestMu.Lock()
 	t.Cleanup(globalTestMu.Unlock)
 	if sharedMiniredis == nil {
-		// The cost-12 dummy hash makes brute-force tests (~130 failed logins)
-		// exceed the 10m test timeout under -race; use MinCost in tests.
-		cheapHash, err := bcrypt.GenerateFromPassword([]byte("test-dummy"), bcrypt.MinCost)
-		if err != nil {
-			t.Fatalf("failed to generate test dummy hash: %v", err)
-		}
-		dummyBcryptHash = func() string { return string(cheapHash) }
 		s, err := miniredis.Run()
 		if err != nil {
 			t.Fatalf("failed to run miniredis: %v", err)

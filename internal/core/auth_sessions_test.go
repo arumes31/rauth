@@ -137,8 +137,6 @@ func TestRegistrationBindingUsesStableAuthoritativeSession(t *testing.T) {
 			} else {
 				newRegressionRedis(t)
 			}
-			SetBcryptCost(4)
-			t.Cleanup(func() { SetBcryptCost(12) })
 			user := "stable-browser-user"
 			require.NoError(t, CreateUser(user, "Password123!", "", true, ""))
 			gen := currentGen(t, user)

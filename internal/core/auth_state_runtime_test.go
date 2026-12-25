@@ -27,8 +27,6 @@ func runtimeAuthStateFixture(t *testing.T) *Config {
 }
 func TestSQLAuthStateCutoverIsExplicitAtomicAndIdempotent(t *testing.T) {
 	cfg := runtimeAuthStateFixture(t)
-	SetBcryptCost(4)
-	t.Cleanup(func() { SetBcryptCost(12) })
 	require.NoError(t, CreateUser("cutover-user", "Password123!", "unchanged@example.com", true, ""))
 	original, err := GetUser("cutover-user")
 	require.NoError(t, err)
