@@ -198,9 +198,22 @@ if not owner or (ARGV[2]~="" and owner~=ARGV[2]) then return 0 end
 ` + revokeFamilyLua)
 
 // RevokeManagedSession ends the session behind handle if owner holds it. Profile
-// handlers pass their authenticated account, the admin handler the account its
-// form names. An empty owner would match any account; no handler passes one.
+// handlers pass their authenticated account. An empty owner would match any
+// account; no handler passes one.
 func RevokeManagedSession(ctx context.Context, handle, owner string) (bool, error) {
+	return revokeManagedSession(ctx, handle, owner, owner)
+}
+
+// RevokeListedSession does the same for the console, with the account its form
+// names. The console lists sessions by key, so this also finds one that the
+// index of the account lost.
+func RevokeListedSession(ctx context.Context, handle, owner string) (bool, error) {
+	return revokeManagedSession(ctx, handle, owner, "")
+}
+
+// revokeManagedSession searches the index of one account, or every session if
+// index is empty.
+func revokeManagedSession(ctx context.Context, handle, owner, index string) (bool, error) {
 	if handle == "" {
 		return false, ErrInvalidSessionHandle
 	}
@@ -221,12 +234,7 @@ func RevokeManagedSession(ctx context.Context, handle, owner string) (bool, erro
 			return false, ErrInvalidSessionHandle
 		}
 		var err error
-		token, err = findLegacyManagedToken(ctx, owner, handle)
-		if err == nil && token == "" && owner != "" {
-			// The console also lists a session that the account's index lost.
-			// The script below still checks who holds it.
-			token, err = findLegacyManagedToken(ctx, "", handle)
-		}
+		token, err = findLegacyManagedToken(ctx, index, handle)
 		if err != nil {
 			return false, err
 		}

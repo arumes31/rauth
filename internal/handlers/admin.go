@@ -357,7 +357,7 @@ func (h *AdminHandler) InvalidateSession(c *echo.Context) error {
 		return herr
 	}
 
-	changed, err := core.RevokeManagedSession(c.Request().Context(), token, target)
+	changed, err := core.RevokeListedSession(c.Request().Context(), token, target)
 	if err != nil {
 		return sessionManagementError(err)
 	}
