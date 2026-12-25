@@ -34,6 +34,9 @@ RAuth requires MaxMind GeoLite2 databases for advanced session geo-fencing and s
    ALLOWED_HOSTS=auth.example.com,app.example.com
    PUBLIC_URL=https://auth.example.com
 
+   # Exact address of your reverse proxy as RAuth sees it (see step 3)
+   TRUSTED_PROXIES=172.18.0.10
+
    # Geo-IP credentials
    MAXMIND_ACCOUNT_ID=your_maxmind_account_id
    MAXMIND_LICENSE_KEY=your_maxmind_license_key
@@ -50,7 +53,7 @@ RAuth requires MaxMind GeoLite2 databases for advanced session geo-fencing and s
    POSTGRES_PASSWORD=change_me
    ```
 
-### Step 3: Configure reverse proxy trust (recommended)
+### Step 3: Configure reverse proxy trust
 Set `TRUSTED_PROXIES` to the exact IP of your reverse proxy (e.g. `TRUSTED_PROXIES=172.18.0.10`; a network CIDR would trust every host in it). RAuth then only honours forwarding headers from those peers (`X-Forwarded-For` always, `X-Real-IP`/`CF-Connecting-IP` only with their flag below), so another container or a LAN client cannot pick its own IP to dodge rate limits or the country allowlist. Without it, RAuth falls back to legacy **Smart IP Detection** (any private-network peer is trusted) and logs a warning at startup. Then choose which header to trust:
 - `TRUST_X_FORWARDED_FOR=true`: If your proxy sends the standard `X-Forwarded-For` header.
 - `TRUST_X_REAL_IP=true`: If your proxy sends a single IP in `X-Real-IP`.
@@ -98,6 +101,26 @@ To start protecting your applications, configure your reverse proxy to forward u
 - **Nginx**: See the [nginx](proxy-integration.md#nginx) section to set up the `auth_request` subrequest logic.
 - **Caddy**: See the [Caddy](proxy-integration.md#caddy) section to configure Caddy's built-in `forward_auth` block.
 - **Traefik**: See the [Traefik](proxy-integration.md#traefik) section to enable the `ForwardAuth` middleware layer.
+
+### Backup and restore
+PostgreSQL holds everything that must survive: accounts, passkeys, recovery codes, bypass rules and the audit log. Dump it while RAuth is running (a copy of `postgres-data/` from a running server may be unusable):
+
+```bash
+docker exec rauth-auth-postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > rauth.dump
+```
+
+Keep `SERVER_SECRET` as well, but not next to the dump: the TOTP secrets in it are encrypted with that value and cannot be read without it.
+
+To restore, start the stack with the same `SERVER_SECRET`, then replace its data. This deletes the current database, so dump that first if you may still need it:
+
+```bash
+pw="$(docker exec rauth-auth-service printenv REDIS_PASSWORD)"
+docker stop rauth-auth-service
+docker exec -i rauth-auth-postgres sh -c 'dropdb -f -U "$POSTGRES_USER" "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB" && pg_restore --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < rauth.dump
+# Sign everyone out: sessions revoked after the backup would otherwise be valid again
+for db in 1 2 4; do docker exec -e REDISCLI_AUTH="$pw" rauth-auth-redis redis-cli -n $db FLUSHDB; done
+docker start rauth-auth-service
+```
 
 ### Clustered mode (in progress)
 An opt-in multi-node mode is being built. It is not ready for production; the design notes and current status of each piece are in [`deploy/ha/`](../deploy/ha/). Without `CLUSTER_CONFIG_FILE`, RAuth runs as the single instance described above.
