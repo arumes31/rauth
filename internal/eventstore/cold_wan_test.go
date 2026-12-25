@@ -73,9 +73,11 @@ func coldReaderStore(t *testing.T, delay time.Duration) (*Store, *atomic.Bool, r
 }
 
 func TestColdReadersAcrossWAN(t *testing.T) {
+	t.Parallel()
 	for _, delay := range []time.Duration{225 * time.Millisecond, 250 * time.Millisecond, 400 * time.Millisecond} {
 		for _, kind := range []string{"statistics", "history", "diagnostics", "feed", "tail"} {
 			t.Run(delay.String()+"/"+kind, func(t *testing.T) {
+				t.Parallel()
 				s, _, event, diagnostic := coldReaderStore(t, delay)
 				started := time.Now()
 				switch kind {
@@ -126,6 +128,7 @@ func TestColdReaderHonorsParentCancellation(t *testing.T) {
 }
 
 func TestReaderServerDeadlineRemainsShorterThanReadBudget(t *testing.T) {
+	t.Parallel()
 	pool := setup(t)
 	s := open(t, pool, options())
 	for _, reader := range []*pgxpool.Pool{s.history, s.stats} {
@@ -150,8 +153,10 @@ func TestReaderServerDeadlineRemainsShorterThanReadBudget(t *testing.T) {
 // The collector needs two cold sessions: one reserved advisory-lock connection
 // and one transaction connection. Its event-only startup budget covers both.
 func TestColdCollectorOpenAcrossWAN(t *testing.T) {
+	t.Parallel()
 	for _, delay := range []time.Duration{225 * time.Millisecond, 250 * time.Millisecond, 400 * time.Millisecond} {
 		t.Run(delay.String(), func(t *testing.T) {
+			t.Parallel()
 			pool := setup(t)
 			o := options()
 			var role string

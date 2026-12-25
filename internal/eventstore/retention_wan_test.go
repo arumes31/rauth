@@ -28,8 +28,10 @@ func (c *retentionWANConn) Write(p []byte) (int, error) {
 }
 
 func TestRetentionMakesProgressAcrossWAN(t *testing.T) {
+	t.Parallel()
 	for _, delay := range []time.Duration{150 * time.Millisecond, 250 * time.Millisecond} {
 		t.Run(delay.String(), func(t *testing.T) {
+			t.Parallel()
 			pool := setup(t)
 			s := open(t, pool, options())
 			node := uuid.NewString()
@@ -194,6 +196,7 @@ func TestMaintenanceYieldsToQueuedWriterBetweenChunks(t *testing.T) {
 	require.NoError(t, err)
 	blocker, err := pool.Acquire(background)
 	require.NoError(t, err)
+	defer blocker.Release()
 	_, err = blocker.Exec(background, "SELECT pg_advisory_lock(110001),pg_advisory_lock(110129)")
 	require.NoError(t, err)
 	now = now.Add(25 * time.Hour)
@@ -214,7 +217,6 @@ func TestMaintenanceYieldsToQueuedWriterBetweenChunks(t *testing.T) {
 	defer func() {
 		releaseWriter()
 		_, _ = blocker.Exec(background, "SELECT pg_advisory_unlock_all()")
-		blocker.Release()
 		select {
 		case <-maintain:
 		case <-time.After(2 * time.Second):
@@ -225,7 +227,6 @@ func TestMaintenanceYieldsToQueuedWriterBetweenChunks(t *testing.T) {
 			case <-time.After(2 * time.Second):
 			}
 		}
-		_, _ = pool.Exec(background, "DROP TRIGGER IF EXISTS retention_yield_barrier ON request_events; DROP FUNCTION IF EXISTS retention_yield_barrier()")
 	}()
 	go func() { maintenanceErr = s.Maintain(ctx); close(maintain) }()
 	require.Eventually(t, func() bool {
