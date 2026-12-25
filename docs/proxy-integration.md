@@ -21,7 +21,7 @@ location = /rauth-verify {
     # instead of nginx's own address. Pair with TRUST_X_REAL_IP=true (or
     # TRUST_X_FORWARDED_FOR=true) on the rauth container.
     proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For $remote_addr;
     # Needed for auth bypass rules (see "Public Access / Auth Bypass Rules")
     proxy_set_header X-Forwarded-Host $host;
     proxy_set_header X-Forwarded-Uri $request_uri;
@@ -149,6 +149,9 @@ services:
 
 > [!NOTE]
 > Traefik ignores a container until its [health check](monitoring.md) passes. Protected apps therefore answer `404` for about 5 seconds after RAuth starts (30 seconds on Docker before version 25) and while it is unhealthy. `--providers.docker.allowEmptyServices=true` keeps the middleware loaded during that time.
+
+> [!WARNING]
+> Traefik passes a client's own `X_RAuth_User` or `X_RAuth_Admin` header, written with underscores, on to your app. An app behind CGI, WSGI or PHP can take it for the real one. If such an app trusts these headers, drop the underscore forms in its web server; nginx and Caddy already do.
 
 > [!WARNING]
 > Leave `trustForwardHeader` off (the default). With it enabled, Traefik passes client-supplied `X-Forwarded-*` headers to RAuth, so a client could pick its own `X-Forwarded-Host` / `X-Forwarded-Uri` and match a [bypass rule](public-access.md#public-access-and-bypass-rules). Real client IPs belong in the entrypoint's `forwardedHeaders.trustedIPs` instead.
