@@ -150,7 +150,7 @@ docker exec rauth-auth-postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRE
 
 Keep `SERVER_SECRET` as well, but not next to the dump: the TOTP secrets in it are encrypted with that value and cannot be read without it.
 
-In a cluster the dump also contains the sessions, so after a restore [run the cutover again](../deploy/ha/AUTHSTATE.md#run-the-cutover-again) before you start RAuth.
+With `AUTH_STATE_MODE=postgres`, as in a cluster, the dump also contains the sessions, so after a restore [run the cutover again](../deploy/ha/AUTHSTATE.md#run-the-cutover-again) before you start RAuth.
 
 To restore the single instance of this guide, start the stack with the same `SERVER_SECRET`, then replace its data. This deletes the current database, so dump that first if you may still need it:
 
