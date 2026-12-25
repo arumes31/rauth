@@ -11,7 +11,7 @@
 7.  **Hardened Redirects**: Built-in protection against Open Redirects, including protocol-relative URL bypasses.
 8.  **Injection-Safe Emails**: All automated emails are hardened against Header (CRLF) Injection and HTML/XSS attacks.
 9.  **Custom Error Interception**: Branded 404, 403, and 500 error pages prevent technical leakage and provide a unified UX.
-10. **Background Hardening**: Automatic daily Geo-IP database updates and session cleanup tasks.
+10. **Background Hardening**: Automatic Geo-IP database updates (every 72 hours) and session cleanup tasks.
 11. **Generation-Based Revocation**: Every session and pending login is stamped with a per-user auth generation. Password changes, 2FA resets and account deletion bump it, so revocation also catches sessions minted concurrently, sessions missing from the session index, and half-finished logins started with an old password.
 12. **Cross-Origin Protection**: State-changing requests are checked with Go's `http.CrossOriginProtection` (Sec-Fetch-Site / Origin) before the CSRF token, so sibling subdomains that share the session cookie cannot forge admin actions. The token cookie uses the `__Host-` prefix.
 13. **Source-Scoped Lockout**: Failed-password lockouts apply per account *and* client network (IPv6 aggregated to /64), so an anonymous client cannot lock a named account — including the root admin — out for everyone else.
