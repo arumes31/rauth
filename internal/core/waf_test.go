@@ -267,6 +267,9 @@ func TestWAFFeedRules(t *testing.T) {
 	if !on["feed-spamhaus-drop"] || !on["feed-firehol-l1"] || !on["feed-datacenter"] || on["feed-feodo"] || on["feed-ipsum-3"] || on["feed-tor-exits"] {
 		t.Fatalf("default feed states wrong: %v", on)
 	}
+	if enabled, ok := on["feed-netapi"]; !ok || enabled {
+		t.Fatalf("feed-netapi must exist and ship switched off: %v", on)
+	}
 	index, _, err := parseFeed([]byte("; Spamhaus DROP\n1.10.16.0/20 ; SBL256894\n2001:db8::/32 ; SBL1\n"), false)
 	if err != nil || index.count != 2 {
 		t.Fatalf("semicolon comments: %v", err)

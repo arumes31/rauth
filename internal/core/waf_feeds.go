@@ -51,7 +51,7 @@ func (p WAFFeedPreset) ID() string { return uuid.NewSHA1(uuid.NameSpaceURL, []by
 
 // wafFeedRules are the R3 feed templates. Spamhaus DROP and FireHOL level 1
 // list hijacked, bogon and criminal networks and are on by default; the rest
-// are opt-in. Lists with ordinary users behind them (Tor, IPsum) challenge.
+// are opt-in. Lists with ordinary users behind them (Tor, IPsum, NetAPI) challenge.
 var wafFeedRules = []struct {
 	id, name, action string
 	on               bool
@@ -88,6 +88,9 @@ var wafFeedRules = []struct {
 	}, ""},
 	{"feed-ipsum-3", "IPsum level 3 (on 3+ blocklists)", WAFActionChallenge, false, []WAFFeedPreset{
 		{"WAF: IPsum level 3", "https://raw.githubusercontent.com/stamparm/ipsum/master/levels/3.txt", 1440},
+	}, ""},
+	{"feed-netapi", "NetAPI compromised IPs (attacked its sensors in the last 48 hours)", WAFActionChallenge, false, []WAFFeedPreset{
+		{"WAF: NetAPI compromised IPs", "https://netapi.com/api2/netapi-compromised-ips.txt", 60},
 	}, ""},
 	{"feed-tor-exits", "Tor exit nodes", WAFActionChallenge, false, []WAFFeedPreset{
 		{"WAF: Tor exit nodes", "https://check.torproject.org/torbulkexitlist", 60},
@@ -133,32 +136,44 @@ func wafFeedPreset(id string) bool {
 // syncWAFFeeds creates the preset feed rows and switches each one on only
 // while a rule using it is on, so disabled lists are not downloaded.
 func syncWAFFeeds(ctx context.Context, tx pgx.Tx, c WAFConfig) error {
-	// Preset rows count toward the feed limit; refuse before inserting any.
-	var missing, total int
+	on := func(id string) bool {
+		return c.Enabled && slices.ContainsFunc(c.Rules, func(r WAFRule) bool { return r.ID == id && r.Enabled })
+	}
+	// Preset rows count toward the feed limit. Only rules that are on need
+	// theirs: refuse before inserting any. The others take slots that are left.
+	var total, needed int
 	if err := tx.QueryRow(ctx, "SELECT count(*) FROM ip_feeds").Scan(&total); err != nil {
 		return err
 	}
+	missing := map[string]bool{}
 	for _, f := range wafFeedRules {
 		for _, p := range f.feeds {
 			var exists bool
 			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM ip_feeds WHERE id=$1)", p.ID()).Scan(&exists); err != nil {
 				return err
 			}
-			if !exists {
-				missing++
+			missing[p.ID()] = !exists
+			if !exists && on(f.id) {
+				needed++
 			}
 		}
 	}
-	if total+missing > MaxIPFeeds {
-		return WAFChangeError{fmt.Errorf("the WAF feed rules need %d IP feed slots; remove custom feeds to stay within %d", missing, MaxIPFeeds)}
+	spare := MaxIPFeeds - total - needed
+	if needed > 0 && spare < 0 {
+		return WAFChangeError{fmt.Errorf("the WAF feed rules need %d IP feed slots; remove custom feeds to stay within %d", needed, MaxIPFeeds)}
 	}
 	for _, f := range wafFeedRules {
-		on := c.Enabled && slices.ContainsFunc(c.Rules, func(r WAFRule) bool { return r.ID == f.id && r.Enabled })
 		for _, p := range f.feeds {
+			if missing[p.ID()] && !on(f.id) {
+				if spare <= 0 {
+					continue
+				}
+				spare--
+			}
 			_, err := tx.Exec(ctx, `INSERT INTO ip_feeds(id,name,source_url,refresh_minutes,enabled,created_by,created_at,updated_by,updated_at)
 VALUES($1,$2,$3,$4,$5,'system',extract(epoch from now())::bigint,'system',extract(epoch from now())::bigint)
 ON CONFLICT(id) DO UPDATE SET enabled=EXCLUDED.enabled OR EXISTS(SELECT 1 FROM bypass_rule_feeds b WHERE b.feed_id=ip_feeds.id)
-WHERE ip_feeds.enabled IS DISTINCT FROM (EXCLUDED.enabled OR EXISTS(SELECT 1 FROM bypass_rule_feeds b WHERE b.feed_id=ip_feeds.id))`, p.ID(), p.Name, p.URL, p.RefreshMinutes, on)
+WHERE ip_feeds.enabled IS DISTINCT FROM (EXCLUDED.enabled OR EXISTS(SELECT 1 FROM bypass_rule_feeds b WHERE b.feed_id=ip_feeds.id))`, p.ID(), p.Name, p.URL, p.RefreshMinutes, on(f.id))
 			if err != nil {
 				return fmt.Errorf("WAF feed %s: %w", p.Name, err)
 			}
