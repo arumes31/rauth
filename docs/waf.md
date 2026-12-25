@@ -51,9 +51,10 @@ Built-in feed rules match the client address against public lists. Each list is 
 | `fake-googlebot`, `fake-bingbot`, `fake-applebot`, `fake-duckduckbot` | the engine's published crawler address list (JSON) | on | score only (+20): the User-Agent claims the crawler, the address is not in its list |
 | `feed-feodo` | abuse.ch Feodo Tracker | off | deny |
 | `feed-ipsum-3` | IPsum level 3 (on 3+ lists) | off | challenge |
+| `feed-netapi` | [NetAPI compromised IPs](https://netapi.com/compromised-ips/) (CC BY 4.0): IPv4 addresses that attacked its sensors in the last 48 hours | off | challenge |
 | `feed-tor-exits` | Tor exit nodes | off | challenge |
 
-FireHOL level 1 includes private and bogon ranges; private, Tailscale and proxy addresses are exempt from the WAF anyway, and entries wider than /8 (IPv4) or /16 (IPv6) are dropped from preset lists. Switch any feed rule to log mode first to see what it would block. Datacenter and cloud ranges only add score points (R4): one hosting address alone is never challenged, but it reaches the challenge threshold sooner when it also trips other rules. A rule with the **score only** action adds points without blocking.
+FireHOL level 1 includes private and bogon ranges; private, Tailscale and proxy addresses are exempt from the WAF anyway, and entries wider than /8 (IPv4) or /16 (IPv6) are dropped from preset lists. Switch any feed rule to log mode first to see what it would block. The IPsum, NetAPI and Tor lists can include ordinary users, for example behind an infected home router, so these rules only challenge; pick **Deny (403)** as the action in the console to block their addresses outright. Datacenter and cloud ranges only add score points (R4): one hosting address alone is never challenged, but it reaches the challenge threshold sooner when it also trips other rules. A rule with the **score only** action adds points without blocking.
 
 **Upgrades add these rules enabled.** A stored WAF policy that predates a built-in rule gains it with the Default shown above, so after an upgrade Spamhaus DROP and FireHOL level 1 deny, and the datacenter and fake-crawler rules score, without any change in the console. Switch them off or to log mode in the WAF section if you do not want that. The pattern templates above still arrive disabled.
 
