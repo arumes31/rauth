@@ -145,6 +145,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
+      start_period: 2m # creating the database takes long on a slow disk
     security_opt:
       - no-new-privileges:true
     volumes:
