@@ -5,7 +5,7 @@
   <img alt="RAuth: one login in front of every self-hosted app" src=".github/assets/banner-light.svg" width="100%">
 </picture>
 
-**One login, with passkeys or TOTP, in front of every app behind your reverse proxy.**
+**One login, with passkeys or TOTP, in front of every self-hosted app.**
 
 [Docs](docs/README.md) · [Quick start](#quick-start) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
 
@@ -18,9 +18,9 @@
   <img src=".github/assets/demo-tour.webp" width="100%" alt="Four demo screenshots: overview, live feed, public access rules and users">
 </picture>
 
-<sub>Walkthrough assembled from the project’s existing demo screenshots.</sub>
+<sub>The admin console with example data. More pictures are in [docs/screenshots.md](docs/screenshots.md).</sub>
 
-RAuth is a self-hosted forward-auth gate written in Go. For each request, nginx, Caddy or Traefik sends a short subrequest to RAuth. RAuth checks the session cookie and answers `200` to let the request through or `401` to send the visitor to its login page. Your apps need no auth code of their own.
+RAuth is a self-hosted forward-auth gate written in Go. For each request, nginx, Caddy or Traefik sends a short subrequest to RAuth. RAuth checks the session and your rules, and answers `200` (let it through), `401` (sign in first) or `403` (blocked). Your apps need no auth code of their own.
 
 <details>
 <summary><b>Table of contents</b></summary>
@@ -47,20 +47,24 @@ RAuth is a self-hosted forward-auth gate written in Go. For each request, nginx,
 
 <table>
 <tr>
-<td width="50%"><img src="./assets/readme/screenshots/login.png" alt="RAuth login page with username, password and a Use Security Key button on a dark red animated background"><br><b>Sign-in</b><br>Password plus TOTP, or a passkey alone. New users set up a second factor on first sign-in.</td>
-<td width="50%"><img src="./assets/readme/screenshots/live-feed.png" alt="Live feed of forward-auth decisions with URL, node, source IP, country, action and reason"><br><b>Live feed</b><br>Every allow and deny as it happens, with the rule or reason behind it.</td>
+<td width="50%"><img src="./assets/readme/screenshots/login.png" alt="RAuth login page: username, password, a Use Security Key button, help for a lost device and an English or German switch"><br><b>Sign-in</b><br>Password plus TOTP, or a passkey alone. New users set up a second factor on first sign-in.</td>
+<td width="50%"><img src="./assets/readme/screenshots/live-feed.png" alt="Live feed: requests with URL, source IP, country, an action such as Allowed, Bypass or Blocked, and the reason"><br><b>Live feed</b><br>Every allow and deny as it happens, with the rule or reason behind it.</td>
 </tr>
 <tr>
-<td><img src="./assets/readme/screenshots/public-access.png" alt="Public Access rules for hosts, wildcard subdomains and paths with a policy checker"><br><b>Public access</b><br>Per-host and per-path rules for webhooks and apps with their own auth, with country, time-window and passkey limits.</td>
-<td><img src="./assets/readme/screenshots/users.png" alt="User directory with roles, two-factor status, last seen and sessions"><br><b>Users and sessions</b><br>Bulk actions, last seen, passkey counts, and one click to end every session of a user.</td>
+<td><img src="./assets/readme/screenshots/public-access.png" alt="Public Access rules for hosts and paths, one with a night-time window and one that needs a passkey"><br><b>Public access</b><br>Per-host and per-path rules for webhooks and apps with their own auth, with country, time-window and passkey limits.</td>
+<td><img src="./assets/readme/screenshots/users.png" alt="User directory with role, two-factor status, passkeys, last seen and sessions per account"><br><b>Users and sessions</b><br>Bulk actions, last seen, passkey counts, and one click to end every session of a user.</td>
 </tr>
 <tr>
-<td><img src="./assets/readme/screenshots/audit-log.png" alt="Audit log with filter chips and a hash chain status"><br><b>Audit log</b><br>Filter by user, action and time, copy as CSV, with a hash chain that shows gaps and edits.</td>
-<td><img src="./assets/readme/screenshots/profile.png" alt="User profile with a security score, passkeys, recovery codes and remembered devices"><br><b>Profile</b><br>Each user's security score, passkeys, recovery codes, devices and sign-in alerts.</td>
+<td><img src="./assets/readme/screenshots/audit-log.png" alt="Audit log with filters by event and time, a Chain verified badge and a Copy CSV button"><br><b>Audit log</b><br>Filter by user, action and time, copy as CSV, with a hash chain that shows gaps and edits.</td>
+<td><img src="./assets/readme/screenshots/profile.png" alt="User profile: account security rated Strong, a checklist of password, TOTP, passkeys and recovery codes, and recent activity"><br><b>Profile</b><br>Each user's security score, passkeys, recovery codes, devices and sign-in alerts.</td>
 </tr>
 </table>
 
-Also included: a basic WAF in front of every gated app (scanner paths, URL attack markers, bad User-Agents, with a proof-of-work challenge), token rotation, device binding with Client Hints, geo-fencing with MaxMind, IP blocklist feeds, denial-burst alerts by webhook or email, Prometheus metrics, an EN/DE login page, and an optional HA cluster mode. See [docs/screenshots.md](docs/screenshots.md) for more.
+Also included:
+
+- **WAF:** IP reputation feeds and a threat score are on by default; path, URL and User-Agent rules ship switched off ([docs/waf.md](docs/waf.md)).
+- **Sessions:** device binding, optional token rotation and an optional country allowlist.
+- **Operations:** Prometheus metrics, webhook or email alerts on denial bursts, and an [HA cluster mode](docs/deployment.md#clustered-mode-in-progress) in progress ([`deploy/ha`](deploy/ha)).
 
 ## How it works
 
@@ -70,24 +74,32 @@ Also included: a basic WAF in front of every gated app (scanner paths, URL attac
 </picture>
 
 1. Your proxy asks RAuth at `/rauthvalidate` before it forwards a request.
-2. RAuth looks up the session in Redis and the account in PostgreSQL, then applies your public-access rules and country policy.
-3. A `200` passes the request to your app with `X-RAuth-User` and group headers. A `401` sends the visitor to the login page and back afterwards.
-
-Details are in [docs/architecture.md](docs/architecture.md).
+2. RAuth checks the session in Redis, the account in PostgreSQL, and your WAF, country and public-access rules.
+3. With a `200` RAuth returns `X-RAuth-User`, `X-RAuth-Groups` and `X-RAuth-Admin` for your app; your proxy must overwrite these headers, as the [examples](docs/proxy-integration.md) do.
 
 ## Quick start
 
-You need Docker with Compose, a domain with HTTPS (passkeys need a secure context), and a free [MaxMind GeoLite2](https://www.maxmind.com/en/geolite2/signup) account ID and license key.
+You need Docker with Compose and a domain with HTTPS (passkeys need a secure context).
 
 ```bash
 git clone https://github.com/arumes31/rauth.git && cd rauth
-cp example.env .env   # set SERVER_SECRET, COOKIE_DOMAIN, PUBLIC_URL, MAXMIND_*, INITIAL_* (clear INITIAL_2FA_SECRET unless you set a real one), REDIS_PASSWORD, POSTGRES_PASSWORD
+cp example.env .env
+```
+
+Set these in `.env`. RAuth does not start with the example secret.
+
+- `SERVER_SECRET`: the output of `openssl rand -hex 32`
+- `PUBLIC_URL`, `COOKIE_DOMAIN`: for example `https://auth.example.com` and `example.com`
+- `TRUSTED_PROXIES`: the exact IP of your reverse proxy as RAuth sees it (a proxy on the Docker host shows up as the gateway of the `rauth_auth-network` network)
+- `INITIAL_PASSWORD`: 8 or more characters with upper case, lower case, a number and a symbol; a weaker one creates no admin
+- `REDIS_PASSWORD`, `POSTGRES_PASSWORD`: two new passwords
+- `INITIAL_2FA_SECRET`, `SMTP_HOST`, `MAXMIND_ACCOUNT_ID`, `MAXMIND_LICENSE_KEY`: empty, or your own values; a free [GeoLite2 key](https://www.maxmind.com/en/geolite2/signup) adds country lookups
+
+```bash
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-If the image cannot write `./geoip-data`, see [the Docker permissions step](#installation).
-
-Then route `auth.example.com` to RAuth as a plain reverse proxy, open `https://auth.example.com/rauthmgmt`, sign in with `INITIAL_USER` / `INITIAL_PASSWORD`, add a passkey or TOTP, and [protect your apps](docs/proxy-integration.md).
+Route `auth.example.com` to RAuth as a plain reverse proxy and open `https://auth.example.com/rauthmgmt`. Sign in with `INITIAL_USER` and `INITIAL_PASSWORD`, add a passkey or TOTP, and [protect your apps](docs/proxy-integration.md).
 
 ## Installation
 
@@ -99,24 +111,23 @@ The image is `ghcr.io/arumes31/rauth-auth`, built for `linux/amd64` and `linux/a
 [`docker-compose.ghcr.yml`](docker-compose.ghcr.yml) runs RAuth with Redis and PostgreSQL. The important lines:
 
 ```yaml
-services:                                       # simplified; see the full file
+services:                                       # shortened; see the full file
   rauth-auth-service:
-    image: ghcr.io/arumes31/rauth-auth:latest   # pin a version tag in production
+    image: ghcr.io/arumes31/rauth-auth:latest   # pin sha-<commit> in production
     restart: unless-stopped
     ports:
       # loopback only by default; set AUTH_BIND for a proxy on another host
       - "${AUTH_BIND:-127.0.0.1}:${AUTH_PORT:-5980}:8080"
-    environment:
+    environment:                                # read from .env, see docs/configuration.md
       - SERVER_SECRET=${SERVER_SECRET}          # 32+ characters; encrypts tokens and TOTP secrets
       - PUBLIC_URL=${PUBLIC_URL}                # e.g. https://auth.example.com
       - COOKIE_DOMAIN=${COOKIE_DOMAIN}          # e.g. example.com, shared by your apps
-      # ... the rest is read from .env, see docs/configuration.md
     volumes:
       - ./geoip-data:/app/geoip                 # MaxMind databases, downloaded at start
     depends_on: [rauth-auth-redis, rauth-auth-postgres]
-  rauth-auth-redis:                             # sessions and rate limits
+  rauth-auth-redis:                             # sessions and rate limits, in ./redis-data
     image: redis:7.4-alpine
-  rauth-auth-postgres:                          # users, passkeys, audit log
+  rauth-auth-postgres:                          # users, passkeys, audit log, in ./postgres-data
     image: postgres:18-alpine
 ```
 
@@ -134,22 +145,28 @@ docker run -d --name rauth -p 127.0.0.1:5980:8080 -v "$PWD/geoip-data:/app/geoip
 
 | Tag | Meaning |
 |:---|:---|
-| `X.Y.Z` | A tagged release (none yet). Pin one in production once they exist. |
-| `X.Y` | The newest patch release of that minor version. |
-| `stable` | The build promoted after it ran in production. |
-| `latest` | The newest build of `main`, or the newest release. |
-| `main` | The newest build of `main`. |
-| `sha-<commit>` | One exact commit (full 40-character SHA). |
+| `latest` | The newest build of `main`. A release will move it too. |
+| `edge`, `main` | Always the newest build of `main`. |
+| `sha-<commit>` | One exact commit, with the full 40-character SHA. Pin this in production. |
+| `stable` | A build promoted by hand after it ran in production (none yet). |
+| `X.Y.Z`, `X.Y` | A release, and the newest patch of that minor version (none yet). |
 
-To update, back up the PostgreSQL volume, then run `docker compose -f docker-compose.ghcr.yml pull && docker compose -f docker-compose.ghcr.yml up -d`. Migrations run at start.
+To update, dump PostgreSQL first, then pull. Keep `SERVER_SECRET` with it, stored separately: without it the TOTP secrets in the [backup](docs/deployment.md#backup-and-restore) cannot be read. Migrations run at start.
+
+```bash
+docker exec rauth-auth-postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > rauth.dump
+docker compose -f docker-compose.ghcr.yml pull
+docker compose -f docker-compose.ghcr.yml up -d
+```
 
 <details>
 <summary>Troubleshooting</summary>
 
-- **`denied` on pull:** the package must be public, or log in with `echo $CR_PAT | docker login ghcr.io -u USERNAME --password-stdin` using a token with `read:packages`.
+- **`denied` on pull:** the image is public, so this is an expired login. Run `docker logout ghcr.io` and pull again.
 - **Apple Silicon:** the `arm64` image is pulled automatically.
-- **Permission denied on `geoip-data`:** the container runs as UID `10001`; `chown -R 10001:10001 geoip-data`.
-- **Logs:** `docker logs -f rauth-auth-service` (or `docker logs -f rauth` for the `docker run` example).
+- **Permission denied on `geoip-data`:** the container runs as UID and GID `10001`; run the `chown` line above.
+- **`rauth-auth-postgres is unhealthy` on the first start:** a slow disk needed too long to create the database. Run `up -d` again.
+- **Status and logs:** `docker ps` shows `healthy` once RAuth answers; `docker logs -f rauth-auth-service` (or `docker logs -f rauth`) shows why it does not.
 
 More in [docs/troubleshooting.md](docs/troubleshooting.md).
 
@@ -159,41 +176,28 @@ More in [docs/troubleshooting.md](docs/troubleshooting.md).
 <details>
 <summary><b>From source</b></summary>
 
-```bash
-git clone https://github.com/arumes31/rauth.git && cd rauth
-cp example.env .env
-docker compose up -d --build
-```
-
-See [docs/development.md](docs/development.md) for tests and linting.
-
-</details>
-
-<details>
-<summary><b>HA cluster</b></summary>
-
-A controller and several workers share a signed policy. See [docs/deployment.md](docs/deployment.md#clustered-mode-in-progress) and [`deploy/ha`](deploy/ha).
+Prepare `.env` as in the [quick start](#quick-start), then build and start the image with `docker compose up -d --build`. Tests and linting are in [docs/development.md](docs/development.md).
 
 </details>
 
 ## Configuration
 
-RAuth reads environment variables. [`example.env`](example.env) lists every one with comments, and [docs/configuration.md](docs/configuration.md) has the full table.
+RAuth reads environment variables. [`example.env`](example.env) is a commented template, and [docs/configuration.md](docs/configuration.md) lists them all.
 
 | Variable | Default | Required | Description |
 |:---|:---|:---:|:---|
 | `SERVER_SECRET` | | yes | 32+ characters; encrypts tokens and TOTP secrets. |
 | `PUBLIC_URL` | `http://localhost:5980` | yes | Where users reach RAuth; also the default passkey origin. |
-| `COOKIE_DOMAIN` | | yes | Domain your apps share, e.g. `example.com`. |
-| `INITIAL_USER` | `admin` | | First admin username, created on first start. |
-| `INITIAL_PASSWORD` | | yes | First admin password. |
+| `COOKIE_DOMAIN` | `example.com` | yes | Domain your apps share. |
+| `TRUSTED_PROXIES` | | yes | Required behind a proxy: its exact IP as RAuth sees it. Without it, RAuth believes any private-network peer about the client address. |
+| `INITIAL_USER` | `admin` | | First admin, created on the first start. |
+| `INITIAL_PASSWORD` | | yes | Password of the first admin; must meet the password policy. |
 | `REDIS_PASSWORD`, `POSTGRES_PASSWORD` | | yes | Passwords for the bundled Redis and PostgreSQL. |
-| `MAXMIND_ACCOUNT_ID`, `MAXMIND_LICENSE_KEY` | | yes | Free GeoLite2 account for country lookups. |
-| `TRUSTED_PROXIES` | | | Proxies allowed to set the client IP headers. |
-| `ALLOWED_COUNTRIES` | all | | ISO codes allowed to sign in. |
+| `MAXMIND_ACCOUNT_ID`, `MAXMIND_LICENSE_KEY` | | | Free GeoLite2 account for country lookups. |
+| `ALLOWED_COUNTRIES` | all | | ISO codes allowed to sign in; needs the MaxMind key. |
 | `TOKEN_VALIDITY_MINUTES` | `2880` | | Session lifetime. |
 | `SMTP_HOST` and `SMTP_*` | | | Sign-in and security emails. |
-| `ALERT_WEBHOOK_URL` | | | JSON POST on denial bursts from one IP. Literal loopback, link-local and metadata IP addresses, `localhost` and `metadata.google.internal` are rejected (hostnames are not resolved first); redirects are not followed. |
+| `ALERT_WEBHOOK_URL` | | | Gets a JSON POST when one IP causes a burst of denials. |
 | `LOGIN_POW_DIFFICULTY` | `16` | | Invisible proof of work on password sign-in; `0` turns it off. |
 
 ## Documentation
@@ -203,7 +207,7 @@ RAuth reads environment variables. [`example.env`](example.env) lists every one 
 - [WAF](docs/waf.md): rule templates, challenge, guardrails
 - [Deployment guide](docs/deployment.md)
 - [Configuration reference](docs/configuration.md)
-- [Security design](docs/security.md) and [monitoring](docs/monitoring.md)
+- [Architecture](docs/architecture.md), [security design](docs/security.md) and [monitoring](docs/monitoring.md)
 - [Development](docs/development.md) and [troubleshooting](docs/troubleshooting.md)
 
 ## Contributing
@@ -214,7 +218,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Issues labelled [good first issue
 
 ## Community and support
 
-- Questions and bugs: [GitHub Issues](https://github.com/arumes31/rauth/issues)
+- Questions, bugs and ideas: [open an issue](https://github.com/arumes31/rauth/issues/new/choose)
 - Security issues: see [SECURITY.md](SECURITY.md); please don't open a public issue.
 
 ## Star history
