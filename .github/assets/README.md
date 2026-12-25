@@ -85,7 +85,7 @@ docker run --rm -v "$PWD:/src" -w /src python:3.14-slim sh -c 'apt-get update -q
 `tour.mjs` also records a video. To use it instead, convert it to both formats:
 
 ```bash
-mv "$(ls -t tour/*.webm | head -n 1)" tour.webm   # the newest recording
+cp "$(ls -t tour/*.webm | head -n 1)" tour.webm   # the newest recording
 docker run --rm -v "$PWD:/work" -w /work linuxserver/ffmpeg -i tour.webm -vf scale=1280:-2 -c:v libx264 -pix_fmt yuv420p -movflags +faststart tour.mp4
 docker run --rm -v "$PWD:/work" -w /work linuxserver/ffmpeg -i tour.webm -vf fps=5,scale=960:-2 -loop 0 tour.webp
 ```
