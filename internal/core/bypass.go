@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/url"
 	"path"
 	"slices"
@@ -14,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -273,22 +273,27 @@ func absoluteFormAuthority(uri string) (string, bool) {
 	return "", false
 }
 
-// normalizeRequestHost lowercases the reported host and strips a port and a
-// trailing dot. It returns "" for anything that is not a valid hostname.
+// normalizeRequestHost lowercases the reported host and strips its port. It
+// returns "" for anything that is not exactly a hostname. Never repair a value
+// here: a proxy serves a host it does not know from its default site, and the
+// rules of a similar name do not apply to that site.
 func normalizeRequestHost(h string) string {
-	h = strings.TrimSpace(h)
-	// X-Forwarded-Host may carry a list when several proxies append to it;
-	// the first entry is the original host requested by the client.
-	if i := strings.Index(h, ","); i >= 0 {
-		h = strings.TrimSpace(h[:i])
+	// ToLower and TrimSpace turn some other characters into a valid name.
+	if strings.ContainsFunc(h, func(c rune) bool { return c > unicode.MaxASCII }) {
+		return ""
 	}
-	if host, port, err := net.SplitHostPort(h); err == nil {
+	// X-Forwarded-Host may carry a list when several proxies append to it;
+	// the first entry is the original host requested by the client. A client
+	// can send a comma but no space, so only ", " marks a list.
+	h, _, _ = strings.Cut(h, ", ")
+	h = strings.TrimSpace(h)
+	if host, port, found := strings.Cut(h, ":"); found {
 		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 || strings.Trim(port, "0123456789") != "" {
 			return ""
 		}
 		h = host
 	}
-	h = strings.TrimSuffix(strings.ToLower(h), ".")
+	h = strings.ToLower(h)
 	// DNS and browsers allow "_"; only a rule cannot spell it.
 	if !validHostname(strings.ReplaceAll(h, "_", "x")) {
 		return ""

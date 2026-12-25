@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -52,5 +53,47 @@ func TestUnusablePortKeepsHostRules(t *testing.T) {
 		"2001:db8::1": "2001:db8::1", "::ffff:203.0.113.9": "::ffff:203.0.113.9", ":x:y": ":x:y",
 	} {
 		assert.Equal(t, want, wafHost(raw), raw)
+	}
+}
+
+// Proxies send a host they do not know to their default site. RAuth must not take
+// such a value for the known host it resembles.
+func TestRulesNeedTheExactForwardedHost(t *testing.T) {
+	t.Cleanup(func() { activeBypass.Store(&bypassSet{}) })
+	set := &bypassSet{}
+	for _, raw := range []string{"public.example.com", "!policy.example.com", "!*.wild.example.com"} {
+		rule, err := ParseBypassRule(raw)
+		require.NoError(t, err)
+		if !rule.Allows() {
+			rule.RulePolicy = RulePolicy{CountryMode: CountrySelected, AllowedCountries: []string{"AT"}}
+		}
+		set.ui = append(set.ui, rule)
+	}
+	activeBypass.Store(set)
+
+	for _, host := range []string{"public.example.com", "PUBLIC.example.com:443", "public.example.com, proxy.internal"} {
+		_, ok := MatchBypassForContext(context.Background(), host, "/")
+		assert.True(t, ok, host)
+	}
+	for _, host := range []string{
+		"public.example.com,x", "public.example.com,", "x,public.example.com", "public.example.com:443,x",
+		"public.example.com,b.wild.example.com", "public.example.com.", "public.example.com.:443",
+		"[public.example.com]:443", "public.example.com\u00a0", "\u0085public.example.com", "publ\u0130c.example.com",
+	} {
+		_, ok := MatchBypassForContext(context.Background(), host, "/")
+		assert.False(t, ok, "%q", host)
+		assert.False(t, BypassTargetResolvable(host, "/"), "%q", host)
+	}
+
+	_, found, err := SelectBypassRule("policy.example.com, proxy.internal", "/")
+	require.NoError(t, err)
+	assert.True(t, found)
+	for _, host := range []string{
+		"a,b.wild.example.com", ",b.wild.example.com", "public.example.com,b.wild.example.com",
+		"policy.example.com,proxy.internal", "policy.example.com.", "[policy.example.com]:443",
+	} {
+		assert.True(t, HasRestrictedBypassRulesForHost(host), host)
+		_, _, err := SelectBypassRule(host, "/")
+		assert.ErrorIs(t, err, errBypassPath, host)
 	}
 }

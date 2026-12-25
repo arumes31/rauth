@@ -25,6 +25,7 @@ Manage rules in **`/rauthmgmt` → Public Access**. Before you can add, edit or 
 
 How matching works:
 - Hosts match exactly and ignore case and port. Path rules match on whole segments and are case-sensitive.
+- A host in any other form, for example with a trailing dot, is never bypassed. If several proxies append to `X-Forwarded-Host`, the first name counts, and a comma and a space must follow it.
 - The query string is ignored.
 - A URI with dot segments (`.` or `..`), a backslash, a raw `#`, encoded `/`, `\`, `.` or NUL, or invalid escapes is never bypassed, so tricks like `/webhook/..%2fadmin` cannot reach other paths.
 - Literal/encoded semicolons and encoded percent signs in filenames (for example WebDAV `/files/ops;C`, `/files/ops%3BC`, or `/files/Understanding%252bThe%252bManifest.psd1`) are accepted when **all rules matching the requested host apply to the whole host**. If any matching host rule is path-specific, semicolon and double-encoded paths still require authentication so differing backend decoding cannot sidestep that policy.

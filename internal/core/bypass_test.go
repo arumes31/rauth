@@ -93,7 +93,7 @@ func TestMatchBypass(t *testing.T) {
 	}{
 		{"cloud.example.com", "/", true},
 		{"CLOUD.example.com:443", "/index.php/apps/files?dir=/", true},
-		{"cloud.example.com.", "/x", true},
+		{"cloud.example.com.", "/x", false}, // Caddy serves this from its catch-all site
 		{"cloud.example.com, proxy.internal", "/x", true},
 		{"evilcloud.example.com", "/", false},
 		{"cloud.example.com.evil.com", "/", false},
