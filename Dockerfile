@@ -25,7 +25,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
-# Minify before the build: main.go embeds static/*. The minifier is pinned.
+# Minify before the build: embed.go embeds static/*. The minifier is pinned.
 RUN --mount=type=cache,target=/root/.cache/go-build \
     find static/js -type f -name '*.js' ! -name '*.min.js' -print0 \
       | xargs -0 -r go run github.com/tdewolff/minify/v2/cmd/minify@v2.24.17 --inplace \
@@ -33,7 +33,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 # Only from here on do the steps differ per target; the ones above run once.
 ARG TARGETARCH
 RUN --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -v -o rauth . \
+    CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -v -o rauth ./cmd/rauth \
     && CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -o rauth-feed-bootstrap ./cmd/rauth-feed-bootstrap \
     && CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -o rauth-authstate-cutover ./cmd/rauth-authstate-cutover \
     && CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -o rauth-node-profile ./cmd/rauth-node-profile \
@@ -61,7 +61,7 @@ COPY --from=builder --chown=10001:10001 /app/rauth-feed-bootstrap ./rauth-feed-b
 COPY --from=builder --chown=10001:10001 /app/rauth-authstate-cutover ./rauth-authstate-cutover
 COPY --from=builder --chown=10001:10001 /app/rauth-node-profile ./rauth-node-profile
 COPY --from=builder --chown=10001:10001 /app/rauth-event-store ./rauth-event-store
-COPY --chown=10001:10001 entrypoint.sh ./entrypoint.sh
+COPY --chown=10001:10001 cmd/rauth/entrypoint.sh ./entrypoint.sh
 RUN chmod 0555 entrypoint.sh
 
 # Create directory for GeoIP database

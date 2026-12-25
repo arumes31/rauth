@@ -7,7 +7,7 @@
 
 **One login, with passkeys or TOTP, in front of every self-hosted app.**
 
-[Docs](docs/README.md) · [Quick start](#quick-start) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
+[Docs](docs/README.md) · [Quick start](#quick-start) · [Changelog](CHANGELOG.md) · [Security](.github/SECURITY.md)
 
 [![Go][go-badge]][go] [![Tests][tests-badge]][tests] [![Build][build-badge]][build] [![License][license-badge]][license] [![GHCR][ghcr-badge]][ghcr] [![Stars][stars-badge]][stars]
 
@@ -213,14 +213,14 @@ RAuth reads environment variables. [`example.env`](example.env) is a commented t
 
 ## Contributing
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Issues labelled [good first issue](https://github.com/arumes31/rauth/labels/good%20first%20issue) are a good start.
+Read [CONTRIBUTING.md](.github/CONTRIBUTING.md) first. Issues labelled [good first issue](https://github.com/arumes31/rauth/labels/good%20first%20issue) are a good start.
 
 <a href="https://github.com/arumes31/rauth/graphs/contributors"><img src="https://contrib.rocks/image?repo=arumes31/rauth" alt="Contributors"></a>
 
 ## Community and support
 
 - Questions, bugs and ideas: [open an issue](https://github.com/arumes31/rauth/issues/new/choose)
-- Security issues: see [SECURITY.md](SECURITY.md); please don't open a public issue.
+- Security issues: see [SECURITY.md](.github/SECURITY.md); please don't open a public issue.
 
 ## Star history
 

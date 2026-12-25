@@ -8,5 +8,4 @@
 !internal
 !static
 !templates
-!entrypoint.sh
 **/*_test.go

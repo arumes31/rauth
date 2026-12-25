@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto/sha256"
-	"embed"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"rauth"
 	"rauth/internal/clusterconfig"
 	"rauth/internal/core"
 	"rauth/internal/eventstore"
@@ -27,12 +27,6 @@ import (
 	echoMiddleware "github.com/labstack/echo/v5/middleware"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
-
-//go:embed static/*
-var staticFS embed.FS
-
-//go:embed templates/*
-var templateFS embed.FS
 
 func main() {
 	// Initialize the structured logger before parsing config so the
@@ -620,7 +614,7 @@ func setupRoutesWithEventHistory(e *echo.Echo, cfg *core.Config, worker bool, re
 	setupRoutesWithStats(e, cfg, worker, readStatus, events, nil, readHA)
 }
 func setupRoutesWithStats(e *echo.Echo, cfg *core.Config, worker bool, readStatus func(context.Context) (any, error), events handlers.RequestEventSource, localStats handlers.StatsSource, readHA func() hahealth.View) {
-	e.GET("/static/*", echo.WrapHandler(http.FileServer(http.FS(noDirListingFS{staticFS}))))
+	e.GET("/static/*", echo.WrapHandler(http.FileServer(http.FS(noDirListingFS{rauth.Static}))))
 
 	authHandler := &handlers.AuthHandler{Cfg: cfg}
 	adminHandler := &handlers.AdminHandler{Cfg: cfg, ReadPolicyStatus: readStatus, RequestEvents: events, LocalStats: localStats, ReadHAStatus: readHA}
@@ -1021,7 +1015,7 @@ func clientIPFromXFF(hops []string, isTrustedProxy func(string) bool) string {
 
 // embeddedScript serves one embedded JavaScript file, read once at startup.
 func embeddedScript(name string) echo.HandlerFunc {
-	body, err := staticFS.ReadFile(name)
+	body, err := rauth.Static.ReadFile(name)
 	if err != nil {
 		panic("missing embedded script " + name)
 	}

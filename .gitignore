@@ -3,8 +3,8 @@
 
 # Go
 bin/
-rauth
-rauth.exe
+/rauth
+/rauth.exe
 *.test
 *.out
 

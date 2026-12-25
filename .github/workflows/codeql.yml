@@ -12,7 +12,6 @@ on:
       - '!.gitignore'
       - '!.gitleaksignore'
       - '!docker-compose*.yml'
-      - '!nginx-proxy-example.conf'
       - '!.github/**'
       - '.github/workflows/codeql.yml'
   pull_request:

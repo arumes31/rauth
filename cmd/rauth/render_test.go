@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io/fs"
 	"path"
+	"rauth"
 	"rauth/internal/core"
 	"rauth/internal/handlers"
 	"strings"
@@ -19,7 +20,7 @@ import (
 func TestTemplatePartialNamesUnique(t *testing.T) {
 	seen := map[string]string{}
 	for _, pattern := range templatePatterns {
-		matches, err := fs.Glob(templateFS, pattern)
+		matches, err := fs.Glob(rauth.Templates, pattern)
 		require.NoError(t, err)
 		for _, m := range matches {
 			base := path.Base(m)

@@ -22,7 +22,7 @@ func TestDockerHealthcheckProbesListenAddress(t *testing.T) {
 	if err != nil {
 		t.Skip("needs sh")
 	}
-	dockerfile, err := os.ReadFile("Dockerfile")
+	dockerfile, err := os.ReadFile("../../Dockerfile")
 	require.NoError(t, err)
 	match := regexp.MustCompile(`(?m)^HEALTHCHECK .*?CMD ((?:.*\\\n)*.*)$`).FindSubmatch(dockerfile)
 	require.NotNil(t, match, "no shell-form HEALTHCHECK in the Dockerfile")

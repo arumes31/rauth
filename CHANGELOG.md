@@ -31,6 +31,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Compose: the services restart unless you stop them, and `METRICS_ALLOWED_IPS` also allows Tailscale's IPv6 range by default, as RAuth itself does.
 - Image: the download is about 44 % smaller. The GeoIP updater is geoipupdate 8, which stops at the first database that fails, so keep `GeoLite2-Country` first in `GEOIP_EDITION_IDS`.
 - Image: building it yourself needs BuildKit, which Docker uses by default since version 23.
+- Source: the program moved from the repository root to `cmd/rauth`, so build it with `go build ./cmd/rauth` if you do not use Docker. `nginx-proxy-example.conf` moved to `docs/`.
 - Access rules match the exact host name only, in any letter case and with or without a port. Several names in `X-Forwarded-Host` are no longer public: if more than one proxy appends to it, let the last one replace it with one name.
 - Users: a new account cannot take a name that exists in other letter case.
 - Console: `POST /rauthmgmt/session/invalidate` needs `username` next to `token`.

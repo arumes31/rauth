@@ -17,7 +17,7 @@
 13. **Source-Scoped Lockout**: Failed-password lockouts apply per account *and* client network (IPv6 aggregated to /64), so an anonymous client cannot lock a named account — including the root admin — out for everyone else.
 14. **Connection Limits**: Read, write and idle timeouts on the HTTP server stop slow clients from exhausting the forward-auth gate.
 
-To report a vulnerability, see [SECURITY.md](../SECURITY.md).
+To report a vulnerability, see [SECURITY.md](../.github/SECURITY.md).
 
 ## Passkeys and browser support
 

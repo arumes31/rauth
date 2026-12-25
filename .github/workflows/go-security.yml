@@ -12,8 +12,9 @@ on:
       - '!.gitignore'
       - '!.gitleaksignore'
       - '!docker-compose*.yml'
-      - '!nginx-proxy-example.conf'
       - '!.github/**'
+      - '.github/.govulncheck-allow.json'
+      - '.github/scripts/govulncheck_gate.py'
       - '.github/workflows/go-security.yml'
   pull_request:
     branches: [ main ]
@@ -77,8 +78,8 @@ jobs:
           if ! command -v govulncheck >/dev/null 2>&1; then
             go install golang.org/x/vuln/cmd/govulncheck@v1.7.0
           fi
-          # The gate fails on called vulnerabilities not accepted in .govulncheck-allow.json.
-          govulncheck -format json ./... | python3 scripts/govulncheck_gate.py
+          # The gate fails on called vulnerabilities not accepted in .github/.govulncheck-allow.json.
+          govulncheck -format json ./... | python3 .github/scripts/govulncheck_gate.py
 
       - name: Run Gosec Security Scanner
         if: ${{ always() }}

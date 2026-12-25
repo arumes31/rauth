@@ -14,7 +14,6 @@ on:
       - '!deploy/**'
       - '!.gitignore'
       - '!.gitleaksignore'
-      - '!nginx-proxy-example.conf'
       - '!.github/**'
       - '.github/scripts/**'
       - '.github/workflows/tests.yml'

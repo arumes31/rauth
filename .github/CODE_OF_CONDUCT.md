@@ -14,7 +14,7 @@ Examples of unacceptable behaviour: sexualized language or imagery, trolling, in
 
 ## Enforcement
 
-Report unacceptable behaviour privately to the maintainer listed in [`.github/CODEOWNERS`](.github/CODEOWNERS), for example through a [private security advisory](https://github.com/arumes31/rauth/security/advisories/new) if the matter is sensitive. All reports are reviewed promptly and kept confidential.
+Report unacceptable behaviour privately to the maintainer listed in [`.github/CODEOWNERS`](CODEOWNERS), for example through a [private security advisory](https://github.com/arumes31/rauth/security/advisories/new) if the matter is sensitive. All reports are reviewed promptly and kept confidential.
 
 Maintainers may remove, edit or reject comments, commits, code, issues and other contributions that break this code, and may ban contributors temporarily or permanently, following the [Contributor Covenant enforcement guidelines](https://www.contributor-covenant.org/version/2/1/code_of_conduct/#enforcement-guidelines): correction, warning, temporary ban, permanent ban.
 
