@@ -56,7 +56,7 @@ RAuth is configured with environment variables. [`example.env`](../example.env) 
 | **Policy** | `PWD_CHECK_COMMON` | Reject passwords found in the built-in common/breached password list | `true` |
 | **Policy** | `BCRYPT_COST` | bcrypt work factor for password hashing (4–31) | `12` |
 | **Security**| `METRICS_ALLOWED_IPS`| CIDR list for `/metrics` and detailed `/health` access. Without `TRUSTED_PROXIES`, both the direct peer and the forwarded client address must match, so behind a proxy either set `TRUSTED_PROXIES` or list the proxy too | (Private + Tailscale) |
-| **Geo-IP** | `MAXMIND_ACCOUNT_ID` | Account ID of a free MaxMind GeoLite2 account. Without it RAuth runs, but the country of public addresses is `unknown`, so `ALLOWED_COUNTRIES` refuses them | (None) |
+| **Geo-IP** | `MAXMIND_ACCOUNT_ID` | Account ID of a free MaxMind GeoLite2 account, needed to download the country database. Without a database RAuth runs, but the country of public addresses is `unknown`, so `ALLOWED_COUNTRIES` refuses them | (None) |
 | **Geo-IP** | `MAXMIND_LICENSE_KEY` | License key of that account | (None) |
 | **Geo-IP** | `GEOIP_EDITION_IDS` | Databases to download; GeoLite2-City (optional) adds the city to sessions. Keep GeoLite2-Country first, the download stops at the first error. Outside Compose, `MAXMIND_EDITION_IDS` does the same and wins | `GeoLite2-Country GeoLite2-City` |
 | **Geo-IP** | `MAXMIND_DB_PATH` | Path to local MaxMind .mmdb file | `/app/geoip/GeoLite2-Country.mmdb` |
