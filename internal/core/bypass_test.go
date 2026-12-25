@@ -94,7 +94,8 @@ func TestMatchBypass(t *testing.T) {
 		{"cloud.example.com", "/", true},
 		{"CLOUD.example.com:443", "/index.php/apps/files?dir=/", true},
 		{"cloud.example.com.", "/x", false}, // Caddy serves this from its catch-all site
-		{"cloud.example.com, proxy.internal", "/x", true},
+		// Over HTTP/2 a client can send a list itself.
+		{"cloud.example.com, proxy.internal", "/x", false},
 		{"evilcloud.example.com", "/", false},
 		{"cloud.example.com.evil.com", "/", false},
 		{"web.example.com", "/webhook", true},
@@ -117,7 +118,7 @@ func TestMatchBypass(t *testing.T) {
 		{"web.example.com", "HTTPS://web.example.com/webhook/x", true},
 		{"a.public.example.com", "/anything", true},
 		{"a.b.public.example.com", "/anything", true},
-		{"my_app.public.example.com", "/", true},
+		{"my_app.public.example.com", "/", false},
 		{"public.example.com", "/", false},
 		{"", "/", false},
 		{"cloud.example.com", "", false},

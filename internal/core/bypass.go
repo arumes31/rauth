@@ -281,16 +281,13 @@ func absoluteFormAuthority(uri string) (string, bool) {
 // normalizeRequestHost lowercases the reported host and strips its port. It
 // returns "" for anything that is not exactly a hostname. Never repair a value
 // here: a proxy serves a host it does not know from its default site, and the
-// rules of a similar name do not apply to that site.
+// rules of a similar name do not apply to that site. The same goes for a list
+// of names, because a client can send one itself over HTTP/2.
 func normalizeRequestHost(h string) string {
 	// ToLower and TrimSpace turn some other characters into a valid name.
 	if strings.ContainsFunc(h, func(c rune) bool { return c > unicode.MaxASCII }) {
 		return ""
 	}
-	// X-Forwarded-Host may carry a list when several proxies append to it;
-	// the first entry is the original host requested by the client. A client
-	// can send a comma but no space, so only ", " marks a list.
-	h, _, _ = strings.Cut(h, ", ")
 	h = strings.TrimSpace(h)
 	if host, port, found := strings.Cut(h, ":"); found {
 		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 || strings.Trim(port, "0123456789") != "" {
@@ -299,23 +296,26 @@ func normalizeRequestHost(h string) string {
 		h = host
 	}
 	h = strings.ToLower(h)
-	// DNS and browsers allow "_"; only a rule cannot spell it.
-	if !validHostname(strings.ReplaceAll(h, "_", "x")) {
+	if !validHostname(h) {
 		return ""
 	}
 	return h
 }
 
 // namedHosts lists the hosts a forwarded value can stand for: one, or every
-// name in a malformed value. Proxies route values such as "example.com:0" or
-// "x,example.com" to a site too, so they must not skip the rules of that host.
+// name in a malformed value. Proxies route values such as "example.com:0",
+// "x,example.com" or "example.com :443" to a site too, so they must not skip
+// the rules of that host.
 func namedHosts(raw string) []string {
 	if h := normalizeRequestHost(raw); h != "" {
 		return []string{h}
 	}
-	names := strings.Split(raw, ",")
+	// Upper then lower case also folds U+017F to "s" and U+212A to "k", as Go proxies do.
+	names := strings.FieldsFunc(strings.ToLower(strings.ToUpper(raw)), func(c rune) bool {
+		return c != '.' && c != '-' && c != '_' && (c < '0' || c > '9') && (c < 'a' || c > 'z')
+	})
 	for i, name := range names {
-		names[i] = wafHost(name)
+		names[i] = strings.TrimRight(name, ".")
 	}
 	return names
 }

@@ -95,12 +95,10 @@ func TestValidate_BypassRules(t *testing.T) {
 	})
 
 	t.Run("only the exact host is public", func(t *testing.T) {
-		for _, host := range []string{"cloud.example.com,x", "cloud.example.com,web.example.com", "cloud.example.com.", "cloud.example.com\u00a0"} {
+		for _, host := range []string{"cloud.example.com,x", "cloud.example.com,web.example.com", "cloud.example.com, web.example.com", "cloud.example.com.", "cloud.example.com\u00a0"} {
 			code, _ := validateWith(t, h, host, "/", "", nil)
 			assert.Equal(t, http.StatusUnauthorized, code, "%q", host)
 		}
-		code, _ := validateWith(t, h, "cloud.example.com, proxy.internal", "/", "", nil)
-		assert.Equal(t, http.StatusOK, code, "a list appended by a second proxy")
 	})
 
 	t.Run("missing headers require auth", func(t *testing.T) {

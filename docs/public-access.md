@@ -25,7 +25,7 @@ Manage rules in **`/rauthmgmt` → Public Access**. Before you can add, edit or 
 
 How matching works:
 - Hosts match exactly and ignore case and port. Path rules match on whole segments and are case-sensitive.
-- A host in any other form, for example with a trailing dot, is never bypassed. If several proxies append to `X-Forwarded-Host`, the first name counts, and a comma and a space must follow it.
+- A host in any other form is never bypassed, for example one with a trailing dot, an underscore or several names. If several proxies append to `X-Forwarded-Host`, let the last one replace it with the one host it serves.
 - Rules belong to host names, not to apps. If your proxy serves an app under other names too, its rules do not apply there: [let the proxy refuse unknown names](proxy-integration.md#refuse-unknown-host-names).
 - The query string is ignored.
 - A URI with dot segments (`.` or `..`), a backslash, a raw `#`, encoded `/`, `\`, `.` or NUL, or invalid escapes is never bypassed, so tricks like `/webhook/..%2fadmin` cannot reach other paths.

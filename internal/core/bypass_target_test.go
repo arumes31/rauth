@@ -13,17 +13,21 @@ import (
 func TestUnusablePortKeepsHostRules(t *testing.T) {
 	t.Cleanup(func() { activeBypass.Store(&bypassSet{}) })
 	set := &bypassSet{}
-	for _, raw := range []string{"!policy.example.com", "!*.wild.example.com"} {
+	for _, raw := range []string{"!policy.example.com", "!desk.example.com", "!*.wild.example.com"} {
 		rule, err := ParseBypassRule(raw)
 		require.NoError(t, err)
 		rule.RulePolicy = RulePolicy{CountryMode: CountrySelected, AllowedCountries: []string{"AT"}}
-		set.ui = append(set.ui, rule)
+		if rule.Wildcard {
+			set.env = append(set.env, rule)
+		} else {
+			set.ui = append(set.ui, rule)
+		}
 	}
 	activeBypass.Store(set)
 
 	for host, want := range map[string]string{
 		"policy.example.com": "policy.example.com", "policy.example.com:80": "policy.example.com", "POLICY.example.com:443": "policy.example.com",
-		"a_b.wild.example.com": "*.wild.example.com", "a_b.wild.example.com:443": "*.wild.example.com",
+		"a.wild.example.com": "*.wild.example.com", "a-b.wild.example.com:443": "*.wild.example.com",
 	} {
 		assert.True(t, HasRestrictedBypassRulesForHost(host), host)
 		rule, found, err := SelectBypassRule(host, "/")
@@ -34,14 +38,17 @@ func TestUnusablePortKeepsHostRules(t *testing.T) {
 	for _, host := range []string{
 		"policy.example.com:0", "policy.example.com:99999", "policy.example.com:", "policy.example.com:+80",
 		"policy.example.com:0:0", "policy.example.com::", "policy.example.com:0]", "[policy.example.com]",
-		"a.wild.example.com:0", "a_b.wild.example.com:0",
+		"a.wild.example.com:0", "a_b.wild.example.com:0", "a_b.wild.example.com",
+		// Traefik routes these over HTTP/2.
+		"policy.example.com :443", "policy.example.com\t:443", "policy.example.com\u00a0:443", "de\u017f\u212a.example.com",
+		"a.b:c:d.wild.example.com", "[a.b:c].wild.example.com",
 	} {
 		assert.True(t, HasRestrictedBypassRulesForHost(host), host)
 		_, found, err := SelectBypassRule(host, "/")
 		assert.ErrorIs(t, err, errBypassPath, host)
 		assert.False(t, found, host)
 	}
-	for _, host := range []string{"other.example.com:0", "other.example.com:99999", "other.example.com:", "policy.example.com.evil.test:0", "[2001:db8::1]:0", ":0", ""} {
+	for _, host := range []string{"other.example.com:0", "other.example.com:99999", "other.example.com:", "policy.example.com.evil.test:0", "my_policy.example.com", "wild.example.com:0", "[2001:db8::1]:0", ":0", ""} {
 		assert.False(t, HasRestrictedBypassRulesForHost(host), host)
 		_, found, err := SelectBypassRule(host, "/")
 		assert.NoError(t, err, host)
@@ -50,7 +57,7 @@ func TestUnusablePortKeepsHostRules(t *testing.T) {
 
 	for raw, want := range map[string]string{
 		"app.example.com:0:0": "app.example.com", "203.0.113.9:0:0": "203.0.113.9",
-		"2001:db8::1": "2001:db8::1", "::ffff:203.0.113.9": "::ffff:203.0.113.9", ":x:y": ":x:y",
+		"2001:db8::1": "2001:db8::1", "::ffff:203.0.113.9": "::ffff:203.0.113.9", ":x:y": ":x:y", ",app.example.com": ",app.example.com", "": "",
 	} {
 		assert.Equal(t, want, wafHost(raw), raw)
 	}
@@ -71,13 +78,14 @@ func TestRulesNeedTheExactForwardedHost(t *testing.T) {
 	}
 	activeBypass.Store(set)
 
-	for _, host := range []string{"public.example.com", "PUBLIC.example.com:443", "public.example.com, proxy.internal"} {
+	for _, host := range []string{"public.example.com", "PUBLIC.example.com:443"} {
 		_, ok := MatchBypassForContext(context.Background(), host, "/")
 		assert.True(t, ok, host)
 	}
 	for _, host := range []string{
 		"public.example.com,x", "public.example.com,", "x,public.example.com", "public.example.com:443,x",
 		"public.example.com,b.wild.example.com", "public.example.com.", "public.example.com.:443",
+		"public.example.com, x", "public.example.com, b.wild.example.com", "public.example.com, public.example.com",
 		"[public.example.com]:443", "public.example.com\u00a0", "\u0085public.example.com", "publ\u0130c.example.com",
 	} {
 		_, ok := MatchBypassForContext(context.Background(), host, "/")
@@ -85,12 +93,9 @@ func TestRulesNeedTheExactForwardedHost(t *testing.T) {
 		assert.False(t, BypassTargetResolvable(host, "/"), "%q", host)
 	}
 
-	_, found, err := SelectBypassRule("policy.example.com, proxy.internal", "/")
-	require.NoError(t, err)
-	assert.True(t, found)
 	for _, host := range []string{
 		"a,b.wild.example.com", ",b.wild.example.com", "public.example.com,b.wild.example.com",
-		"policy.example.com,proxy.internal", "policy.example.com.", "[policy.example.com]:443",
+		"policy.example.com,proxy.internal", "policy.example.com, proxy.internal", "policy.example.com.", "[policy.example.com]:443",
 	} {
 		assert.True(t, HasRestrictedBypassRulesForHost(host), host)
 		_, _, err := SelectBypassRule(host, "/")
