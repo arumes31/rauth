@@ -99,6 +99,11 @@ func (h *AuthHandler) Validate(c *echo.Context) error {
 
 	// URL restrictions apply equally to anonymous and authenticated requests.
 	ctx, host := c.Request().Context(), c.Request().Header.Get(h.Cfg.AuthBypassHostHeader)
+	// A name has at most 253 characters. Longer junk can hold thousands of
+	// names, and each one is compared with every rule.
+	if len(host) > 512 {
+		return denyRequestPolicy(c, "policy_target_invalid")
+	}
 	if core.RestrictedBypassHostForContext(ctx, host) {
 		if !h.Cfg.IsTrustedProxyPeer(c.Request().RemoteAddr) {
 			return denyRequestPolicy(c, "untrusted_proxy")

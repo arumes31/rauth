@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"rauth/internal/core"
+	"strings"
 	"testing"
 )
 
@@ -170,6 +171,8 @@ func TestValidateUnclearTargetMustMeetEveryRestriction(t *testing.T) {
 		{"open.example.com:0", "/webhook/x", 401, 200, 200},
 		{"open.example.com, open.example.com", "/webhook/x", 401, 200, 200},
 		{"open.example.com, geo.example.com", "/webhook/x", 403, 403, 403},
+		{"open.example.com," + strings.Repeat("a,", 247) + "a", "/webhook/x", 401, 200, 200}, // 512 bytes
+		{"open.example.com," + strings.Repeat("a,", 248), "/webhook/x", 403, 403, 403},
 		{"open.example.com", "", 401, 200, 200},
 		{"open.example.com", "https://open.example.com/private", 401, 200, 200},
 		{"open.example.com", "https://geo.example.com/admin", 403, 403, 403},
