@@ -358,6 +358,9 @@ func RedeemInvitation(id, user, password string) error {
 			if _, err := tx.Exec(ctx, `INSERT INTO auth_generations(username,gen) VALUES($1,1) ON CONFLICT(username) DO UPDATE SET gen=auth_generations.gen+1`, user); err != nil {
 				return err
 			}
+			if err := claimUsername(ctx, tx, user); err != nil {
+				return err
+			}
 			_, err := tx.Exec(ctx, `INSERT INTO users(username,password,email,groups,is_admin,totp_secret,uid,created_at) VALUES($1,$2,$3,'default',false,'',$4,$5)`, user, hash, string(a.Data), uuid.New(), time.Now().Unix())
 			return err
 		})
