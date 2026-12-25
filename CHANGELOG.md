@@ -19,21 +19,31 @@ All notable changes to this project are documented here. The format follows [Kee
 - WAF: IP reputation feeds. Spamhaus DROP and FireHOL level 1 deny by default, also after an upgrade.
 - WAF: a threat score per client network with bans of 1 hour, 24 hours and 7 days, detection of fake search-engine crawlers, and a trap link with a tarpit.
 - HA: PostgreSQL images on Debian trixie with post-quantum TLS key exchange (X25519MLKEM768).
-- Image: an `edge` tag that always follows `main`, a Docker health check and signed build provenance.
+- Image: an `edge` tag that always follows `main`, a Docker health check and signed build provenance. Traefik's Docker provider ignores a container until it is healthy, so set `--providers.docker.allowEmptyServices=true` before you update.
+- Docs: tested [backup and restore](docs/deployment.md#backup-and-restore) steps, and how to give the proxy a fixed address for `TRUSTED_PROXIES`.
 
 ### Changed
 - README reworked into a short landing page; the full reference moved to [`docs/`](docs/README.md).
 - Console: one unlock covers Public Access, IP Feeds and the WAF.
 - Console: deleting a user or changing an email address needs the admin's step-up, and a change of groups or admin rights ends that user's sessions.
-- Compose: the services restart unless you stop them.
+- Compose: the services restart unless you stop them, and `METRICS_ALLOWED_IPS` also allows Tailscale's IPv6 range by default, as RAuth itself does.
+- Image: the download is about 44 % smaller. The GeoIP updater is geoipupdate 8, which stops at the first database that fails, so keep `GeoLite2-Country` first in `GEOIP_EDITION_IDS`.
+- Access rules match the exact host name only, in any letter case and with or without a port. A wildcard rule now also covers names with an underscore.
+- Users: a new account cannot take a name that exists in other letter case.
+- Console: `POST /rauthmgmt/session/invalidate` needs `username` next to `token`.
 
 ### Fixed
 - A passkey now always counts as the second factor; passkey-only accounts can't be sent to TOTP setup with a password alone.
 - Console: a failed 2FA reminder shows a message instead of a 502 page.
 - Stats: the page loads its data again.
+- Compose: the first start no longer fails when creating the database takes more than a minute.
 
 ### Security
 - Proxy examples: each one now replaces the client address and identity headers on every request. Updating RAuth does not change your proxy, so compare its configuration with [docs/proxy-integration.md](docs/proxy-integration.md).
 - Compose: PostgreSQL 18.7 and Redis 7.4.12, both security releases. Existing data directories keep working.
-- HA: the PostgreSQL image moves to 18.7 too. Running clusters pin it by digest, so roll it out yourself, standbys first.
+- HA: the PostgreSQL image moves to 18.7 too and is scanned before it is published. Running clusters pin it by digest, so roll it out yourself, standbys first.
+- RAuth refuses the example `SERVER_SECRET` that docs/deployment.md used to show. If yours stops with that message, see [docs/troubleshooting.md](docs/troubleshooting.md#infrastructure--networking).
+- Access rules: a forwarded host with an unusable port no longer skips the restrictions of its host, and a path that starts with `//` needs a login on hosts with path rules.
+- Console: only the root administrator can end a session of the root administrator, and the audit log names the account.
+- Four indirect Go modules updated; govulncheck reports no known vulnerability.
 - Fixes from an internal audit: WAF rule order and bans, second-factor enrolment, step-up checks, rate limits, session revocation, and outgoing requests for feeds, webhooks and email.
