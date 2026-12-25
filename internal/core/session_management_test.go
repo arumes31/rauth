@@ -15,8 +15,6 @@ import (
 
 func TestSQLManagedSessionsWithoutRedis(t *testing.T) {
 	sqlSecurityFixture(t)
-	SetBcryptCost(4)
-	t.Cleanup(func() { SetBcryptCost(12) })
 	for _, user := range []string{"management-alice", "management-bob"} {
 		require.NoError(t, CreateUser(user, "Password123", "", false, ""))
 	}
@@ -89,11 +87,15 @@ func TestLegacyManagedSessionsUseNonBearerHandles(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, string(data), token)
 	assert.NotContains(t, string(data), "PRIVATE-METADATA")
-	changed, err := RevokeManagedSession(Ctx, view["handle"], "legacy-bob")
+	require.NoError(t, TokenDB.SRem(Ctx, "user_sessions:legacy-alice", token).Err(), "a session the index lost")
+	changed, err := RevokeListedSession(Ctx, view["handle"], "legacy-bob")
 	require.NoError(t, err)
 	assert.False(t, changed)
 	assert.Equal(t, int64(1), TokenDB.Exists(Ctx, "X-rauth-authtoken="+token).Val())
 	changed, err = RevokeManagedSession(Ctx, view["handle"], "legacy-alice")
+	require.NoError(t, err)
+	assert.False(t, changed, "a user's own request searches only that user's index")
+	changed, err = RevokeListedSession(Ctx, view["handle"], "legacy-alice")
 	require.NoError(t, err)
 	assert.True(t, changed)
 	assert.Zero(t, TokenDB.Exists(Ctx, "X-rauth-authtoken="+token, "bypass_unlock:"+token).Val())

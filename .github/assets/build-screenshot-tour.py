@@ -19,7 +19,7 @@ def slideshow(n,name,shots,title,palette):
  frame=frames[0]
  frame.save(d/f'{name}-still.webp',quality=84,method=6)
  for q in (73,63,52,40):
-  fp=d/f'{name}.webp';frame.save(fp,save_all=True,append_images=frames[1:],duration=3600,loop=0,quality=q,method=6)
+  fp=d/f'{name}.webp';frame.save(fp,save_all=True,append_images=frames[1:],duration=3000,loop=0,quality=q,method=6)
   if fp.stat().st_size<1000000:break
  assert fp.stat().st_size<1000000
 

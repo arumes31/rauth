@@ -41,10 +41,14 @@ func TestIsTailscaleBypassSource(t *testing.T) {
 func TestBypassTargetResolvable(t *testing.T) {
 	assert.True(t, BypassTargetResolvable("app.example.com", "/"))
 	assert.True(t, BypassTargetResolvable("App.Example.com:443", "/api/health?x=1"))
+	assert.True(t, BypassTargetResolvable("app.example.com", "//health"))
 	assert.False(t, BypassTargetResolvable("", "/"), "missing host")
 	assert.False(t, BypassTargetResolvable("bad host!", "/"), "unparseable host")
 	assert.False(t, BypassTargetResolvable("app.example.com", ""), "missing URI")
 	assert.False(t, BypassTargetResolvable("app.example.com", "/a/../admin"), "dot segments")
+	assert.False(t, BypassTargetResolvable("app.example.com", "//a/../admin"), "dot segments")
+	assert.False(t, BypassTargetResolvable("app.example.com", "/files/a;b"), "path parameters")
+	assert.False(t, BypassTargetResolvable("app.example.com", "/files/a%252fb"), "double encoding")
 
 	legacy := &Config{AuthBypassTailscaleIPs: []string{"100.64.160.58"}}
 	assert.False(t, legacy.IsTailscaleBypassSource("100.64.160.58", "127.0.0.1:41000"), "legacy mode lets any private peer forge the client IP")

@@ -88,9 +88,16 @@ func TestValidate_BypassRules(t *testing.T) {
 	})
 
 	t.Run("other paths still require auth", func(t *testing.T) {
-		for _, uri := range []string{"/", "/admin", "/webhooks", "/webhook/../admin", "/webhook%2f..%2fadmin", "/webhook/file;C", "/webhook/file%3BC", "/webhook/file%252b.txt"} {
+		for _, uri := range []string{"/", "/admin", "/webhooks", "/webhook/../admin", "/webhook%2f..%2fadmin", "/webhook/file;C", "/webhook/file%3BC", "/webhook/file%252b.txt", "//webhook/admin"} {
 			code, _ := validateWith(t, h, "web.example.com", uri, "", nil)
 			assert.Equal(t, http.StatusUnauthorized, code, uri)
+		}
+	})
+
+	t.Run("only the exact host is public", func(t *testing.T) {
+		for _, host := range []string{"cloud.example.com,x", "cloud.example.com,web.example.com", "cloud.example.com, web.example.com", "cloud.example.com.", "cloud.example.com\u00a0"} {
+			code, _ := validateWith(t, h, host, "/", "", nil)
+			assert.Equal(t, http.StatusUnauthorized, code, "%q", host)
 		}
 	})
 
@@ -161,7 +168,11 @@ func TestValidate_TailscaleSourceBypass(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, code, "Login required rule beats the Tailscale grant")
 	code, _ = validateTarget("private.example.com", "/", "100.64.160.58", "10.253.42.3:5000")
 	assert.Equal(t, http.StatusOK, code, "paths outside the deny rule still pass")
+	code, _ = validateTarget("private.example.com", "//health", "100.64.160.58", "10.253.42.3:5000")
+	assert.Equal(t, http.StatusUnauthorized, code, "an unclear path could be the one that needs a login")
 	core.SetEnvBypassRules(nil)
+	code, _ = validateTarget("private.example.com", "//health", "100.64.160.58", "10.253.42.3:5000")
+	assert.Equal(t, http.StatusOK, code, "no path rule, so any path passes")
 
 	code, hdr := validate("100.64.160.58", "10.253.42.3:5000")
 	assert.Equal(t, http.StatusOK, code, "listed Tailscale host")

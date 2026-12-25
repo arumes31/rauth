@@ -15,9 +15,38 @@ All notable changes to this project are documented here. The format follows [Kee
 - Audit log: filter chips, shareable links, CSV copy, before/after values, and a hash chain.
 - Profile: security score, sign-in email opt-out and sign-out everywhere.
 - Login: an invisible proof-of-work check on password sign-in (`LOGIN_POW_DIFFICULTY`) that makes each guessed password cost a bot CPU time.
+- WAF: rules on path, URL, method, User-Agent and headers that log, challenge or deny a request before sign-in, managed in the console, with host settings and a kill switch (`WAF_DISABLED`). See [docs/waf.md](docs/waf.md).
+- WAF: IP reputation feeds. Spamhaus DROP and FireHOL level 1 deny by default, also after an upgrade.
+- WAF: a threat score per client network with bans of 1 hour, 24 hours and 7 days, detection of fake search-engine crawlers, and a trap link with a tarpit.
+- HA: PostgreSQL images on Debian trixie with post-quantum TLS key exchange (X25519MLKEM768).
+- Image: an `edge` tag that always follows `main`, a Docker health check and signed build provenance. Traefik's Docker provider ignores a container until it is healthy, so set `--providers.docker.allowEmptyServices=true` before you update.
+- Docs: tested [backup and restore](docs/deployment.md#backup-and-restore) steps, and how to give the proxy a fixed address for `TRUSTED_PROXIES`.
 
 ### Changed
 - README reworked into a short landing page; the full reference moved to [`docs/`](docs/README.md).
+- Console: one unlock covers Public Access, IP Feeds and the WAF.
+- Console: deleting a user or changing an email address needs the admin's step-up, and a change of groups or admin rights ends that user's sessions.
+- Compose: the services restart unless you stop them, and `METRICS_ALLOWED_IPS` also allows Tailscale's IPv6 range by default, as RAuth itself does.
+- Image: the download is about 44 % smaller. The GeoIP updater is geoipupdate 8, which stops at the first database that fails, so keep `GeoLite2-Country` first in `GEOIP_EDITION_IDS`.
+- Access rules match the exact host name only, in any letter case and with or without a port. Several names in `X-Forwarded-Host` are no longer public: if more than one proxy appends to it, let the last one replace it with one name.
+- Users: a new account cannot take a name that exists in other letter case.
+- Console: `POST /rauthmgmt/session/invalidate` needs `username` next to `token`.
 
 ### Fixed
 - A passkey now always counts as the second factor; passkey-only accounts can't be sent to TOTP setup with a password alone.
+- Console: a failed 2FA reminder shows a message instead of a 502 page.
+- Stats: the page loads its data again.
+- Compose: the first start no longer fails when creating the database takes more than a minute.
+- Access rules: signed-in users no longer get a 403 for paths such as `/files/a;b` on a host that also has a public path. A request that fits no single rule needs a login and must meet the restrictions of every rule of that host. Visitors get the login page for it instead of a 403, so it no longer counts for the burst alert.
+
+### Security
+- Access rules: a forwarded host that is not a plain host name no longer gets the rules of a similar name. If one host was public, a request without a login could reach an app that your proxy also serves under unknown names. Update soon, and [let your proxy refuse unknown names](docs/proxy-integration.md#refuse-unknown-host-names); the nginx example now does.
+- Proxy examples: each one now replaces the client address and identity headers on every request. Updating RAuth does not change your proxy, so compare its configuration with [docs/proxy-integration.md](docs/proxy-integration.md). Caddy needs 2.11.4 or newer. If you use Caddy with `trusted_proxies`, add the new `X-Forwarded-Host` line: without it, a client can name a public host to reach a protected app.
+- Compose: PostgreSQL 18.7 and Redis 7.4.12, both security releases. Existing data directories keep working.
+- HA: the PostgreSQL image moves to 18.7 too and is scanned before it is published. Running clusters pin it by digest, so roll it out yourself, standbys first.
+- RAuth refuses the example `SERVER_SECRET` that docs/deployment.md used to show. It logs an error for the one that `docker-compose.yml` and `example.env` contained until January 2026. If you see one of these messages, set a new secret: [docs/troubleshooting.md](docs/troubleshooting.md#infrastructure--networking).
+- Access rules: a forwarded host with an unusable port, an underscore or other odd characters no longer skips the restrictions of its host.
+- Access rules: a path that starts with `//` needs a login on hosts with path rules. If a webhook URL has a doubled slash after the host, correct it.
+- Console: only the root administrator can end a session of the root administrator, and the audit log names the account.
+- Four indirect Go modules updated; govulncheck reports no known vulnerability.
+- Fixes from an internal audit: WAF rule order and bans, second-factor enrolment, step-up checks, rate limits, session revocation, and outgoing requests for feeds, webhooks and email.

@@ -39,6 +39,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write # signs the provenance attestation
+      attestations: write
 
     steps: &build-steps
       - name: Checkout code
@@ -74,6 +76,8 @@ jobs:
             # Only the default branch may move :latest, which deployments pull;
             # a manual dispatch on another branch gets just its branch/sha tags.
             type=raw,value=latest,enable={{is_default_branch}}
+            # Not type=edge: it outranks the branch tag and would become the image.version label.
+            type=raw,value=edge,enable={{is_default_branch}}
             # Branch tags of other branches carry a prefix, so a branch named
             # "latest" or "stable" cannot publish over those deployment tags.
             type=ref,event=branch,enable={{is_default_branch}}
@@ -83,6 +87,7 @@ jobs:
             type=sha,format=long
 
       - name: Build and push Auth Service
+        id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -96,7 +101,14 @@ jobs:
           provenance: mode=max
           sbom: true
 
-  # Same steps without registry write access; login and push are skipped on PRs.
+      - name: Attest build provenance
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ github.repository_owner }}/rauth-auth
+          subject-digest: ${{ steps.push.outputs.digest }}
+
+  # Same steps without registry write access; login, push and attestation are skipped on PRs.
   build-pr:
     name: Build and Push
     runs-on: ubuntu-24.04

@@ -1,9 +1,10 @@
-# Pass the official PostgreSQL 18.6 trixie multi-arch digest (OpenSSL 3.5: X25519MLKEM768). No floating base.
-ARG POSTGRES_IMAGE=postgres:18.6-trixie@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
+# Pass the official PostgreSQL 18.7 trixie multi-arch digest (OpenSSL 3.5: X25519MLKEM768). No floating base.
+ARG POSTGRES_IMAGE=postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
 FROM ${POSTGRES_IMAGE}
 USER root
+# gosu only serves the upstream entrypoint, which this image replaces.
 RUN apt-get update && apt-get install -y --no-install-recommends python3-venv ca-certificates \
-    && rm -rf /var/lib/apt/lists/* \
+    && rm -rf /var/lib/apt/lists/* /usr/local/bin/gosu \
     && python3 -m venv /opt/patroni
 COPY requirements.lock /tmp/patroni-requirements.lock
 RUN /opt/patroni/bin/pip install --no-cache-dir --require-hashes -r /tmp/patroni-requirements.lock \

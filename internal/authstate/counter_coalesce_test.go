@@ -95,8 +95,9 @@ func TestCounterCoalescerBurstKeepsExactDistinctCounts(t *testing.T) {
 	if f.rows["ip"] != 200 {
 		t.Fatalf("stored total %d, want 200", f.rows["ip"])
 	}
-	if c := f.calls.Load(); c != 2 {
-		t.Fatalf("burst used %d statements; want 2 (the first statement, then one batch)", c)
+	// One is enough when every caller joined before the first statement started.
+	if c := f.calls.Load(); c > 2 {
+		t.Fatalf("burst used %d statements; want at most 2 (the first statement, then one batch)", c)
 	}
 	// Callers return as soon as their batch is done; the flush loop drops its
 	// bookkeeping a moment later, so wait for that under the lock.

@@ -197,9 +197,23 @@ local owner=redis.call("HGET",KEYS[1],"username")
 if not owner or (ARGV[2]~="" and owner~=ARGV[2]) then return 0 end
 ` + revokeFamilyLua)
 
-// Empty owner is reserved for an already-authorized administrator. Profile
-// handlers always pass their authenticated account, never a submitted owner.
+// RevokeManagedSession ends the session behind handle if owner holds it. Profile
+// handlers pass their authenticated account. An empty owner would match any
+// account; no handler passes one.
 func RevokeManagedSession(ctx context.Context, handle, owner string) (bool, error) {
+	return revokeManagedSession(ctx, handle, owner, owner)
+}
+
+// RevokeListedSession does the same for the console, with the account its form
+// names. The console lists sessions by key, so this also finds one that the
+// index of the account lost.
+func RevokeListedSession(ctx context.Context, handle, owner string) (bool, error) {
+	return revokeManagedSession(ctx, handle, owner, "")
+}
+
+// revokeManagedSession searches the index of one account, or every session if
+// index is empty.
+func revokeManagedSession(ctx context.Context, handle, owner, index string) (bool, error) {
 	if handle == "" {
 		return false, ErrInvalidSessionHandle
 	}
@@ -220,7 +234,7 @@ func RevokeManagedSession(ctx context.Context, handle, owner string) (bool, erro
 			return false, ErrInvalidSessionHandle
 		}
 		var err error
-		token, err = findLegacyManagedToken(ctx, owner, handle)
+		token, err = findLegacyManagedToken(ctx, index, handle)
 		if err != nil {
 			return false, err
 		}

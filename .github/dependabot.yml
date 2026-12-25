@@ -16,6 +16,16 @@ updates:
     schedule:
       interval: "weekly"
 
+  # Maintain Redis and PostgreSQL in the compose files. Major versions stay
+  # manual: a new PostgreSQL major cannot read an existing data directory.
+  - package-ecosystem: "docker-compose"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
   # Maintain GitHub Actions
   - package-ecosystem: "github-actions"
     directory: "/"

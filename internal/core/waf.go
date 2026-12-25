@@ -358,8 +358,14 @@ func wafHost(raw string) string {
 	h = strings.ToLower(strings.TrimSpace(h))
 	if host, _, err := net.SplitHostPort(h); err == nil {
 		h = host
+	} else if name, _, _ := strings.Cut(h, ":"); strings.Contains(name, ".") {
+		// Some proxies route "example.com:0:0" too. An IPv6 literal has no dot here.
+		h = name
 	}
-	return strings.TrimRight(strings.Trim(h, "[]"), ".")
+	if h = strings.TrimRight(strings.Trim(h, "[]"), "."); h == "" {
+		return strings.TrimSpace(raw)
+	}
+	return h
 }
 
 // WAFScoreHit is a matched score-only rule and its points.

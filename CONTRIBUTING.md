@@ -11,7 +11,7 @@ Thanks for helping. Bugs, fixes, docs and small features are all welcome.
 
 ```bash
 git clone https://github.com/arumes31/rauth.git && cd rauth
-cp example.env .env
+cp example.env .env   # set the values from the README quick start
 docker compose up -d --build
 ```
 

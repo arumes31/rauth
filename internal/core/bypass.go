@@ -5,14 +5,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/url"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -40,8 +41,8 @@ import (
 // MUST overwrite those headers, otherwise a client could forge them. Matching
 // fails closed: missing headers, unparseable values or paths that could be
 // reinterpreted by a backend (dot segments, encoded slashes, backslashes)
-// never bypass. Semicolons and encoded percent signs are allowed only when every matching rule
-// applies to the whole host, so no path-specific policy can be sidestepped.
+// never bypass. Semicolons, encoded percent signs and a leading "//" are allowed only when every
+// matching rule applies to the whole host, so no path-specific policy can be sidestepped.
 
 // Bypass rule actions.
 const (
@@ -92,6 +93,8 @@ var (
 	errBypassTooMany  = userErrorf("too many rules (maximum %d)", maxBypassRules)
 	ErrBypassExists   = userError("a rule for this host and path already exists; edit it instead")
 	ErrBypassNotFound = userError("rule not found (rules from AUTH_BYPASS_RULES can only be changed in the environment)")
+	// ErrOtherHost marks a request target that names another host than the proxy reports.
+	ErrOtherHost = userError("the request target names another host")
 )
 
 // ParseBypassRule validates and normalizes a rule such as "web.example.com/webhook".
@@ -197,14 +200,14 @@ func normalizeRulePath(p string) (string, bool, bool) {
 // for matching. It refuses (ok=false) anything a backend might resolve
 // differently from rauth: dot segments, encoded or literal backslashes,
 // encoded slashes, NUL, ';' path parameters, double encoding ("%25", which a
-// second decoding pass downstream could turn into "%2e"/"%2f") and
-// unparseable escapes.
+// second decoding pass downstream could turn into "%2e"/"%2f"), a leading "//"
+// (URL parsers read a host name there) and unparseable escapes.
 func safeRequestPath(uri string) (string, bool) {
 	return requestPath(uri, false)
 }
 
-// requestPath may accept semicolon and percent filenames for whole-host policies. Callers
-// must still reject them if any matching host rule makes a path decision.
+// requestPath may accept semicolon and percent filenames and a leading "//" for whole-host
+// policies. Callers must still reject them if any matching host rule makes a path decision.
 func requestPath(uri string, allowOpaqueFilenames bool) (string, bool) {
 	if uri == "" {
 		return "", false
@@ -240,6 +243,9 @@ func requestPath(uri string, allowOpaqueFilenames bool) (string, bool) {
 	if !strings.HasPrefix(uri, "/") || strings.Contains(uri, "\\") || (!allowOpaqueFilenames && strings.Contains(uri, ";")) {
 		return "", false
 	}
+	if !allowOpaqueFilenames && strings.HasPrefix(uri, "//") {
+		return "", false
+	}
 	lower := strings.ToLower(uri)
 	if strings.Contains(lower, "%2f") || strings.Contains(lower, "%5c") || strings.Contains(lower, "%00") || strings.Contains(lower, "%2e") || (!allowOpaqueFilenames && strings.Contains(lower, "%25")) {
 		return "", false
@@ -272,26 +278,46 @@ func absoluteFormAuthority(uri string) (string, bool) {
 	return "", false
 }
 
-// normalizeRequestHost lowercases the reported host and strips a port and a
-// trailing dot. It returns "" for anything that is not a valid hostname.
+// normalizeRequestHost lowercases the reported host and strips its port. It
+// returns "" for anything that is not exactly a hostname. Never repair a value
+// here: a proxy serves a host it does not know from its default site, and the
+// rules of a similar name do not apply to that site. The same goes for a list
+// of names, because a client can send one itself over HTTP/2.
 func normalizeRequestHost(h string) string {
-	h = strings.TrimSpace(h)
-	// X-Forwarded-Host may carry a list when several proxies append to it;
-	// the first entry is the original host requested by the client.
-	if i := strings.Index(h, ","); i >= 0 {
-		h = strings.TrimSpace(h[:i])
+	// ToLower and TrimSpace turn some other characters into a valid name.
+	if strings.ContainsFunc(h, func(c rune) bool { return c > unicode.MaxASCII }) {
+		return ""
 	}
-	if host, port, err := net.SplitHostPort(h); err == nil {
+	h = strings.TrimSpace(h)
+	if host, port, found := strings.Cut(h, ":"); found {
 		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 || strings.Trim(port, "0123456789") != "" {
 			return ""
 		}
 		h = host
 	}
-	h = strings.TrimSuffix(strings.ToLower(h), ".")
+	h = strings.ToLower(h)
 	if !validHostname(h) {
 		return ""
 	}
 	return h
+}
+
+// namedHosts lists the hosts a forwarded value can stand for: one, or every
+// name in a malformed value. Proxies route values such as "example.com:0",
+// "x,example.com" or "example.com :443" to a site too, so they must not skip
+// the rules of that host.
+func namedHosts(raw string) []string {
+	if h := normalizeRequestHost(raw); h != "" {
+		return []string{h}
+	}
+	// Upper then lower case also folds U+017F to "s" and U+212A to "k", as Go proxies do.
+	names := strings.FieldsFunc(strings.ToLower(strings.ToUpper(raw)), func(c rune) bool {
+		return c != '.' && c != '-' && c != '_' && (c < '0' || c > '9') && (c < 'a' || c > 'z')
+	})
+	for i, name := range names {
+		names[i] = strings.TrimRight(name, ".")
+	}
+	return names
 }
 
 func (r BypassRule) matchesHost(host string) bool {
@@ -365,14 +391,11 @@ func selectBypassRule(set *bypassSet, rawHost, rawURI string) (BypassRule, bool,
 	if len(set.env) == 0 && len(set.ui) == 0 {
 		return BypassRule{}, false, nil
 	}
-	host := normalizeRequestHost(rawHost)
-	if host == "" {
-		return BypassRule{}, false, nil
-	}
+	names := namedHosts(rawHost)
 	matchingHost := false
 	for _, list := range [][]BypassRule{set.env, set.ui} {
 		for _, rule := range list {
-			if rule.matchesHost(host) {
+			if slices.ContainsFunc(names, rule.matchesHost) {
 				matchingHost = true
 				break
 			}
@@ -381,8 +404,12 @@ func selectBypassRule(set *bypassSet, rawHost, rawURI string) (BypassRule, bool,
 	if !matchingHost {
 		return BypassRule{}, false, nil
 	}
+	host := normalizeRequestHost(rawHost)
 	// An absolute-form target naming another host is not a request for this one.
-	if authority, abs := absoluteFormAuthority(rawURI); abs && normalizeRequestHost(authority) != host {
+	if authority, abs := absoluteFormAuthority(rawURI); abs && (host == "" || normalizeRequestHost(authority) != host) {
+		return BypassRule{}, false, ErrOtherHost
+	}
+	if host == "" {
 		return BypassRule{}, false, errBypassPath
 	}
 	reqPath, ok := safeRequestPath(rawURI)

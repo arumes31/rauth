@@ -196,8 +196,28 @@ func MigratePlaintextTOTPSecrets() {
 	}
 }
 
-// ErrUserExists is returned by CreateUser when the name is taken.
+// ErrUserExists is returned when the name is taken, in any letter case.
 var ErrUserExists = userError("user already exists")
+
+// claimUsername returns ErrUserExists if an account has the name in any letter
+// case: a backend that ignores case would take "Admin" for "admin". Accounts
+// that already differ only in case are left alone. The lock is a statement of
+// its own so that the check sees a parallel claim that has just committed.
+func claimUsername(ctx context.Context, tx pgx.Tx, username string) error {
+	name := strings.ToLower(username)
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", "rauth-username:"+name); err != nil {
+		return err
+	}
+	// Names are ASCII; COLLATE "C" lowers them the same way in every database locale.
+	var taken bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE lower(username COLLATE "C")=$1)`, name).Scan(&taken); err != nil {
+		return err
+	}
+	if taken {
+		return ErrUserExists
+	}
+	return nil
+}
 
 func CreateUser(username, password, email string, isAdmin bool, twoFactor string) error {
 	hash, err := HashPassword(password)
@@ -216,6 +236,9 @@ func CreateUser(username, password, email string, isAdmin bool, twoFactor string
 	_, err = RevokeAuth(username, func(tx pgx.Tx) error {
 		ctx, cancel := dbCtx()
 		defer cancel()
+		if err := claimUsername(ctx, tx, username); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, `INSERT INTO users (username, password, email, groups, is_admin, totp_secret, uid, created_at)
 			VALUES ($1, $2, $3, 'default', $4, $5, $6, $7)`,
 			username, hash, email, isAdmin, encryptedSecret, uuid.New(), time.Now().Unix())

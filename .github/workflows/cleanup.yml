@@ -23,7 +23,7 @@ jobs:
       - name: Prune only old unreferenced untagged manifests
         # v3.1 preserves platform/SBOM/provenance children of retained OCI indexes.
         # Tagged versions and commit tags remain available for rollback.
-        uses: docker://ghcr.io/snok/container-retention-policy@sha256:884037f146d6ef574b61fbcc59bef490f887322e6b9dc2eefcf364cb4e9b4112
+        uses: docker://ghcr.io/snok/container-retention-policy@sha256:884037f146d6ef574b61fbcc59bef490f887322e6b9dc2eefcf364cb4e9b4112 # v3.1.0
         with:
           args: >-
             --account=user

@@ -71,7 +71,6 @@ func (s *PostgresSessions) ssoHash(kind, value string) ([]byte, error) {
 	return s.keys.stateHash("sso:"+kind, value), nil
 }
 
-
 func (s *PostgresSessions) sealSSO(hash []byte, p ssoPayload) (string, []byte, error) {
 	b, err := json.Marshal(p)
 	if err != nil {

@@ -98,6 +98,7 @@ func TestIsAllowedHost(t *testing.T) {
 		{"evil-example.com", false},
 		{"not-other.org", false},
 		{"app.not-other.org", false},
+		{"http://example.com", false},
 	}
 
 	for _, tt := range tests {

@@ -59,7 +59,7 @@ func TestSafeRequestPath(t *testing.T) {
 		"/webhook":                  "/webhook",
 		"/webhook/":                 "/webhook",
 		"/webhook/github?x=1&y=2":   "/webhook/github",
-		"//webhook//github":         "/webhook/github",
+		"/webhook//github":          "/webhook/github",
 		"/web%20hook":               "/web hook",
 		"https://web.example.com/a": "/a",
 		"http://host":               "/",
@@ -76,7 +76,7 @@ func TestSafeRequestPath(t *testing.T) {
 		"", "webhook", "/webhook/../admin", "/webhook/./x", "/webhook/%2e%2e/admin", "/webhook%2f..%2fadmin",
 		"/webhook%2Fadmin", `/webhook\..\admin`, "/webhook%5cadmin", "/webhook;jsessionid=1", "/webhook/%00",
 		"/webhook/%zz", "/..", "/webhook/%2E", "/webhook/%252e%252e/admin", "/webhook%252f..%252fadmin",
-		"/webhook/%25", "ftp://host/webhook",
+		"/webhook/%25", "ftp://host/webhook", "//webhook/github", "https://web.example.com//webhook/github",
 	} {
 		_, valid := safeRequestPath(in)
 		assert.False(t, valid, in)
@@ -93,8 +93,9 @@ func TestMatchBypass(t *testing.T) {
 	}{
 		{"cloud.example.com", "/", true},
 		{"CLOUD.example.com:443", "/index.php/apps/files?dir=/", true},
-		{"cloud.example.com.", "/x", true},
-		{"cloud.example.com, proxy.internal", "/x", true},
+		{"cloud.example.com.", "/x", false}, // Caddy serves this from its catch-all site
+		// Over HTTP/2 a client can send a list itself.
+		{"cloud.example.com, proxy.internal", "/x", false},
 		{"evilcloud.example.com", "/", false},
 		{"cloud.example.com.evil.com", "/", false},
 		{"web.example.com", "/webhook", true},
@@ -117,6 +118,7 @@ func TestMatchBypass(t *testing.T) {
 		{"web.example.com", "HTTPS://web.example.com/webhook/x", true},
 		{"a.public.example.com", "/anything", true},
 		{"a.b.public.example.com", "/anything", true},
+		{"my_app.public.example.com", "/", false},
 		{"public.example.com", "/", false},
 		{"", "/", false},
 		{"cloud.example.com", "", false},

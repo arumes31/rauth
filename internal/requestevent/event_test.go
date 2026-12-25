@@ -41,7 +41,9 @@ func TestMetricContractRejectsUnboundedAndAmbiguousSnapshots(t *testing.T) {
 	now := time.Now()
 	base := MetricSnapshot{Schema: 1, InstanceID: uuid.NewString(), StartedAt: now, GoVersion: "go-test", Points: []MetricPoint{{Name: "go_goroutines", Value: 2}}}
 	require.NoError(t, ValidateMetrics(&base, now))
-	for _, change := range []func(*MetricSnapshot){func(s *MetricSnapshot) { s.InstanceID = "unknown" }, func(s *MetricSnapshot) { s.Schema = 2 }, func(s *MetricSnapshot) { s.StartedAt = now.Add(3 * time.Minute) }, func(s *MetricSnapshot) { s.Points[0].Value = math.NaN() }, func(s *MetricSnapshot) { s.Points[0].Value = math.Inf(1) }, func(s *MetricSnapshot) { s.Points[0].Value = -1 }, func(s *MetricSnapshot) { s.Points[0].Name = "private\nvalue" }, func(s *MetricSnapshot) { s.Points = append(s.Points, s.Points[0]) }, func(s *MetricSnapshot) { s.Points = append(s.Points, MetricPoint{Name: "go_goroutines", Labels: map[string]string{}}) }, func(s *MetricSnapshot) { s.Points = make([]MetricPoint, 65) }} {
+	for _, change := range []func(*MetricSnapshot){func(s *MetricSnapshot) { s.InstanceID = "unknown" }, func(s *MetricSnapshot) { s.Schema = 2 }, func(s *MetricSnapshot) { s.StartedAt = now.Add(3 * time.Minute) }, func(s *MetricSnapshot) { s.Points[0].Value = math.NaN() }, func(s *MetricSnapshot) { s.Points[0].Value = math.Inf(1) }, func(s *MetricSnapshot) { s.Points[0].Value = -1 }, func(s *MetricSnapshot) { s.Points[0].Name = "private\nvalue" }, func(s *MetricSnapshot) { s.Points = append(s.Points, s.Points[0]) }, func(s *MetricSnapshot) {
+		s.Points = append(s.Points, MetricPoint{Name: "go_goroutines", Labels: map[string]string{}})
+	}, func(s *MetricSnapshot) { s.Points = make([]MetricPoint, 65) }} {
 		copy := base.Clone()
 		change(&copy)
 		require.Error(t, ValidateMetrics(&copy, now))

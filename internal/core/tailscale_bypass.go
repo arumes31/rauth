@@ -94,6 +94,10 @@ func BypassTargetResolvable(rawHost, rawURI string) bool {
 	if normalizeRequestHost(rawHost) == "" {
 		return false
 	}
+	// Monitors may have a doubled slash. SelectBypassRule refuses it on a host with path rules.
+	if strings.HasPrefix(rawURI, "//") {
+		rawURI = "/" + strings.TrimLeft(rawURI, "/")
+	}
 	_, ok := safeRequestPath(rawURI)
 	return ok
 }

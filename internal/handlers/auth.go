@@ -27,8 +27,7 @@ type AuthHandler struct {
 // dummyBcryptHash returns a bcrypt hash used to perform a constant-time
 // comparison when no real user/credential exists, mitigating
 // username-enumeration timing attacks. It is built once, on first use (after
-// main has applied BCRYPT_COST), so its cost matches real password hashes. It
-// is a var so tests can substitute a low-cost hash.
+// main has applied BCRYPT_COST), so its cost matches real password hashes.
 var dummyBcryptHash = sync.OnceValue(newDummyHash)
 
 func newDummyHash() string {
@@ -99,34 +98,53 @@ func (h *AuthHandler) Validate(c *echo.Context) error {
 	}
 
 	// URL restrictions apply equally to anonymous and authenticated requests.
-	if core.RestrictedBypassHostForContext(c.Request().Context(), c.Request().Header.Get(h.Cfg.AuthBypassHostHeader)) {
+	ctx, host := c.Request().Context(), c.Request().Header.Get(h.Cfg.AuthBypassHostHeader)
+	// A name has at most 253 characters. Longer junk can hold thousands of
+	// names, and each one is compared with every rule.
+	if len(host) > 512 {
+		return denyRequestPolicy(c, "policy_target_invalid")
+	}
+	if core.RestrictedBypassHostForContext(ctx, host) {
 		if !h.Cfg.IsTrustedProxyPeer(c.Request().RemoteAddr) {
 			return denyRequestPolicy(c, "untrusted_proxy")
 		}
-		rule, found, err := core.SelectBypassRuleForContext(c.Request().Context(), c.Request().Header.Get(h.Cfg.AuthBypassHostHeader), c.Request().Header.Get(h.Cfg.AuthBypassURIHeader))
-		if err != nil {
+		rule, found, err := core.SelectBypassRuleForContext(ctx, host, c.Request().Header.Get(h.Cfg.AuthBypassURIHeader))
+		if errors.Is(err, core.ErrOtherHost) {
 			return denyRequestPolicy(c, "policy_target_invalid")
 		}
-		if found {
-			c.Set("policy_rule", rule.Rule)
+		var rules []core.BypassRule
+		if err != nil {
+			// No single rule fits this target, so it must meet the restrictions
+			// of them all. Refusing it would lock out signed-in users wherever
+			// a public rule carries the default IP feed.
+			rules = core.RestrictedBypassRulesForContext(ctx, host)
+		} else if found {
 			core.RecordRuleMatch(rule.Rule)
-			decision := core.EvaluateRuleForContext(c.Request().Context(), rule.RulePolicy, clientIP)
+			rules = []core.BypassRule{rule}
+		}
+		for _, rule := range rules {
+			c.Set("policy_rule", rule.Rule)
+			decision := core.EvaluateRuleForContext(ctx, rule.RulePolicy, clientIP)
 			if !decision.Allowed {
 				c.Set("policy_feed_id", decision.FeedID)
-				// Dry run only softens the rule's own restrictions; a policy
-				// that cannot be read still fails closed.
-				if !rule.DryRun || decision.Reason == "policy_invalid" || decision.Reason == "invalid_client_ip" {
+				if decision.Denies(rule.DryRun) {
 					return denyRequestPolicy(c, decision.Reason)
 				}
 				setWouldDeny(c, decision.Reason)
 			}
-			if rule.RequirePasskey {
+			// A dry run must not soften what another rule enforces.
+			if rule.RequirePasskey && c.Get(policyPasskeyKey) != policyPasskeyEnforce {
 				mode := policyPasskeyEnforce
 				if rule.DryRun {
 					mode = policyPasskeyDryRun
 				}
 				c.Set(policyPasskeyKey, mode)
 			}
+		}
+		if err != nil {
+			// The live feed must not name a rule that was not selected, nor its feed.
+			c.Set("policy_rule", "")
+			c.Set("policy_feed_id", "")
 		}
 	}
 

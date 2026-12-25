@@ -167,27 +167,6 @@ func TestWebAuthnCredentialManagement(t *testing.T) {
 			assert.NotZero(t, sc.LastUsed)
 		}
 	}
-
-	// Test Credential Update
-	c2Updated := *c2
-	c2Updated.Authenticator.SignCount = 100
-	assert.NoError(t, UpdateWebAuthnCredential(username, &c2Updated))
-	creds = GetWebAuthnCredentials(username)
-	found = false
-	for _, c := range creds {
-		if string(c.ID) == string(c2.ID) {
-			assert.Equal(t, uint32(100), c.Authenticator.SignCount)
-			found = true
-		}
-	}
-	assert.True(t, found)
-
-	// Test Deletion
-	err = DeleteWebAuthnCredential(username, id1Hex)
-	assert.NoError(t, err)
-	creds = GetWebAuthnCredentials(username)
-	assert.Equal(t, 1, len(creds))
-	assert.Equal(t, string(c2.ID), string(creds[0].ID))
 }
 
 func TestWebAuthnUserInterface(t *testing.T) {

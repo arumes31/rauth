@@ -3,8 +3,18 @@ package core
 import (
 	"testing"
 
+	"golang.org/x/crypto/bcrypt"
 	"rauth/internal/pgtest"
 )
+
+// productionBcryptCost is the default, read before TestMain lowers it.
+var productionBcryptCost = bcryptCost
+
+// TestMain hashes at bcrypt's lowest cost: under -race one cost-12 hash takes seconds.
+func TestMain(m *testing.M) {
+	SetBcryptCost(bcrypt.MinCost)
+	m.Run()
+}
 
 // setupPG points PG at this package's empty test schema.
 func setupPG(t testing.TB) {

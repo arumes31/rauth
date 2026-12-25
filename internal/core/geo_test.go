@@ -134,6 +134,8 @@ func TestGetCountryCode_EdgeCases(t *testing.T) {
 func TestGetCountryCode_InvalidIP(t *testing.T) {
 	assert.Equal(t, "unknown", GetCountryCode("invalid"))
 	assert.Equal(t, "unknown", GetCountryCode("999.999.999.999"))
+	assert.Equal(t, "unknown", GetCountryCode("127.0.0.1; rm -rf /"))
+	assert.Equal(t, "unknown", GetCountryCode("http://internal-service/"))
 }
 
 func TestGetGeoMetadata(t *testing.T) {
@@ -151,6 +153,8 @@ func TestGetGeoMetadata(t *testing.T) {
 
 	meta := GetGeoMetadata()
 	assert.False(t, meta["loaded"].(bool))
+	assert.Equal(t, uint64(0), meta["build_date"])
+	assert.Equal(t, "", meta["path"])
 
 	// 2. Loaded (Mock)
 	mock := &mockGeoReader{
@@ -224,29 +228,6 @@ func TestReloadReader_Errors(t *testing.T) {
 	geoLock.RLock()
 	assert.Equal(t, geoReader, mock)
 	geoLock.RUnlock()
-}
-
-func TestGetGeoMetadataAndStatus(t *testing.T) {
-	// Isolate from global state
-	geoLock.Lock()
-	oldReader := geoReader
-	geoReader = nil
-	geoLock.Unlock()
-
-	defer func() {
-		geoLock.Lock()
-		geoReader = oldReader
-		geoLock.Unlock()
-	}()
-
-	// Not loaded
-	metadata := GetGeoMetadata()
-	require.False(t, metadata["loaded"].(bool))
-	require.Equal(t, uint64(0), metadata["build_date"])
-	require.Equal(t, "", metadata["path"])
-
-	// Note: Fully testing when loaded requires setting up a real maxminddb,
-	// which is complex for a unit test. We cover the not-loaded path.
 }
 
 func TestNewGeoLRUCache(t *testing.T) {

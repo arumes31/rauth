@@ -76,3 +76,30 @@ readiness remain part of the later worker stage, not this startup change.
 
 Cleanup is bounded and cancels on shutdown. Per-batch commits preserve progress
 when a large expired-state backlog exceeds one maintenance interval.
+
+## Run the cutover again
+
+Two events need it:
+
+- A restored dump: it brings back sessions that were revoked after the backup.
+- A new SERVER_SECRET, for example after a leak: the fingerprint refuses any other.
+
+Drain and stop every RAuth instance as in step 2, then:
+
+- For a new secret, write it to the cookie_secret_file of every node, or to
+  SERVER_SECRET if there is no cluster.
+- After a restored dump, check that the key file still contains every encryption
+  key from the time of the backup.
+- After a restored dump in a cluster, also empty the cache_root directory of every
+  node, but keep the directory itself. If the restored access policy is older than
+  the last one the nodes saw, they refuse it and answer 503.
+
+Now delete the marker on the writable primary and continue with step 3:
+
+```sql
+DELETE FROM app_meta WHERE key = 'auth_state_authority';
+```
+
+The command ends every session, pending login and invitation, as it did the first
+time. With a new SERVER_SECRET, authenticator apps and recovery codes stop working,
+so reset 2FA for the users who have them.

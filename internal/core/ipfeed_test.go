@@ -225,6 +225,28 @@ func TestPolicyPreviewDoesNotFetchAndReportsWinningRule(t *testing.T) {
 	assert.True(t, p.Allowed)
 	assert.False(t, p.Public)
 	assert.Equal(t, "login_required", p.Reason)
+
+	// No single rule fits "//", so every restriction of the host counts.
+	p, err = PreviewURLPolicy("https://app.example.com//x/restricted", "127.0.0.1")
+	require.NoError(t, err)
+	assert.False(t, p.Allowed)
+	assert.Equal(t, "app.example.com/restricted", p.Rule)
+	assert.Equal(t, "country_blocked", p.Reason)
+	r.DryRun = true
+	activeBypass.Store(&bypassSet{ui: []BypassRule{r}})
+	p, err = PreviewURLPolicy("https://app.example.com//x/restricted", "127.0.0.1")
+	require.NoError(t, err)
+	assert.True(t, p.Allowed)
+	assert.Equal(t, "would_deny_country_blocked", p.Reason)
+	r.AllowPrivateNetworks = true
+	activeBypass.Store(&bypassSet{ui: []BypassRule{r}})
+	p, err = PreviewURLPolicy("https://app.example.com//x/restricted", "127.0.0.1")
+	require.NoError(t, err)
+	assert.True(t, p.Allowed)
+	assert.False(t, p.Public)
+	assert.Empty(t, p.Rule)
+	assert.Equal(t, "login_required", p.Reason)
+
 	for _, raw := range []string{"file:///etc/passwd", "https://user:pass@app.example.com/", "invalid"} {
 		_, err = PreviewURLPolicy(raw, "8.8.8.8")
 		assert.Error(t, err)

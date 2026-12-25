@@ -99,7 +99,6 @@ var (
 	geoReader     geoCountryReader
 	geoReaderPath string
 	geoLock       sync.RWMutex
-	once          sync.Once
 
 	// For testing
 	geoUpdateFunc = UpdateGeoDB
@@ -113,14 +112,6 @@ var (
 // cityDBPath is the GeoLite2-City file geoipupdate writes beside the country DB.
 func cityDBPath(countryPath string) string {
 	return filepath.Join(filepath.Dir(countryPath), "GeoLite2-City.mmdb")
-}
-
-// InitGeoReader initializes the MaxMind database reader
-func InitGeoReader() {
-	once.Do(func() {
-		cfg := LoadConfig()
-		reloadReader(cfg.MaxMindDBPath)
-	})
 }
 
 func reloadReader(path string) {

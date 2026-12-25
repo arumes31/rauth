@@ -641,6 +641,7 @@ func TestAuthHandler_InvalidateSessionIntegration(t *testing.T) {
 	// 3. Admin invalidates it
 	f := make(url.Values)
 	f.Set("token", rawToken)
+	f.Set("username", username)
 	c2, rec2 := createTestContext(e, http.MethodPost, "/rauthmgmt/session/invalidate", f)
 	c2.Set("username", "admin")
 

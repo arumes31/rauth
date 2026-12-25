@@ -136,6 +136,14 @@ func TestPinnedWorkerPolicyHTTPValidationAndFeed(t *testing.T) {
 	assert.Equal(t, "login_required", events[2].Action)
 	assert.Equal(t, "error", events[4].Action)
 	assert.Equal(t, "policy_unavailable", events[4].Reason)
+
+	pin.err = nil
+	assert.Equal(t, 401, request("203.0.113.43", "cloud.example.test:0", "/", nil).Code, "an unusable port needs a login")
+	assert.Equal(t, 403, request("203.0.113.42", "cloud.example.test:0", "/", nil).Code, "and still meets the pinned feed")
+	events = core.LiveRequests.After(0).Events
+	require.Len(t, events, 7)
+	assert.Empty(t, events[5].Rule, "no rule was selected")
+	assert.Equal(t, events[1].Rule, events[6].Rule, "the rule that blocked it")
 }
 func TestWorkerAdmissionPreservesInnerErrorAndPinnedTelemetryAfterRelease(t *testing.T) {
 	snapshot := handlerSnapshot(t)

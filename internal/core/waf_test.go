@@ -196,7 +196,7 @@ func TestNormalizeWAFConfigRejects(t *testing.T) {
 
 func TestWAFExemptAndKillSwitch(t *testing.T) {
 	cfg := &Config{TrustedProxies: []string{"198.51.100.7"}}
-	for _, ip := range []string{"10.1.2.3", "192.168.1.1", "100.84.64.76", "127.0.0.1", "fd7a:115c:a1e0::1", "198.51.100.7", "not-an-ip"} {
+	for _, ip := range []string{"10.1.2.3", "192.168.1.1", "100.64.99.1", "127.0.0.1", "fd7a:115c:a1e0::1", "198.51.100.7", "not-an-ip"} {
 		if !WAFExempt(cfg, ip) {
 			t.Errorf("%s must be exempt", ip)
 		}

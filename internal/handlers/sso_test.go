@@ -36,8 +36,6 @@ func TestSSOHTTPPasswordAndTOTPOnDifferentNodesCrossDomainAndGlobalLogout(t *tes
 	cfg.WebAuthnOrigins = []string{cfg.SSOCanonicalOrigin}
 	cfg.SSOApplicationOrigins = []string{"https://app.other.test", "https://second.example.net"}
 	require.NoError(t, cfg.ValidateSSO())
-	core.SetBcryptCost(4)
-	t.Cleanup(func() { core.SetBcryptCost(12) })
 	const user = "sso-http-user"
 	const secret = "JBSWY3DPEHPK3PXP"
 	require.NoError(t, core.CreateUser(user, "Password123!", "", false, secret))

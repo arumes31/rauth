@@ -35,8 +35,19 @@ func PreviewURLPolicyForContext(ctx context.Context, rawURL, clientIP string) (P
 	p.Country = CountryCodeForContext(ctx, p.Source)
 	rule, found, err := SelectBypassRuleForContext(ctx, u.Host, u.RequestURI())
 	if err != nil {
-		p.Allowed = false
-		p.Reason = "policy_target_invalid"
+		// As in Validate: no single rule fits, so it needs a login and must meet them all.
+		p.Reason = "login_required"
+		for _, r := range RestrictedBypassRulesForContext(ctx, u.Host) {
+			p.Passkey = p.Passkey || (r.RequirePasskey && !r.DryRun)
+			d := EvaluateRuleForContext(ctx, r.RulePolicy, p.Source)
+			if d.Denies(r.DryRun) {
+				p.Rule, p.Allowed, p.Reason, p.FeedID = r.Rule, false, d.Reason, d.FeedID
+				break
+			}
+			if !d.Allowed && p.Reason == "login_required" {
+				p.Reason = "would_deny_" + d.Reason
+			}
+		}
 		return p, nil
 	}
 	if !found {
@@ -51,7 +62,7 @@ func PreviewURLPolicyForContext(ctx context.Context, rawURL, clientIP string) (P
 	p.FeedID = decision.FeedID
 	p.Passkey, p.DryRun = rule.RequirePasskey, rule.DryRun
 	// Same reason text the live feed records for this request.
-	if !p.Allowed && rule.DryRun && decision.Reason != "policy_invalid" && decision.Reason != "invalid_client_ip" {
+	if !p.Allowed && !decision.Denies(rule.DryRun) {
 		p.Allowed = true
 		p.Reason = "would_deny_" + decision.Reason
 		return p, nil

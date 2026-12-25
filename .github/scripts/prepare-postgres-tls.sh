@@ -3,8 +3,8 @@
 set -euo pipefail
 umask 077
 
-task_container="${1:?expected job.services.postgres.id}"
-[[ "$task_container" =~ ^[a-f0-9]{12,64}$ ]] || { echo 'Invalid service container ID' >&2; exit 1; }
+task_container="${1:?expected the PostgreSQL container ID}"
+[[ "$task_container" =~ ^[a-f0-9]{12,64}$ ]] || { echo 'Invalid container ID' >&2; exit 1; }
 : "${RUNNER_TEMP:?GitHub runner temporary directory is required}"
 : "${GITHUB_ENV:?GitHub environment file is required}"
 task_tls_root="$(mktemp -d "$RUNNER_TEMP/rauth-postgres-tls.XXXXXX")"

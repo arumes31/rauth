@@ -80,6 +80,7 @@ func TestRegression_ServerTimeouts(t *testing.T) {
 func TestRegression_ValidateServerSecret(t *testing.T) {
 	assert.Error(t, validateServerSecret("short"))
 	assert.Error(t, validateServerSecret("your_random_32_character_secret_here"))
+	assert.Error(t, validateServerSecret("your_32char_secure_random_key_here"), "docs/deployment.md used to show it")
 	assert.Error(t, validateServerSecret("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
 	assert.NoError(t, validateServerSecret("0123456789abcdef"))
 	assert.NoError(t, validateServerSecret("f3b9c1e07a5d4e2c9b8a7f6e5d4c3b2a"))

@@ -13,7 +13,7 @@ RAuth is configured with environment variables. [`example.env`](../example.env) 
 | **Logging** | `LOG_LEVEL` | `debug`, `info`, `warn` or `error` | `info` |
 | **Admin**  | `INITIAL_USER` | Initial (root) admin username; protected from deletion | `admin` |
 | **Admin**  | `INITIAL_PASSWORD` | Initial admin password | (None) |
-| **Admin**  | `INITIAL_EMAIL` | Initial admin email address | `admin@example.com` |
+| **Admin**  | `INITIAL_EMAIL` | Initial admin email address | `admin@local` (compose files: `admin@example.com`) |
 | **Admin**  | `INITIAL_2FA_SECRET` | Optional: Pre-set Base32 2FA secret | (None) |
 | **Redis**  | `REDIS_HOST` | Hostname of the Redis instance | `rauth-auth-redis` |
 | **Redis**  | `REDIS_PORT` | Port of the Redis instance | `6379` |
@@ -56,9 +56,9 @@ RAuth is configured with environment variables. [`example.env`](../example.env) 
 | **Policy** | `PWD_CHECK_COMMON` | Reject passwords found in the built-in common/breached password list | `true` |
 | **Policy** | `BCRYPT_COST` | bcrypt work factor for password hashing (4–31) | `12` |
 | **Security**| `METRICS_ALLOWED_IPS`| CIDR list for `/metrics` and detailed `/health` access. Without `TRUSTED_PROXIES`, both the direct peer and the forwarded client address must match, so behind a proxy either set `TRUSTED_PROXIES` or list the proxy too | (Private + Tailscale) |
-| **Geo-IP** | `MAXMIND_ACCOUNT_ID` | Your Account ID for Geo-IP updates | **REQUIRED** |
-| **Geo-IP** | `MAXMIND_LICENSE_KEY` | Your License Key for Geo-IP updates | **REQUIRED** |
-| **Geo-IP** | `GEOIP_EDITION_IDS` | Databases to download; GeoLite2-City (optional) adds the city to sessions | `GeoLite2-Country GeoLite2-City` |
+| **Geo-IP** | `MAXMIND_ACCOUNT_ID` | Account ID of a free MaxMind GeoLite2 account, needed to download the country database. Without a database RAuth runs, but the country of public addresses is `unknown`, so `ALLOWED_COUNTRIES` refuses them | (None) |
+| **Geo-IP** | `MAXMIND_LICENSE_KEY` | License key of that account | (None) |
+| **Geo-IP** | `GEOIP_EDITION_IDS` | Databases to download; GeoLite2-City (optional) adds the city to sessions. Keep GeoLite2-Country first, the download stops at the first error. Outside Compose, `MAXMIND_EDITION_IDS` does the same and wins | `GeoLite2-Country GeoLite2-City` |
 | **Geo-IP** | `MAXMIND_DB_PATH` | Path to local MaxMind .mmdb file | `/app/geoip/GeoLite2-Country.mmdb` |
 | **Email**  | `SMTP_HOST` | SMTP server hostname | (None) |
 | **Email**  | `SMTP_PORT` | SMTP server port (e.g., 587) | `587` |
@@ -66,7 +66,7 @@ RAuth is configured with environment variables. [`example.env`](../example.env) 
 | **Email**  | `SMTP_PASS` | SMTP password | (None) |
 | **Email**  | `SMTP_FROM` | Sender email address | (None) |
 | **Email**  | `SMTP_TLS` | `tls` (implicit TLS), `starttls` (STARTTLS required; mail is not sent without it) or `none` (opportunistic, only for a trusted plain-text relay) | `tls` on port 465, otherwise `starttls` |
-| **Alerts** | `ALERT_WEBHOOK_URL` | Optional http(s) URL that gets a JSON POST when one IP has more than `ALERT_BURST_THRESHOLD` denials (blocked or rate limited; login prompts do not count) in 5 minutes. Admins with an email are also mailed when SMTP is set. One alert per IP per 30 minutes and at most 10 an hour; counted per node | (None) |
+| **Alerts** | `ALERT_WEBHOOK_URL` | Optional http(s) URL that gets a JSON POST when one IP has more than `ALERT_BURST_THRESHOLD` denials (blocked or rate limited; login prompts do not count) in 5 minutes. Admins with an email are also mailed when SMTP is set. One alert per IP per 30 minutes and at most 10 an hour; counted per node. Literal loopback, link-local and metadata IP addresses, `localhost` and `metadata.google.internal` are rejected (hostnames are not resolved first); redirects are not followed | (None) |
 | **Alerts** | `ALERT_BURST_THRESHOLD` | Denials per IP in 5 minutes before an alert; `0` turns alerts off | `30` |
 | **WAF** | `WAF_DISABLED` | Kill switch: `true` stops every WAF rule on this node, whatever the admin settings say. See [WAF](waf.md) | `false` |
 | **WAF** | `WAF_CHALLENGE_PASS_MINUTES` | How long a solved WAF challenge lets the client network through (5–1440) | `60` |
@@ -85,6 +85,7 @@ RAuth is configured with environment variables. [`example.env`](../example.env) 
 | **Throttle**| `RATE_LIMIT_LOGIN_FAIL_IP_MAX`| Max global IP failures before block | `50` |
 | **Throttle**| `RATE_LIMIT_LOGIN_FAIL_IP_DECAY`| Global IP block duration (seconds) | `600` |
 | **Regional**| `TZ` | Container Timezone (e.g., `Europe/Berlin`) | `UTC` |
+| **Cluster** | `CLUSTER_CONFIG_FILE`, `AUTH_STATE_MODE`, `AUTH_STATE_KEY_FILE`, `AUTH_STATE_ABSOLUTE_MINUTES`, `SSO_CANONICAL_ORIGIN`, `SSO_APPLICATION_ORIGINS` | Opt-in multi-node mode only, see [`deploy/ha/`](../deploy/ha/); the compose files do not pass them | `AUTH_STATE_MODE`: `redis`, `AUTH_STATE_ABSOLUTE_MINUTES`: `43200`, others none |
 
 GeoIP lookups use the local MaxMind database only. No IP-geolocation API is queried, including when the database is missing or has no result. In a cluster, the master supplies the database and workers use its verified local copy.
 

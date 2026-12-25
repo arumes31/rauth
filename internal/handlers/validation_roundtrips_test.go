@@ -40,8 +40,6 @@ func (*validationDispatchTracer) TraceBatchEnd(context.Context, *pgx.Conn, pgx.T
 func TestSQLValidationUsesTwoDispatchesAndKeepsLiveRevocation(t *testing.T) {
 	cfg := setupSQLRuntimeTest(t)
 	cfg.TokenRotationMinutes = 0
-	core.SetBcryptCost(4)
-	t.Cleanup(func() { core.SetBcryptCost(12) })
 	original := core.PG
 	trace := &validationDispatchTracer{}
 	config := original.Config()
@@ -108,8 +106,6 @@ func TestSQLValidationUsesTwoDispatchesAndKeepsLiveRevocation(t *testing.T) {
 
 func TestSQLBindingFailureKeepsCounterResetSemantics(t *testing.T) {
 	cfg := setupSQLRuntimeTest(t)
-	core.SetBcryptCost(4)
-	t.Cleanup(func() { core.SetBcryptCost(12) })
 	const user = "validation-binding-user"
 	require.NoError(t, core.CreateUser(user, "Password123!", "", false, ""))
 	generation, err := core.AuthGeneration(user)
@@ -131,8 +127,6 @@ func TestSQLBindingFailureKeepsCounterResetSemantics(t *testing.T) {
 
 func validationFixtureCookie(t *testing.T, cfg *core.Config, user string) *http.Cookie {
 	t.Helper()
-	core.SetBcryptCost(4)
-	t.Cleanup(func() { core.SetBcryptCost(12) })
 	cfg.TokenRotationMinutes = 0
 	require.NoError(t, core.CreateUser(user, "Password123!", "", false, ""))
 	generation, err := core.AuthGeneration(user)

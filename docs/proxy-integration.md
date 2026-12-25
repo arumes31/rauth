@@ -2,6 +2,28 @@
 
 ## Proxy integration
 
+> [!IMPORTANT]
+> Your proxy must replace two groups of headers on every request, whatever the client sent: the client address (`X-Real-IP`, `X-Forwarded-For`) on its way to RAuth, and the identity headers (`X-RAuth-User`, `X-RAuth-Groups`, `X-RAuth-Admin`, `X-RAuth-Anonymous`) on their way to your app. The examples below do both. Compare an existing setup with them: updating RAuth does not change your proxy configuration.
+
+### Refuse unknown host names
+
+RAuth finds the rules of an app by the host name your proxy reports. If the proxy serves the app under other names too, those rules do not apply there, and a public wildcard rule that covers such a name opens the app without a login. So give each app its own host name and refuse all others.
+
+- **nginx** answers unknown names from its first `server` block, unless another block is the default. Add this one:
+
+  ```nginx
+  server {
+      listen 80 default_server;
+      listen 443 ssl default_server;   # only if nginx serves HTTPS
+      server_name _;
+      ssl_reject_handshake on;         # only if nginx serves HTTPS
+      return 444;                      # close the connection without an answer
+  }
+  ```
+
+- **Caddy and Traefik** serve no app under unknown names, as long as you do not protect one in a catch-all site or router.
+- **An app on a wildcard name** needs its rules on the same wildcard, for example `*.app.example.com`.
+
 ### nginx
 
 RAuth acts as an "Authorizer" for Nginx. When a request hits your proxy, Nginx performs a lightweight subrequest to RAuth to verify the user's session.
@@ -18,8 +40,9 @@ location = /rauth-verify {
     # instead of nginx's own address. Pair with TRUST_X_REAL_IP=true (or
     # TRUST_X_FORWARDED_FOR=true) on the rauth container.
     proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    # Needed for auth bypass rules (see "Public Access / Auth Bypass Rules")
+    proxy_set_header X-Forwarded-For $remote_addr;
+    # Needed for access rules. Keep $host: with $http_host a request can name
+    # another site here than the one nginx serves
     proxy_set_header X-Forwarded-Host $host;
     proxy_set_header X-Forwarded-Uri $request_uri;
     # Needed for WAF method rules (see docs/waf.md)
@@ -33,6 +56,13 @@ location / {
     # Propagate user identity to your backend
     auth_request_set $user $upstream_http_x_rauth_user;
     proxy_set_header X-User $user;
+
+    # Never pass client-supplied identity headers through to your backend
+    proxy_set_header X-RAuth-User "";
+    proxy_set_header X-RAuth-Groups "";
+    proxy_set_header X-RAuth-Admin "";
+    proxy_set_header X-RAuth-Anonymous "";
+    proxy_set_header X-RAuth-Challenge "";
 
     # REQUIRED for Automatic Token Rotation:
     # Propagate Set-Cookie from RAuth back to the client
@@ -77,19 +107,31 @@ real_ip_recursive on;
 Then set **`TRUSTED_PROXIES`** to nginx's exact address (e.g. `TRUSTED_PROXIES=172.18.0.10`; a whole Docker network CIDR would trust every container on it) and **`TRUST_X_REAL_IP=true`** on the RAuth container. This is safe because nginx overwrites `X-Real-IP` with `$remote_addr`, which a client cannot spoof through the proxy, and with `TRUSTED_PROXIES` set RAuth ignores forwarding headers from any other peer. The full annotated config is in [`nginx-proxy-example.conf`](../nginx-proxy-example.conf).
 
 > [!WARNING]
-> Your proxy **must overwrite** `X-Real-IP` (nginx: `proxy_set_header X-Real-IP $remote_addr;`). Caddy and many Traefik/HAProxy setups pass a client-supplied `X-Real-IP` through unchanged; with those, leave `TRUST_X_REAL_IP` off and set `TRUSTED_PROXIES`: RAuth then ignores `X-Real-IP` and uses `X-Forwarded-For`, walked right-to-left and skipping `TRUSTED_PROXIES`. Without `TRUSTED_PROXIES` (legacy mode), an enabled `TRUST_*` flag is honoured from **every** peer.
+> Your proxy **must overwrite** `X-Real-IP` (nginx: `proxy_set_header X-Real-IP $remote_addr;`, Caddy: `header_up X-Real-IP {client_ip}`). Without that line, Caddy and many Traefik/HAProxy setups pass a client-supplied `X-Real-IP` through unchanged; with those, leave `TRUST_X_REAL_IP` off and set `TRUSTED_PROXIES`: RAuth then ignores `X-Real-IP` and uses `X-Forwarded-For`, walked right-to-left and skipping `TRUSTED_PROXIES`. Without `TRUSTED_PROXIES` (legacy mode), an enabled `TRUST_*` flag is honoured from **every** peer.
 
 ### Caddy
 
-Caddy's built-in `forward_auth` directive calls RAuth directly.
+Caddy's built-in `forward_auth` directive calls RAuth directly. Use Caddy 2.11.4 or newer: older versions can pass a client's own copy of an `X-RAuth-*` header to your app ([CVE-2026-30851](https://github.com/advisories/GHSA-7r4p-vjf4-gxv4), [CVE-2026-52845](https://github.com/advisories/GHSA-f59h-q822-g45g)).
 
 ```caddy
+# RAuth itself: a plain reverse proxy, without forward_auth
+auth.example.com {
+    reverse_proxy http://rauth-auth-service:8080 {
+        header_up X-Real-IP {client_ip}
+    }
+}
+
 # Protect app.example.com using RAuth
 app.example.com {
     # 1. Forward validation request to RAuth's endpoint
     forward_auth http://rauth-auth-service:8080 {
         uri /rauthvalidate
-        copy_headers X-RAuth-User
+        # Must be inside this block: a request_header line runs after forward_auth
+        header_up X-Real-IP {client_ip}
+        # Access rules use this name. Keep the line although Caddy logs that it is unnecessary:
+        # with trusted_proxies, Caddy would otherwise pass on a client's own value
+        header_up X-Forwarded-Host {hostport}
+        copy_headers X-RAuth-User X-RAuth-Groups X-RAuth-Admin X-RAuth-Anonymous
 
         # RAuth answers 401 without a redirect; send the visitor to the login page
         @unauthorized status 401
@@ -100,6 +142,17 @@ app.example.com {
 
     # 2. Reverse proxy to your backend service if authorized
     reverse_proxy http://your-app-backend:8080
+}
+```
+
+`{client_ip}` is the address that connects to Caddy. If a CDN or another proxy sits in front of Caddy, name it in the global options and set `TRUST_X_REAL_IP=true` for RAuth. That proxy must append its client's address to `X-Forwarded-For` or replace the header. Keep the strict line, and `X-Forwarded-Host` in the example above: without them, a client can choose its own address, or the host name RAuth checks.
+
+```caddy
+{
+    servers {
+        trusted_proxies static 203.0.113.10   # only addresses of the proxy in front
+        trusted_proxies_strict
+    }
 }
 ```
 
@@ -115,7 +168,7 @@ services:
     container_name: rauth-auth-service
     labels:
       - "traefik.http.middlewares.rauth-auth.forwardauth.address=http://rauth-auth-service:8080/rauthvalidate"
-      - "traefik.http.middlewares.rauth-auth.forwardauth.authResponseHeaders=X-RAuth-User"
+      - "traefik.http.middlewares.rauth-auth.forwardauth.authResponseHeaders=X-RAuth-User,X-RAuth-Groups,X-RAuth-Admin,X-RAuth-Anonymous"
 
   # 2. Reference the middleware to protect your application
   your-app:
@@ -127,6 +180,12 @@ services:
 
 > [!NOTE]
 > `/rauthvalidate` answers an unauthenticated request with a bare `401` and no redirect, and Traefik's `ForwardAuth` passes that response to the visitor unchanged. With Traefik alone, visitors without a session see a 401 instead of the login page; they need to sign in at `https://auth.example.com/rauthlogin` first. nginx (`error_page 401`) and Caddy (`handle_response`) can turn the 401 into a redirect, as shown above.
+
+> [!NOTE]
+> Traefik ignores a container until its [health check](monitoring.md) passes. Protected apps therefore answer `404` for about 5 seconds after RAuth starts (30 seconds on Docker before version 25) and while it is unhealthy. `--providers.docker.allowEmptyServices=true` keeps the middleware loaded during that time.
+
+> [!WARNING]
+> Traefik passes a client's own `X_RAuth_User` or `X_RAuth_Admin` header, written with underscores, on to your app. An app behind CGI, WSGI or PHP can take it for the real one. If such an app trusts these headers, drop the underscore forms in its web server; nginx and Caddy already do.
 
 > [!WARNING]
 > Leave `trustForwardHeader` off (the default). With it enabled, Traefik passes client-supplied `X-Forwarded-*` headers to RAuth, so a client could pick its own `X-Forwarded-Host` / `X-Forwarded-Uri` and match a [bypass rule](public-access.md#public-access-and-bypass-rules). Real client IPs belong in the entrypoint's `forwardedHeaders.trustedIPs` instead.

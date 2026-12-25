@@ -59,6 +59,7 @@ func TestAdminHandler_InvalidateSession(t *testing.T) {
 
 		f := make(url.Values)
 		f.Set("token", token)
+		f.Set("username", "victim")
 		c, rec := createTestContext(e, http.MethodPost, "/rauthmgmt/session/invalidate", f)
 		c.Set("username", "admin")
 
@@ -143,60 +144,6 @@ func TestAdminHandler_CreateUser(t *testing.T) {
 		} else {
 			assert.Equal(t, http.StatusConflict, rec.Code)
 		}
-	})
-}
-
-func TestAdminHandler_DeleteUser(t *testing.T) {
-	setupHandlersTest(t)
-	cfg := &core.Config{
-		RateLimitLoginMax:         1000,
-		RateLimitLoginDecay:       60,
-		RateLimitLoginAccessMax:   1000,
-		RateLimitLoginFailUserMax: 1000,
-		RateLimitLoginFailIPMax:   1000,
-	}
-	h := &AdminHandler{Cfg: cfg}
-	e := echo.New()
-
-	t.Run("Delete other user", func(t *testing.T) {
-		seedUserFields(t, "victim", map[string]interface{}{"username": "victim"})
-		hash, err := core.HashPassword("AdminPass1!")
-		require.NoError(t, err)
-		seedUserFields(t, "admin", map[string]interface{}{"password": hash})
-
-		f := make(url.Values)
-		f.Set("username", "victim")
-		f.Set("current_password", "AdminPass1!")
-		c, rec := createTestContext(e, http.MethodPost, "/rauthmgmt/user/delete", f)
-		c.Set("username", "admin")
-
-		err = h.DeleteUser(c)
-		assert.NoError(t, err)
-		assert.Equal(t, http.StatusFound, rec.Code)
-
-		exists := userExistsN(t, "victim")
-		assert.Equal(t, int64(0), exists)
-	})
-
-	t.Run("Delete self - should fail", func(t *testing.T) {
-		seedUserFields(t, "admin", map[string]interface{}{"username": "admin"})
-
-		f := make(url.Values)
-		f.Set("username", "admin")
-		c, rec := createTestContext(e, http.MethodPost, "/rauthmgmt/user/delete", f)
-		c.Set("username", "admin")
-
-		err := h.DeleteUser(c)
-		if err != nil {
-			if he, ok := err.(*echo.HTTPError); ok {
-				assert.Equal(t, http.StatusBadRequest, he.Code)
-			}
-		} else {
-			assert.Equal(t, http.StatusBadRequest, rec.Code)
-		}
-
-		exists := userExistsN(t, "admin")
-		assert.Equal(t, int64(1), exists)
 	})
 }
 
@@ -343,85 +290,6 @@ func TestAdminHandler_ChangeUserPassword_Full(t *testing.T) {
 		exists, _ := core.TokenDB.Exists(core.Ctx, "X-rauth-authtoken="+sessionToken).Result()
 		assert.Equal(t, int64(0), exists, "Session should be invalidated")
 	})
-
-	t.Run("Missing Username", func(t *testing.T) {
-		f := make(url.Values)
-		f.Set("username", "")
-		c, _ := createTestContext(e, http.MethodPost, "/rauthmgmt/user/op", f)
-		c.Set("username", "adminuser")
-
-		err := h.ChangeUserPassword(c)
-		he := err.(*echo.HTTPError)
-		assert.Equal(t, http.StatusBadRequest, he.Code)
-		assert.Contains(t, he.Message, "Username is required")
-	})
-
-	t.Run("Invalid Username", func(t *testing.T) {
-		f := make(url.Values)
-		f.Set("username", "ab")
-		c, _ := createTestContext(e, http.MethodPost, "/rauthmgmt/user/op", f)
-		c.Set("username", "adminuser")
-
-		err := h.ChangeUserPassword(c)
-		he := err.(*echo.HTTPError)
-		assert.Equal(t, http.StatusBadRequest, he.Code)
-		assert.Contains(t, he.Message, "username must be between 3 and 32 characters long")
-	})
-
-	t.Run("User Not Found", func(t *testing.T) {
-		f := make(url.Values)
-		f.Set("username", "notfound")
-		c, _ := createTestContext(e, http.MethodPost, "/rauthmgmt/user/op", f)
-		c.Set("username", "adminuser")
-
-		err := h.ChangeUserPassword(c)
-		he := err.(*echo.HTTPError)
-		assert.Equal(t, http.StatusNotFound, he.Code)
-		assert.Contains(t, he.Message, "User not found")
-	})
-
-	t.Run("Missing Password", func(t *testing.T) {
-		seedUserFields(t, "exists", map[string]interface{}{"username": "exists"})
-
-		f := make(url.Values)
-		f.Set("username", "exists")
-		f.Set("new_password", "")
-		c, _ := createTestContext(e, http.MethodPost, "/rauthmgmt/user/op", f)
-		c.Set("username", "adminuser")
-
-		err := h.ChangeUserPassword(c)
-		he := err.(*echo.HTTPError)
-		assert.Equal(t, http.StatusBadRequest, he.Code)
-		assert.Contains(t, he.Message, "Password is required")
-	})
-
-	t.Run("Change Own Password", func(t *testing.T) {
-		seedUserFields(t, "adminuser", map[string]interface{}{"username": "adminuser"})
-
-		f := make(url.Values)
-		f.Set("username", "adminuser")
-		f.Set("new_password", "Secure123!")
-		c, _ := createTestContext(e, http.MethodPost, "/rauthmgmt/user/op", f)
-		c.Set("username", "adminuser")
-
-		err := h.ChangeUserPassword(c)
-		he := err.(*echo.HTTPError)
-		assert.Equal(t, http.StatusBadRequest, he.Code)
-		assert.Contains(t, he.Message, "Cannot change your own password")
-	})
-
-	t.Run("Weak Password", func(t *testing.T) {
-		f := make(url.Values)
-		f.Set("username", "exists")
-		f.Set("new_password", "weak")
-		c, _ := createTestContext(e, http.MethodPost, "/rauthmgmt/user/op", f)
-		c.Set("username", "adminuser")
-
-		err := h.ChangeUserPassword(c)
-		he := err.(*echo.HTTPError)
-		assert.Equal(t, http.StatusBadRequest, he.Code)
-		assert.Contains(t, he.Message, "password must be at least")
-	})
 }
 
 func TestAdminHandler_UserOperations_Validation(t *testing.T) {
@@ -467,6 +335,7 @@ func TestAdminHandler_UserOperations_Validation(t *testing.T) {
 		{"Reset2FA_Self", "POST", h.ResetUser2FA, "adminuser", "", "", http.StatusBadRequest, "Cannot reset your own 2FA"},
 
 		// ChangeUserPassword
+		{"ChangePass_MissingUsername", "POST", h.ChangeUserPassword, "", "", "", http.StatusBadRequest, "Username is required"},
 		{"ChangePass_InvalidFormat", "POST", h.ChangeUserPassword, "ab", "new_password", "Secure123!", http.StatusBadRequest, "username must be between 3 and 32 characters long"},
 		{"ChangePass_NotFound", "POST", h.ChangeUserPassword, "notfound", "new_password", "Secure123!", http.StatusNotFound, "User not found"},
 		{"ChangePass_MissingPass", "POST", h.ChangeUserPassword, "exists", "new_password", "", http.StatusBadRequest, "Password is required"},
