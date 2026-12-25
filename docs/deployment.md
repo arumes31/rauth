@@ -142,10 +142,10 @@ To start protecting your applications, configure your reverse proxy to forward u
 - **Traefik**: See the [Traefik](proxy-integration.md#traefik) section to enable the `ForwardAuth` middleware layer.
 
 ### Backup and restore
-PostgreSQL holds everything that must survive: accounts, passkeys, recovery codes, bypass rules and the audit log. Dump it while RAuth is running (a copy of `postgres-data/` from a running server may be unusable):
+PostgreSQL holds everything that must survive: accounts, passkeys, recovery codes, bypass rules and the audit log. Dump it while RAuth is running (a copy of `postgres-data/` from a running server may be unusable). These commands are for the bundled database; with `DATABASE_URL`, use `pg_dump` and `pg_restore` with your own server:
 
 ```bash
-docker exec rauth-auth-postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > rauth.dump.new && mv rauth.dump.new rauth.dump
+(umask 077; docker exec rauth-auth-postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > rauth.dump.new) && mv rauth.dump.new rauth.dump
 ```
 
 Keep `SERVER_SECRET` as well, but not next to the dump: the TOTP secrets in it are encrypted with that value and cannot be read without it.

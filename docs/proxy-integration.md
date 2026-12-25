@@ -145,7 +145,7 @@ app.example.com {
 }
 ```
 
-`{client_ip}` is the address that connects to Caddy. If a CDN or another proxy sits in front of Caddy, name it in the global options and set `TRUST_X_REAL_IP=true` for RAuth. Keep the strict line, and `X-Forwarded-Host` in the example above: without them, a client can choose its own address, or the host name RAuth checks.
+`{client_ip}` is the address that connects to Caddy. If a CDN or another proxy sits in front of Caddy, name it in the global options and set `TRUST_X_REAL_IP=true` for RAuth. That proxy must append its client's address to `X-Forwarded-For` or replace the header. Keep the strict line, and `X-Forwarded-Host` in the example above: without them, a client can choose its own address, or the host name RAuth checks.
 
 ```caddy
 {

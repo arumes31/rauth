@@ -91,7 +91,7 @@ Set these in `.env`. RAuth does not start with the example secret.
 - `SERVER_SECRET`: the output of `openssl rand -hex 32`
 - `PUBLIC_URL`, `COOKIE_DOMAIN`: for example `https://auth.example.com` and `example.com`
 - `TRUSTED_PROXIES`: the exact, fixed IP of your reverse proxy as RAuth sees it ([how to find it](docs/deployment.md#step-3-configure-reverse-proxy-trust))
-- `INITIAL_PASSWORD`: at least 8 characters and at most 72 bytes, with upper case, lower case, a number and a symbol, and not a common one; otherwise RAuth creates no admin
+- `INITIAL_PASSWORD`: at least 8 characters and at most 72 bytes, with a capital letter (A–Z), a small letter (a–z), a digit and a symbol, and not a common one; otherwise RAuth creates no admin
 - `REDIS_PASSWORD`, `POSTGRES_PASSWORD`: two new passwords
 - `INITIAL_2FA_SECRET`, `SMTP_HOST`, `MAXMIND_ACCOUNT_ID`, `MAXMIND_LICENSE_KEY`: empty, or your own values; a free [GeoLite2 key](https://www.maxmind.com/en/geolite2/signup) adds country lookups
 
@@ -152,10 +152,10 @@ docker run -d --name rauth -p 127.0.0.1:5980:8080 -v "$PWD/geoip-data:/app/geoip
 | `stable` | A build promoted by hand after it ran in production (none yet). |
 | `X.Y.Z`, `X.Y` | A release, and the newest patch of that minor version (none yet). |
 
-To update, dump PostgreSQL first, then pull. Keep `SERVER_SECRET` with it, stored separately: without it the TOTP secrets in the [backup](docs/deployment.md#backup-and-restore) cannot be read. Migrations run at start. With Traefik, set `--providers.docker.allowEmptyServices=true` first ([why](docs/proxy-integration.md#traefik)).
+To update, dump PostgreSQL first, then pull. The command dumps the bundled database; with `DATABASE_URL`, dump your own server instead. Keep `SERVER_SECRET` with the dump, stored separately: without it the TOTP secrets in the [backup](docs/deployment.md#backup-and-restore) cannot be read. Migrations run at start. With Traefik, set `--providers.docker.allowEmptyServices=true` first ([why](docs/proxy-integration.md#traefik)).
 
 ```bash
-docker exec rauth-auth-postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > rauth.dump.new &&
+(umask 077; docker exec rauth-auth-postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > rauth.dump.new) &&
   mv rauth.dump.new rauth.dump &&
   docker compose -f docker-compose.ghcr.yml pull &&
   docker compose -f docker-compose.ghcr.yml up -d
