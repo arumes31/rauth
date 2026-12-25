@@ -28,7 +28,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Console: deleting a user or changing an email address needs the admin's step-up, and a change of groups or admin rights ends that user's sessions.
 - Compose: the services restart unless you stop them, and `METRICS_ALLOWED_IPS` also allows Tailscale's IPv6 range by default, as RAuth itself does.
 - Image: the download is about 44 % smaller. The GeoIP updater is geoipupdate 8, which stops at the first database that fails, so keep `GeoLite2-Country` first in `GEOIP_EDITION_IDS`.
-- Access rules match the exact host name only, in any letter case and with or without a port. A wildcard rule now also covers names with an underscore.
+- Access rules match the exact host name only, in any letter case and with or without a port. A wildcard rule now also covers names with an underscore, so a public one makes such hosts public.
 - Users: a new account cannot take a name that exists in other letter case.
 - Console: `POST /rauthmgmt/session/invalidate` needs `username` next to `token`.
 
@@ -39,11 +39,13 @@ All notable changes to this project are documented here. The format follows [Kee
 - Compose: the first start no longer fails when creating the database takes more than a minute.
 
 ### Security
+- Access rules: a forwarded host that is not a plain host name no longer gets the rules of a similar name. If one host was public, a request without a login could reach an app that your proxy also serves under unknown names. Update soon, and [let your proxy refuse unknown names](docs/proxy-integration.md#refuse-unknown-host-names); the nginx example now does.
 - Proxy examples: each one now replaces the client address and identity headers on every request. Updating RAuth does not change your proxy, so compare its configuration with [docs/proxy-integration.md](docs/proxy-integration.md).
 - Compose: PostgreSQL 18.7 and Redis 7.4.12, both security releases. Existing data directories keep working.
 - HA: the PostgreSQL image moves to 18.7 too and is scanned before it is published. Running clusters pin it by digest, so roll it out yourself, standbys first.
 - RAuth refuses the example `SERVER_SECRET` that docs/deployment.md used to show. If yours stops with that message, see [docs/troubleshooting.md](docs/troubleshooting.md#infrastructure--networking).
-- Access rules: a forwarded host with an unusable port no longer skips the restrictions of its host, and a path that starts with `//` needs a login on hosts with path rules.
+- Access rules: a forwarded host with an unusable port no longer skips the restrictions of its host.
+- Access rules: a path that starts with `//` needs a login on hosts with path rules. If a webhook URL has a doubled slash after the host, correct it.
 - Console: only the root administrator can end a session of the root administrator, and the audit log names the account.
 - Four indirect Go modules updated; govulncheck reports no known vulnerability.
 - Fixes from an internal audit: WAF rule order and bans, second-factor enrolment, step-up checks, rate limits, session revocation, and outgoing requests for feeds, webhooks and email.

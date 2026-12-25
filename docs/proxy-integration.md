@@ -5,6 +5,25 @@
 > [!IMPORTANT]
 > Your proxy must replace two groups of headers on every request, whatever the client sent: the client address (`X-Real-IP`, `X-Forwarded-For`) on its way to RAuth, and the identity headers (`X-RAuth-User`, `X-RAuth-Groups`, `X-RAuth-Admin`, `X-RAuth-Anonymous`) on their way to your app. The examples below do both. Compare an existing setup with them: updating RAuth does not change your proxy configuration.
 
+### Refuse unknown host names
+
+RAuth finds the rules of an app by the host name your proxy reports. If the proxy serves the app under other names too, those rules do not apply there, and a public wildcard rule that covers such a name opens the app without a login. So give each app its own host name and refuse all others.
+
+- **nginx** answers unknown names from its first `server` block, unless another block is the default. Add this one:
+
+  ```nginx
+  server {
+      listen 80 default_server;
+      listen 443 ssl default_server;   # only if nginx serves HTTPS
+      server_name _;
+      ssl_reject_handshake on;         # only if nginx serves HTTPS
+      return 444;                      # close the connection without an answer
+  }
+  ```
+
+- **Caddy and Traefik** serve no app under unknown names, as long as you do not protect one in a catch-all site or router.
+- **An app on a wildcard name** needs its rules on the same wildcard, for example `*.app.example.com`.
+
 ### nginx
 
 RAuth acts as an "Authorizer" for Nginx. When a request hits your proxy, Nginx performs a lightweight subrequest to RAuth to verify the user's session.
@@ -22,7 +41,8 @@ location = /rauth-verify {
     # TRUST_X_FORWARDED_FOR=true) on the rauth container.
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $remote_addr;
-    # Needed for auth bypass rules (see "Public Access / Auth Bypass Rules")
+    # Needed for access rules. Keep $host: with $http_host a request can name
+    # another site here than the one nginx serves
     proxy_set_header X-Forwarded-Host $host;
     proxy_set_header X-Forwarded-Uri $request_uri;
     # Needed for WAF method rules (see docs/waf.md)
