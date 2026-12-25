@@ -303,6 +303,12 @@ func TestWAFVerifiedCrawlerIsNeverScored(t *testing.T) {
 	require.NotEqual(t, http.StatusForbidden, code, "never banned")
 	require.Empty(t, hdr.Get("X-RAuth-Challenge"), "never challenged for its score")
 	require.Zero(t, core.WAFScoreOf(google))
+	_, err = core.BanWAFClient(google, "issued before the exemption")
+	require.NoError(t, err)
+	code, _ = wafValidateAs(t, h, google, "/", bot)
+	require.NotEqual(t, http.StatusForbidden, code, "an existing ban does not hold for it")
+	code, _ = wafValidate(t, h, google, "/")
+	require.Equal(t, http.StatusForbidden, code, "the ban still holds for a browser from that address")
 
 	_, hdr = wafValidateAs(t, h, fake, "/", bot)
 	require.Equal(t, "1", hdr.Get("X-RAuth-Challenge"), "a claimed crawler from another address is challenged")

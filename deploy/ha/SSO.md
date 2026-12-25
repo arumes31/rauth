@@ -116,6 +116,8 @@ logs, tracing or analytics. RAuth redacts those query keys (and nested rd), send
 no-store/no-referrer, and keeps query strings out of its request feed. The feed
 observes /rauthvalidate decisions only; it does not read NPM logs. The callback
 must redirect immediately and must not serve third-party content or assets.
+The rd of /_rauth/challenge repeats the page address with its query, which the
+proxy already logged for the page request; it holds no code, state or transaction.
 GET /_rauth/logout must be proxied too: its confirmation form supplies the CSRF
 token for browsers/clients without Fetch Metadata. POST logout uses the normal
 CSRF and cross-origin protection; do not exempt it.
