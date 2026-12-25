@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"embed"
 	"errors"
 	"fmt"
@@ -54,6 +55,9 @@ func main() {
 	if err := validateServerSecret(cfg.ServerSecret); err != nil {
 		slog.Error("Invalid SERVER_SECRET", "error", err)
 		os.Exit(1)
+	}
+	if publishedServerSecret(cfg.ServerSecret) {
+		slog.Error("SERVER_SECRET is the value older docker-compose.yml files of this project contained, so everyone can read it. Set a new one, see docs/troubleshooting.md")
 	}
 
 	// Fail fast on an empty cookie domain list: CookieDomains[0] is used for
@@ -256,6 +260,13 @@ func validateServerSecret(secret string) error {
 		return fmt.Errorf("has too little variety (%d distinct characters); generate one with `openssl rand -hex 32`", len(distinct))
 	}
 	return nil
+}
+
+// publishedServerSecret recognizes, by its SHA-256, the value that
+// docker-compose.yml and example.env contained until January 2026. It is only
+// reported: refusing it would take older installations offline with an update.
+func publishedServerSecret(secret string) bool {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(secret))) == "3dbcb127a5282c6cde34fc59f922799617834da9c6e5d6bd4dae8d50dcd75e42"
 }
 
 // configureServerTimeouts bounds how long a client may hold a connection.
@@ -806,7 +817,7 @@ func initializeSystemMode(cfg *core.Config, cluster bool) func() {
 			if err := core.CreateUser(cfg.InitialUser, cfg.InitialPassword, cfg.InitialEmail, true, cfg.Initial2FASecret); err == nil {
 				slog.Info("Initial admin user created")
 			} else {
-				slog.Info("Initial user creation failed", "error", err)
+				slog.Error("Initial user creation failed", "error", err)
 			}
 		}
 	}

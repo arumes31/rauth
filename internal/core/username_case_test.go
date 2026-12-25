@@ -21,8 +21,6 @@ func countNames(t *testing.T, name string) (users, generations int) {
 // Backends may ignore case in X-RAuth-User, so "Admin" must not exist beside "admin".
 func TestCreateUserRefusesNameInOtherCase(t *testing.T) {
 	newRegressionRedis(t)
-	SetBcryptCost(4)
-	t.Cleanup(func() { SetBcryptCost(12) })
 	require.NoError(t, CreateUser("admin", "Password123", "", true, ""))
 	for _, name := range []string{"Admin", "ADMIN", "admin"} {
 		require.ErrorIs(t, CreateUser(name, "Password123", "", false, ""), ErrUserExists, name)
@@ -48,8 +46,6 @@ func TestRedeemInvitationRefusesNameInOtherCase(t *testing.T) {
 	for mode, setup := range map[string]func(*testing.T){"redis": func(t *testing.T) { newRegressionRedis(t) }, "sql": sqlSecurityFixture} {
 		t.Run(mode, func(t *testing.T) {
 			setup(t)
-			SetBcryptCost(4)
-			t.Cleanup(func() { SetBcryptCost(12) })
 			require.NoError(t, CreateUser("admin", "Password123", "", true, ""))
 			id := strings.Repeat("e", 64)
 			require.NoError(t, StoreAuthArtifact(Invitation, id, []byte("guest@example.com"), "", "", time.Hour))
@@ -69,8 +65,6 @@ func TestRedeemInvitationRefusesNameInOtherCase(t *testing.T) {
 // Parallel claims of names that differ only in case: exactly one gets an account.
 func TestParallelNameClaimsIgnoreCase(t *testing.T) {
 	sqlSecurityFixture(t)
-	SetBcryptCost(4)
-	t.Cleanup(func() { SetBcryptCost(12) })
 	names := []string{"racer", "Racer", "RACER", "rAcer", "raCer", "racEr", "raceR", "RAcer"}
 	errs := make([]error, len(names))
 	gate := make(chan struct{})

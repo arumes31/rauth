@@ -41,6 +41,7 @@ func TestIsTailscaleBypassSource(t *testing.T) {
 func TestBypassTargetResolvable(t *testing.T) {
 	assert.True(t, BypassTargetResolvable("app.example.com", "/"))
 	assert.True(t, BypassTargetResolvable("App.Example.com:443", "/api/health?x=1"))
+	assert.True(t, BypassTargetResolvable("app.example.com", "//health"))
 	assert.False(t, BypassTargetResolvable("", "/"), "missing host")
 	assert.False(t, BypassTargetResolvable("bad host!", "/"), "unparseable host")
 	assert.False(t, BypassTargetResolvable("app.example.com", ""), "missing URI")
