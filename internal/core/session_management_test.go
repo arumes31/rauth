@@ -87,6 +87,7 @@ func TestLegacyManagedSessionsUseNonBearerHandles(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, string(data), token)
 	assert.NotContains(t, string(data), "PRIVATE-METADATA")
+	require.NoError(t, TokenDB.SRem(Ctx, "user_sessions:legacy-alice", token).Err(), "a session the index lost")
 	changed, err := RevokeManagedSession(Ctx, view["handle"], "legacy-bob")
 	require.NoError(t, err)
 	assert.False(t, changed)

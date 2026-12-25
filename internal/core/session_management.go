@@ -222,6 +222,11 @@ func RevokeManagedSession(ctx context.Context, handle, owner string) (bool, erro
 		}
 		var err error
 		token, err = findLegacyManagedToken(ctx, owner, handle)
+		if err == nil && token == "" && owner != "" {
+			// The console also lists a session that the account's index lost.
+			// The script below still checks who holds it.
+			token, err = findLegacyManagedToken(ctx, "", handle)
+		}
 		if err != nil {
 			return false, err
 		}
