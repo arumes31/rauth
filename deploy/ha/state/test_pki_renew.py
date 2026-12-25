@@ -19,7 +19,7 @@ else:
     import pki_renew
 
 SCOPE = "rauth-test-state-20261102"
-NODES = {"hodus": "100.72.210.48", "nl": "100.124.226.67", "pi3": "100.84.64.76"}
+NODES = {"hodus": "100.64.99.1", "nl": "100.64.99.2", "pi3": "100.64.99.3"}
 NOW = datetime.datetime(2026, 12, 20, tzinfo=datetime.timezone.utc)
 
 
@@ -87,7 +87,7 @@ class PolicyTests(unittest.TestCase):
         return pki_renew.check_and_issue(self.authority, self.policy, node, pem(cert).decode(), csr, now=NOW)
 
     def test_renewal_copies_identity_with_fresh_key(self):
-        cert, _ = make_leaf(self.cas["sql"], "nl-sql-server", ["100.124.226.67"], [SCOPE + ".sql.rauth.internal"])
+        cert, _ = make_leaf(self.cas["sql"], "nl-sql-server", ["100.64.99.2"], [SCOPE + ".sql.rauth.internal"])
         csr, key = self.csr(cert)
         new = x509.load_pem_x509_certificate(self.issue("nl", cert, csr).encode())
         self.assertEqual(new.subject, cert.subject)
@@ -99,7 +99,7 @@ class PolicyTests(unittest.TestCase):
 
     def test_renewal_adds_missing_key_identifiers_once(self):
         ca, cakey = self.cas["sql"]
-        bare, _ = make_leaf(self.cas["sql"], "nl-sql-server", ["100.124.226.67"])
+        bare, _ = make_leaf(self.cas["sql"], "nl-sql-server", ["100.64.99.2"])
         csr, key = self.csr(bare)
         new = x509.load_pem_x509_certificate(self.issue("nl", bare, csr).encode())
         ski = new.extensions.get_extension_for_class(x509.SubjectKeyIdentifier).value
@@ -117,7 +117,7 @@ class PolicyTests(unittest.TestCase):
 
     def test_ca_resign_keeps_old_leaves_valid(self):
         ca, cakey = make_ca("rest")
-        leaf, _ = make_leaf((ca, cakey), "nl-rest-server", ["100.124.226.67"])
+        leaf, _ = make_leaf((ca, cakey), "nl-rest-server", ["100.64.99.2"])
         new = pki_renew.with_subject_key_id(ca, cakey)
         self.assertEqual((new.subject, new.issuer), (ca.subject, ca.issuer))
         self.assertEqual(pki_renew.spki(new.public_key()), pki_renew.spki(ca.public_key()))
@@ -158,13 +158,13 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(pki_renew.issuer_akid(ca2).key_identifier, odd.digest)
 
     def test_refusals(self):
-        good, goodkey = make_leaf(self.cas["sql"], "nl-sql-server", ["100.124.226.67"], [SCOPE + ".sql.rauth.internal"])
+        good, goodkey = make_leaf(self.cas["sql"], "nl-sql-server", ["100.64.99.2"], [SCOPE + ".sql.rauth.internal"])
         cases = {
             "identity_not_owned_by_node": ("pi3", good, self.csr(good)[0]),
             "unknown_node": ("oracle", good, self.csr(good)[0]),
             "csr_key_reused": ("nl", good, self.csr(good, goodkey)[0]),
         }
-        foreign_ip, _ = make_leaf(self.cas["sql"], "nl-sql-server", ["100.84.64.76"])
+        foreign_ip, _ = make_leaf(self.cas["sql"], "nl-sql-server", ["100.64.99.3"])
         cases["subject_alternative_name_not_owned_by_node"] = ("nl", foreign_ip, self.csr(foreign_ip)[0])
         foreign_dns, _ = make_leaf(self.cas["sql"], "nl-sql-server", [], ["evil.example"])
         cases["subject_alternative_name_not_owned_by_node "] = ("nl", foreign_dns, self.csr(foreign_dns)[0])
@@ -229,7 +229,7 @@ class AgentTests(unittest.TestCase):
             (root / "authority" / (role + ".crt")).write_bytes(pem(cert))
             (root / "authority" / (role + ".key")).write_bytes(keypem(key))
         (root / "pki" / "trust.crt").write_bytes(b"".join(pem(c) for c, _ in self.cas.values()))
-        sql, sqlkey = make_leaf(self.cas["sql"], "nl-sql-server", ["100.124.226.67"], [SCOPE + ".sql.rauth.internal"])
+        sql, sqlkey = make_leaf(self.cas["sql"], "nl-sql-server", ["100.64.99.2"], [SCOPE + ".sql.rauth.internal"])
         client, clientkey = make_leaf(self.cas["rest"], "nl-rest-client", server=False, client=True)
         health, healthkey = make_leaf(self.cas["rest"], "nl-health", server=False, client=True)
         for name, cert, key in (("sql-server", sql, sqlkey), ("rest-client", client, clientkey)):
@@ -299,7 +299,7 @@ class AgentTests(unittest.TestCase):
     def test_unhealthy_cluster_waits_and_bad_issuer_aborts_without_changes(self):
         before = {p.name: p.read_bytes() for p in (self.root / "pki").iterdir()}
         self.assertEqual(self.agent(healthy=False).renew(), "cluster_not_healthy")
-        other = make_leaf(self.cas["sql"], "nl-sql-server", ["100.84.64.76"])[0]
+        other = make_leaf(self.cas["sql"], "nl-sql-server", ["100.64.99.3"])[0]
         self.tamper = lambda _pem: pem(other).decode()
         with self.assertRaises(pki_renew.Refused):
             self.agent().renew()
@@ -577,8 +577,8 @@ class TransportTests(unittest.TestCase):
                 issuer.server_close()
 
 
-CLUSTER = "8389748f-4b47-4d29-832f-5e1155639e3f"
-APP_NODES = {"hodus": "100.72.210.48", "oracle": "100.83.175.79"}
+CLUSTER = "00000000-1111-4222-8333-444444444444"
+APP_NODES = {"hodus": "100.64.99.1", "oracle": "100.64.99.4"}
 
 
 def make_identity_ca():
@@ -636,13 +636,13 @@ class IdentityTests(unittest.TestCase):
     def test_same_key_renewal_and_refusals(self):
         from cryptography.hazmat.primitives.asymmetric import ed25519
 
-        leaf, key = make_identity(self.ca, "oracle", "100.83.175.79")
+        leaf, key = make_identity(self.ca, "oracle", "100.64.99.4")
         new = x509.load_pem_x509_certificate(pki_renew.check_identity(self.authority, "oracle", pem(leaf).decode(), identity_csr(leaf, key), now=NOW).encode())
         self.assertEqual(pki_renew.spki(new.public_key()), pki_renew.spki(key.public_key()))
         self.assertEqual(pki_renew.uris(new), pki_renew.uris(leaf))
         self.assertGreater(pki_renew.expiry(new), pki_renew.expiry(leaf))
         other_key = ed25519.Ed25519PrivateKey.generate()
-        foreign, fkey = make_identity(self.ca, "oracle", "100.83.175.79", uri="spiffe://rauth/other/node/x")
+        foreign, fkey = make_identity(self.ca, "oracle", "100.64.99.4", uri="spiffe://rauth/other/node/x")
         cases = {
             "identity_key_must_not_change": ("oracle", leaf, identity_csr(leaf, other_key)),
             "identity_not_owned_by_node": ("hodus", leaf, identity_csr(leaf, key)),
@@ -654,7 +654,7 @@ class IdentityTests(unittest.TestCase):
             self.assertEqual(str(raised.exception), reason)
 
     def test_application_only_agent_renews_identity_and_requests_app_restart(self):
-        leaf, key = make_identity(self.ca, "oracle", "100.83.175.79")
+        leaf, key = make_identity(self.ca, "oracle", "100.64.99.4")
         (self.d / "state").mkdir()
         (self.d / "node.crt").write_bytes(pem(leaf))
         (self.d / "node.key").write_bytes(keypem(key))
@@ -690,7 +690,7 @@ class IdentityTests(unittest.TestCase):
             rest = make_ca("rest")
             ca = make_identity_ca()
             server, skey = make_leaf(rest, "hodus-rest-server", ["127.0.0.1"])
-            leaf, key = make_identity(ca, "oracle", "100.83.175.79")
+            leaf, key = make_identity(ca, "oracle", "100.64.99.4")
         finally:
             NOW = saved
         d = self.d
