@@ -97,3 +97,26 @@ func TestRulesNeedTheExactForwardedHost(t *testing.T) {
 		assert.ErrorIs(t, err, errBypassPath, host)
 	}
 }
+
+// URL parsers read a leading "//" as a host name, so a backend may serve
+// another path than the one a path rule matched.
+func TestLeadingDoubleSlashNeverMeetsPathRules(t *testing.T) {
+	t.Cleanup(func() { activeBypass.Store(&bypassSet{}) })
+	SetEnvBypassRules([]string{"web.example.com/webhook", "open.example.com", "!open.example.com/admin", "cloud.example.com"})
+	for _, tc := range []struct {
+		host, uri string
+		want      bool
+	}{
+		{"web.example.com", "/webhook//github", true},
+		{"web.example.com", "//webhook/github", false},
+		{"web.example.com", "///webhook/github", false},
+		{"web.example.com", "https://web.example.com//webhook/github", false},
+		{"open.example.com", "/files//report", true},
+		{"open.example.com", "//files/report", false},
+		// No path rule decides here, so there is nothing to dodge.
+		{"cloud.example.com", "//files/report", true},
+	} {
+		_, got := MatchBypassForContext(context.Background(), tc.host, tc.uri)
+		assert.Equal(t, tc.want, got, "host=%q uri=%q", tc.host, tc.uri)
+	}
+}

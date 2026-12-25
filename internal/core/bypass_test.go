@@ -59,7 +59,7 @@ func TestSafeRequestPath(t *testing.T) {
 		"/webhook":                  "/webhook",
 		"/webhook/":                 "/webhook",
 		"/webhook/github?x=1&y=2":   "/webhook/github",
-		"//webhook//github":         "/webhook/github",
+		"/webhook//github":          "/webhook/github",
 		"/web%20hook":               "/web hook",
 		"https://web.example.com/a": "/a",
 		"http://host":               "/",
@@ -76,7 +76,7 @@ func TestSafeRequestPath(t *testing.T) {
 		"", "webhook", "/webhook/../admin", "/webhook/./x", "/webhook/%2e%2e/admin", "/webhook%2f..%2fadmin",
 		"/webhook%2Fadmin", `/webhook\..\admin`, "/webhook%5cadmin", "/webhook;jsessionid=1", "/webhook/%00",
 		"/webhook/%zz", "/..", "/webhook/%2E", "/webhook/%252e%252e/admin", "/webhook%252f..%252fadmin",
-		"/webhook/%25", "ftp://host/webhook",
+		"/webhook/%25", "ftp://host/webhook", "//webhook/github", "https://web.example.com//webhook/github",
 	} {
 		_, valid := safeRequestPath(in)
 		assert.False(t, valid, in)

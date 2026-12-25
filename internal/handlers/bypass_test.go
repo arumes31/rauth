@@ -88,7 +88,7 @@ func TestValidate_BypassRules(t *testing.T) {
 	})
 
 	t.Run("other paths still require auth", func(t *testing.T) {
-		for _, uri := range []string{"/", "/admin", "/webhooks", "/webhook/../admin", "/webhook%2f..%2fadmin", "/webhook/file;C", "/webhook/file%3BC", "/webhook/file%252b.txt"} {
+		for _, uri := range []string{"/", "/admin", "/webhooks", "/webhook/../admin", "/webhook%2f..%2fadmin", "/webhook/file;C", "/webhook/file%3BC", "/webhook/file%252b.txt", "//webhook/admin"} {
 			code, _ := validateWith(t, h, "web.example.com", uri, "", nil)
 			assert.Equal(t, http.StatusUnauthorized, code, uri)
 		}

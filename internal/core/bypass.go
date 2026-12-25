@@ -41,8 +41,8 @@ import (
 // MUST overwrite those headers, otherwise a client could forge them. Matching
 // fails closed: missing headers, unparseable values or paths that could be
 // reinterpreted by a backend (dot segments, encoded slashes, backslashes)
-// never bypass. Semicolons and encoded percent signs are allowed only when every matching rule
-// applies to the whole host, so no path-specific policy can be sidestepped.
+// never bypass. Semicolons, encoded percent signs and a leading "//" are allowed only when every
+// matching rule applies to the whole host, so no path-specific policy can be sidestepped.
 
 // Bypass rule actions.
 const (
@@ -198,14 +198,14 @@ func normalizeRulePath(p string) (string, bool, bool) {
 // for matching. It refuses (ok=false) anything a backend might resolve
 // differently from rauth: dot segments, encoded or literal backslashes,
 // encoded slashes, NUL, ';' path parameters, double encoding ("%25", which a
-// second decoding pass downstream could turn into "%2e"/"%2f") and
-// unparseable escapes.
+// second decoding pass downstream could turn into "%2e"/"%2f"), a leading "//"
+// (URL parsers read a host name there) and unparseable escapes.
 func safeRequestPath(uri string) (string, bool) {
 	return requestPath(uri, false)
 }
 
-// requestPath may accept semicolon and percent filenames for whole-host policies. Callers
-// must still reject them if any matching host rule makes a path decision.
+// requestPath may accept semicolon and percent filenames and a leading "//" for whole-host
+// policies. Callers must still reject them if any matching host rule makes a path decision.
 func requestPath(uri string, allowOpaqueFilenames bool) (string, bool) {
 	if uri == "" {
 		return "", false
@@ -239,6 +239,9 @@ func requestPath(uri string, allowOpaqueFilenames bool) (string, bool) {
 		uri = "/"
 	}
 	if !strings.HasPrefix(uri, "/") || strings.Contains(uri, "\\") || (!allowOpaqueFilenames && strings.Contains(uri, ";")) {
+		return "", false
+	}
+	if !allowOpaqueFilenames && strings.HasPrefix(uri, "//") {
 		return "", false
 	}
 	lower := strings.ToLower(uri)
