@@ -323,11 +323,6 @@ func UpdateWebAuthnSignCount(username string, credID []byte, newCount uint32, ba
 	})
 }
 
-func DeleteWebAuthnCredential(username string, credID string) error {
-	_, err := PG.Exec(Ctx, "DELETE FROM webauthn_credentials WHERE username = $1 AND cred_id = $2", username, credID)
-	return err
-}
-
 // RevokeWebAuthnCredential deletes a passkey and revokes every session and
 // pending login of the user in the same transaction, returning the new
 // generation (see RevokeAuth).
@@ -353,13 +348,6 @@ func UpdateWebAuthnNickname(username string, credID string, nickname string) err
 
 func UpdateWebAuthnLastUsed(username string, credID []byte) error {
 	return updateStoredCredential(username, fmt.Sprintf("%x", credID), func(c *StoredCredential) {
-		c.LastUsed = time.Now().Unix()
-	})
-}
-
-func UpdateWebAuthnCredential(username string, cred *webauthn.Credential) error {
-	return updateStoredCredential(username, fmt.Sprintf("%x", cred.ID), func(c *StoredCredential) {
-		c.Credential = *cred
 		c.LastUsed = time.Now().Unix()
 	})
 }
