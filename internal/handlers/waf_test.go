@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"crypto/sha256"
+	"encoding/hex"
 	"math/bits"
 	"net/http"
 	"net/url"
@@ -23,6 +24,7 @@ func wafTestConfig(t *testing.T, enable map[string]string) *core.Config {
 		_, _ = core.PG.Exec(core.Ctx, "DELETE FROM waf_settings")
 		_, _ = core.PG.Exec(core.Ctx, "DELETE FROM ip_feeds WHERE name LIKE 'WAF: %'")
 		_ = core.ReloadWAF(core.Ctx)
+		_ = core.ReloadIPFeeds(core.Ctx)
 	})
 	w := core.DefaultWAFConfig()
 	for i := range w.Rules {
@@ -38,12 +40,17 @@ func wafTestConfig(t *testing.T, enable map[string]string) *core.Config {
 // wafValidate sends a forward-auth subrequest from a trusted proxy for client.
 func wafValidate(t *testing.T, h *AuthHandler, client, uri string) (int, http.Header) {
 	t.Helper()
+	return wafValidateAs(t, h, client, uri, "Mozilla/5.0 Firefox/140.0")
+}
+
+func wafValidateAs(t *testing.T, h *AuthHandler, client, uri, agent string) (int, http.Header) {
+	t.Helper()
 	c, rec := createTestContext(echo.New(), http.MethodGet, "/rauthvalidate", nil)
 	c.Request().RemoteAddr = "10.0.0.2:5555"
 	c.Request().Header.Set("X-Real-IP", client)
 	c.Request().Header.Set("X-Forwarded-Host", "app.example.com")
 	c.Request().Header.Set("X-Forwarded-Uri", uri)
-	c.Request().Header.Set("User-Agent", "Mozilla/5.0 Firefox/140.0")
+	c.Request().Header.Set("User-Agent", agent)
 	c.Request().Header.Set("Accept-Language", "en")
 	require.NoError(t, h.Validate(c))
 	return rec.Code, rec.Header()
@@ -141,6 +148,27 @@ func TestWAFChallengeFlow(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, code)
 	require.Empty(t, hdr.Get("X-RAuth-Challenge"))
 	require.False(t, core.WAFChallengePending(client))
+}
+
+func TestSSOStartReturnsToThePageAfterChallenge(t *testing.T) {
+	cfg := wafTestConfig(t, map[string]string{"scanner-paths": core.WAFActionChallenge})
+	cfg.TrustXRealIP = true
+	cfg.SSOCanonicalOrigin = "https://auth.example.com"
+	cfg.WebAuthnOrigins = []string{cfg.SSOCanonicalOrigin}
+	cfg.SSOApplicationOrigins = []string{"https://app.example.com"}
+	require.NoError(t, cfg.ValidateSSO())
+	h := &AuthHandler{Cfg: cfg}
+	const client, page = "203.0.113.78", "/repo/x?a=1&b=2"
+	_, hdr := wafValidate(t, h, client, "/.env")
+	require.Equal(t, "1", hdr.Get("X-RAuth-Challenge"))
+
+	c, rec := ssoHTTPContext(echo.New(), http.MethodGet, cfg.SSOApplicationOrigins[0], "/_rauth/start")
+	c.Request().RemoteAddr = "10.0.0.2:5555"
+	c.Request().Header.Set("X-Real-IP", client)
+	c.Request().Header.Set("X-RAuth-Return-URI", page)
+	require.NoError(t, h.SSOStart(c))
+	require.Equal(t, http.StatusFound, rec.Code)
+	require.Equal(t, WAFChallengePath+"?rd="+url.QueryEscape(page), rec.Header().Get("Location"))
 }
 
 func TestWAFDenyAndChallengeReturnTarget(t *testing.T) {
@@ -251,6 +279,33 @@ func TestWAFScoreBansAndUnban(t *testing.T) {
 	require.NoError(t, core.UnbanWAFClient(client))
 	code, _ = wafValidate(t, h, client, "/")
 	require.NotEqual(t, http.StatusForbidden, code, "unban lifts it at once on this node")
+}
+
+func TestWAFVerifiedCrawlerIsNeverScored(t *testing.T) {
+	cfg := wafTestConfig(t, map[string]string{"scanner-paths": core.WAFActionDeny})
+	cfg.TrustXRealIP = true
+	h := &AuthHandler{Cfg: cfg}
+	payload := []byte("66.249.64.0/27")
+	sum := sha256.Sum256(payload)
+	var id string
+	require.NoError(t, core.PG.QueryRow(core.Ctx, "UPDATE ip_feeds SET active_version=1,entry_count=1 WHERE name='WAF: Googlebot addresses' RETURNING id").Scan(&id))
+	_, err := core.PG.Exec(core.Ctx, "INSERT INTO ip_feed_versions(feed_id,version,checksum,payload,created_at) VALUES($1,1,$2,$3,1)", id, hex.EncodeToString(sum[:]), payload)
+	require.NoError(t, err)
+	require.NoError(t, core.ReloadIPFeeds(core.Ctx))
+	const google, fake, bot = "66.249.64.10", "203.0.113.154", "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
+	t.Cleanup(func() { _ = core.UnbanWAFClient(google); _ = core.UnbanWAFClient(fake) })
+
+	for range 4 { // 40 points for anyone else: a ban
+		code, _ := wafValidateAs(t, h, google, "/.env", bot)
+		require.Equal(t, http.StatusForbidden, code, "deny rules still apply")
+	}
+	code, hdr := wafValidateAs(t, h, google, "/", bot)
+	require.NotEqual(t, http.StatusForbidden, code, "never banned")
+	require.Empty(t, hdr.Get("X-RAuth-Challenge"), "never challenged for its score")
+	require.Zero(t, core.WAFScoreOf(google))
+
+	_, hdr = wafValidateAs(t, h, fake, "/", bot)
+	require.Equal(t, "1", hdr.Get("X-RAuth-Challenge"), "a claimed crawler from another address is challenged")
 }
 
 func TestWAFNonSolvingClientIsNotBanned(t *testing.T) {

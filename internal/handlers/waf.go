@@ -54,7 +54,8 @@ func (h *AuthHandler) wafDecision(c *echo.Context, clientIP string) error {
 	if err != nil {
 		return h.wafFailure(c, verdict, err)
 	}
-	if score.Enabled {
+	// Old links that hit a deny rule must not add up to a ban of a search engine.
+	if score.Enabled && !verdict.Crawler {
 		if done, err := h.wafScore(c, clientIP, score, &verdict); done {
 			return err
 		}

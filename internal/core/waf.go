@@ -380,6 +380,7 @@ type WAFVerdict struct {
 	Action     string
 	Enforce    bool
 	FailClosed bool
+	Crawler    bool          // a verified search engine crawler: only deny rules apply, no score
 	Logged     []string      // log-mode rules that matched
 	Scored     []WAFScoreHit // enforced score-only rules that matched
 }
@@ -613,6 +614,7 @@ func (w *compiledWAF) evaluate(req WAFRequest) WAFVerdict {
 	if setting.Disabled {
 		return v
 	}
+	v.Crawler = verifiedCrawler(req)
 	reqPath := wafPath(req.URI)
 	uris := wafURIVariants(req.URI)
 	var challenge string
@@ -624,6 +626,10 @@ func (w *compiledWAF) evaluate(req WAFRequest) WAFVerdict {
 			continue
 		}
 		if !r.Match.matches(req, reqPath, uris) {
+			continue
+		}
+		// A crawler cannot solve a challenge, so it would drop the site.
+		if v.Crawler && r.Action != WAFActionDeny {
 			continue
 		}
 		if r.Mode == WAFModeLog {

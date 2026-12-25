@@ -82,8 +82,10 @@ The canonical auth host must serve login/profile/WebAuthn/authorize routes on ea
 frontend without recursive auth_request. Admin routes still go to the control
 service; worker-role enforcement and routing are a later stage.
 
-Reserve and collision-check /_rauth/start, /_rauth/callback and /_rauth/logout on
-every enrolled application. Proxy these exact paths to the local worker without
+Reserve and collision-check /_rauth/start, /_rauth/callback, /_rauth/logout and,
+for the WAF challenge, /_rauth/challenge, /_rauth/challenge.js and
+/_rauth/pow-worker.js on every enrolled application. The challenge page needs GET
+and POST. Proxy these exact paths to the local worker without
 its own auth_request; do not exempt an unrestricted path prefix or forward
 arbitrary application paths to the auth service. Keep existing Basic Auth, ACLs,
 TLS, native application challenges, backend routes and upload behavior intact.

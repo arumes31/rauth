@@ -255,3 +255,21 @@ func wafFeedMatch(feeds *feedSnapshot, ids []string, client netip.Addr) bool {
 	}
 	return false
 }
+
+// verifiedCrawler reports a search engine crawler whose address is in the list
+// that engine publishes. The User-Agent alone proves nothing, and without a
+// loaded list nobody is verified.
+func verifiedCrawler(req WAFRequest) bool {
+	ua := strings.ToLower(req.UserAgent)
+	for _, f := range wafFeedRules {
+		if f.crawler == "" || !strings.Contains(ua, f.crawler) {
+			continue
+		}
+		for _, p := range f.feeds {
+			if wafFeedMatch(req.feeds, []string{p.ID()}, req.ClientIP) {
+				return true
+			}
+		}
+	}
+	return false
+}
