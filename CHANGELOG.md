@@ -33,4 +33,6 @@ All notable changes to this project are documented here. The format follows [Kee
 - Stats: the page loads its data again.
 
 ### Security
+- Proxy examples: each one now replaces the client address and identity headers on every request. Updating RAuth does not change your proxy, so compare its configuration with [docs/proxy-integration.md](docs/proxy-integration.md).
+- Compose: PostgreSQL 18.7 and Redis 7.4.12, both security releases. Existing data directories keep working.
 - Fixes from an internal audit: WAF rule order and bans, second-factor enrolment, step-up checks, rate limits, session revocation, and outgoing requests for feeds, webhooks and email.
