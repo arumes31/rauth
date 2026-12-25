@@ -102,10 +102,11 @@ The address must be right and stay the same. With a wrong one, RAuth takes your 
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-The application container runs read-only, with all capabilities dropped and `no-new-privileges`. The image is published as `ghcr.io/arumes31/rauth-auth:latest`; `:edge` is always the newest `main` build, and `:stable` is promoted by hand (no build has been yet). Verify that an image was built by this repository's workflow with:
+The application container runs read-only, with all capabilities dropped and `no-new-privileges`. The image is published as `ghcr.io/arumes31/rauth-auth:latest`; `:edge` is always the newest `main` build, and `:stable` is promoted by hand (no build has been yet). To check before the start that this repository's workflow built the image, pull it and verify its digest. `up` then starts the same image. Images built before 25 December 2026 fail this check, because they were not signed yet:
 
 ```bash
-gh attestation verify oci://ghcr.io/arumes31/rauth-auth:latest --repo arumes31/rauth
+docker compose -f docker-compose.ghcr.yml pull
+gh attestation verify "oci://$(docker image inspect -f '{{index .RepoDigests 0}}' ghcr.io/arumes31/rauth-auth:latest)" --repo arumes31/rauth
 ```
 
 The application image runs as UID/GID `10001`. On Linux hosts, make sure the
@@ -144,12 +145,14 @@ To start protecting your applications, configure your reverse proxy to forward u
 PostgreSQL holds everything that must survive: accounts, passkeys, recovery codes, bypass rules and the audit log. Dump it while RAuth is running (a copy of `postgres-data/` from a running server may be unusable):
 
 ```bash
-docker exec rauth-auth-postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > rauth.dump
+docker exec rauth-auth-postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > rauth.dump.new && mv rauth.dump.new rauth.dump
 ```
 
 Keep `SERVER_SECRET` as well, but not next to the dump: the TOTP secrets in it are encrypted with that value and cannot be read without it.
 
-To restore, start the stack with the same `SERVER_SECRET`, then replace its data. This deletes the current database, so dump that first if you may still need it:
+In a cluster the dump also contains the sessions, so after a restore [run the cutover again](../deploy/ha/AUTHSTATE.md#run-the-cutover-again) before you start RAuth.
+
+To restore the single instance of this guide, start the stack with the same `SERVER_SECRET`, then replace its data. This deletes the current database, so dump that first if you may still need it:
 
 ```bash
 (

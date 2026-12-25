@@ -72,7 +72,7 @@ func TestSQLAuthStateCutoverIsExplicitAtomicAndIdempotent(t *testing.T) {
 	assert.Nil(t, TokenDB)
 	assert.Nil(t, RateLimitDB)
 	assert.Nil(t, InviteDB)
-	wrong := *cfg
+	wrong, old := *cfg, *cfg
 	wrong.ServerSecret = strings.Repeat("wrong-cookie-key-", 3)
 	require.Error(t, InitAuthenticationState(&wrong))
 	_, err = CommitSQLAuthenticationCutover(Ctx, &wrong)
@@ -100,6 +100,19 @@ func TestSQLAuthStateCutoverIsExplicitAtomicAndIdempotent(t *testing.T) {
 	require.NoError(t, RevokeAuthSession(Ctx, token))
 	_, err = ReadAuthSession(Ctx, token)
 	require.ErrorIs(t, err, authstate.ErrNotFound)
+
+	// "Run the cutover again" in deploy/ha/AUTHSTATE.md: a new secret or a restored dump.
+	restored := strings.Repeat("b", 64)
+	require.NoError(t, StoreSession(restored, "cutover-user", "203.0.113.1", map[string]interface{}{"auth_gen": after}, time.Minute))
+	_, err = PG.Exec(Ctx, "DELETE FROM app_meta WHERE key = 'auth_state_authority'")
+	require.NoError(t, err)
+	_, err = CommitSQLAuthenticationCutover(Ctx, &wrong)
+	require.NoError(t, err, "the new secret is accepted")
+	_, err = ReadAuthSession(Ctx, restored)
+	require.ErrorIs(t, err, authstate.ErrNotFound, "a session from the dump ends")
+	assert.NotEqual(t, after, currentGen(t, "cutover-user"))
+	_, err = CommitSQLAuthenticationCutover(Ctx, &old)
+	require.Error(t, err, "the old secret is refused now")
 }
 func TestAuthStateRuntimeRejectsInvalidConfigurationAndMarker(t *testing.T) {
 	cfg := runtimeAuthStateFixture(t)
