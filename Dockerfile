@@ -68,7 +68,7 @@ EXPOSE 8080
 # wget tries only one address of a name, so localhost and wildcards become 127.0.0.1.
 # The first start downloads the GeoIP databases before it listens, hence the long start period.
 HEALTHCHECK --start-period=5m CMD a=${LISTEN_ADDR:-:80}; \
-    [ -z "$CLUSTER_CONFIG_FILE" ] || a=$(sed -n 's/.*"public_listen"[^"]*"\([^"]*\)".*/\1/p' "$CLUSTER_CONFIG_FILE"); \
+    [ -z "$CLUSTER_CONFIG_FILE" ] || a=$(tr -d '\n' < "$CLUSTER_CONFIG_FILE" | sed -n 's/.*"public_listen"[^"]*"\([^"]*\)".*/\1/p'); \
     case $a in :*|localhost:*|'[::]':*) a=127.0.0.1:${a##*:};; esac; \
     wget -q -Y off -O /dev/null "http://$a/health"
 

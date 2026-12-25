@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -45,6 +46,7 @@ func TestDockerHealthcheckProbesListenAddress(t *testing.T) {
 		"explicit address":  {"127.0.0.2:9090", nil, "http://127.0.0.2:9090/health"},
 		"cluster, compact":  {":8080", compact, "http://10.253.42.3:5980/health"},
 		"cluster, indented": {":8080", indented, "http://10.253.42.3:5980/health"},
+		"cluster, wrapped":  {":8080", bytes.ReplaceAll(indented, []byte(": "), []byte(":\r\n")), "http://10.253.42.3:5980/health"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			file := ""
