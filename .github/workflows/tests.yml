@@ -66,5 +66,6 @@ jobs:
         run: node --test tests/*.test.mjs
 
       # -count=1: the restored build cache also holds old test results.
+      # The longest packages start first, so the job does not end waiting for one of them.
       - name: Run Tests
-        run: go test -v -race -count=1 ./...
+        run: go test -v -race -count=1 ./internal/handlers ./internal/eventstore ./internal/clusterregistry ./internal/core ./internal/eventrelay ./...
