@@ -11,7 +11,6 @@ on:
       - 'docs/**'
       - '.gitignore'
       - '.gitleaksignore'
-      - 'docker-compose*.yml'
       - 'nginx-proxy-example.conf'
   pull_request:
     branches: [ "**" ]
@@ -20,7 +19,6 @@ on:
       - 'docs/**'
       - '.gitignore'
       - '.gitleaksignore'
-      - 'docker-compose*.yml'
       - 'nginx-proxy-example.conf'
 
 concurrency:
@@ -32,30 +30,19 @@ jobs:
     name: Run Unit Tests
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    services:
-      postgres:
-        image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
-        env:
-          POSTGRES_PASSWORD: test
-        volumes:
-          - /tmp/rauth-test-pg-${{ github.run_id }}-${{ github.run_attempt }}:/var/lib/postgresql
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Enable verified TLS for disposable PostgreSQL
-        env:
-          POSTGRES_SERVICE_ID: ${{ job.services.postgres.id }}
-        run: bash .github/scripts/prepare-postgres-tls.sh "$POSTGRES_SERVICE_ID"
+      # Dependabot updates only the Compose file, so the tests use the image named there.
+      - name: Start disposable PostgreSQL with verified TLS
+        run: |
+          image="$(sed -n 's/^ *image: \(postgres:.*\)/\1/p' docker-compose.ghcr.yml)"
+          id="$(docker run -d -p 5432:5432 -e POSTGRES_PASSWORD=test "$image")"
+          timeout 120 bash -c "until docker exec $id pg_isready -q -h 127.0.0.1 -U postgres; do sleep 1; done"
+          bash .github/scripts/prepare-postgres-tls.sh "$id"
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
