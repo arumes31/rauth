@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/url"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -288,10 +289,25 @@ func normalizeRequestHost(h string) string {
 		h = host
 	}
 	h = strings.TrimSuffix(strings.ToLower(h), ".")
-	if !validHostname(h) {
+	// DNS and browsers allow "_"; only a rule cannot spell it.
+	if !validHostname(strings.ReplaceAll(h, "_", "x")) {
 		return ""
 	}
 	return h
+}
+
+// namedHosts lists the hosts a forwarded value can stand for: one, or every
+// name in a malformed value. Proxies route values such as "example.com:0" or
+// "x,example.com" to a site too, so they must not skip the rules of that host.
+func namedHosts(raw string) []string {
+	if h := normalizeRequestHost(raw); h != "" {
+		return []string{h}
+	}
+	names := strings.Split(raw, ",")
+	for i, name := range names {
+		names[i] = wafHost(name)
+	}
+	return names
 }
 
 func (r BypassRule) matchesHost(host string) bool {
@@ -365,14 +381,11 @@ func selectBypassRule(set *bypassSet, rawHost, rawURI string) (BypassRule, bool,
 	if len(set.env) == 0 && len(set.ui) == 0 {
 		return BypassRule{}, false, nil
 	}
-	host := normalizeRequestHost(rawHost)
-	if host == "" {
-		return BypassRule{}, false, nil
-	}
+	names := namedHosts(rawHost)
 	matchingHost := false
 	for _, list := range [][]BypassRule{set.env, set.ui} {
 		for _, rule := range list {
-			if rule.matchesHost(host) {
+			if slices.ContainsFunc(names, rule.matchesHost) {
 				matchingHost = true
 				break
 			}
@@ -380,6 +393,10 @@ func selectBypassRule(set *bypassSet, rawHost, rawURI string) (BypassRule, bool,
 	}
 	if !matchingHost {
 		return BypassRule{}, false, nil
+	}
+	host := normalizeRequestHost(rawHost)
+	if host == "" {
+		return BypassRule{}, false, errBypassPath
 	}
 	// An absolute-form target naming another host is not a request for this one.
 	if authority, abs := absoluteFormAuthority(rawURI); abs && normalizeRequestHost(authority) != host {

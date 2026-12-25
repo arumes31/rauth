@@ -117,6 +117,7 @@ func TestMatchBypass(t *testing.T) {
 		{"web.example.com", "HTTPS://web.example.com/webhook/x", true},
 		{"a.public.example.com", "/anything", true},
 		{"a.b.public.example.com", "/anything", true},
+		{"my_app.public.example.com", "/", true},
 		{"public.example.com", "/", false},
 		{"", "/", false},
 		{"cloud.example.com", "", false},

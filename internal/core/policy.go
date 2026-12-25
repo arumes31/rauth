@@ -3,6 +3,7 @@ package core
 import (
 	"net"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -208,13 +209,10 @@ func HasRestrictedBypassRulesForHost(rawHost string) bool {
 }
 
 func (s *bypassSet) restrictedForHost(rawHost string) bool {
-	host := normalizeRequestHost(rawHost)
-	if host == "" {
-		return false
-	}
+	names := namedHosts(rawHost)
 	for _, list := range [][]BypassRule{s.env, s.ui} {
 		for _, rule := range list {
-			if rule.matchesHost(host) && rule.Restricted() {
+			if rule.Restricted() && slices.ContainsFunc(names, rule.matchesHost) {
 				return true
 			}
 		}

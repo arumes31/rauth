@@ -85,6 +85,42 @@ func TestValidateRestrictedPolicyDoesNotLockOutOtherApplications(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, status, "a restriction on another host must not open private applications")
 }
 
+func TestValidateUnusablePortKeepsHostRestrictions(t *testing.T) {
+	setupHandlersTest(t)
+	resetBypassRules(t)
+	cfg := bypassTestConfig()
+	h := &AuthHandler{Cfg: cfg}
+	blocked := core.RulePolicy{CountryMode: core.CountrySelected, AllowedCountries: []string{"AT"}}
+	_, err := core.AddBypassRule("blocked.example.com", "deny", "", "admin", blocked)
+	require.NoError(t, err)
+	allowed := blocked
+	allowed.AllowPrivateNetworks = true
+	_, err = core.AddBypassRule("allowed.example.com", "deny", "", "admin", allowed)
+	require.NoError(t, err)
+	seedAccount(t, "alice")
+	token := "unusable-port-session"
+	core.TokenDB.HSet(core.Ctx, "X-rauth-authtoken="+token, map[string]interface{}{"status": "valid", "username": "alice", "ip": "127.0.0.1", "country": "unknown"})
+	encrypted, err := core.EncryptToken(token, cfg.ServerSecret)
+	require.NoError(t, err)
+	cookie := &http.Cookie{Name: "X-rauth-authtoken", Value: encrypted}
+	for host, want := range map[string]int{
+		"allowed.example.com":       http.StatusOK,
+		"allowed.example.com:443":   http.StatusOK,
+		"allowed.example.com:0":     http.StatusForbidden,
+		"blocked.example.com":       http.StatusForbidden,
+		"blocked.example.com:443":   http.StatusForbidden,
+		"blocked.example.com:0":     http.StatusForbidden,
+		"blocked.example.com:99999": http.StatusForbidden,
+		"blocked.example.com:":      http.StatusForbidden,
+		"blocked.example.com:0:0":   http.StatusForbidden,
+		"other.example.com:0":       http.StatusOK,
+	} {
+		status, headers := validateWith(t, h, host, "/", "127.0.0.1:5000", cookie)
+		assert.Equal(t, want, status, host)
+		assert.Equal(t, want == http.StatusOK, headers.Get("X-RAuth-User") == "alice", host)
+	}
+}
+
 func TestValidatePasskeyAndDryRunRules(t *testing.T) {
 	setupHandlersTest(t)
 	resetBypassRules(t)

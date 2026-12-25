@@ -349,7 +349,7 @@ func WAFRequestFrom(cfg *Config, r *http.Request) WAFRequest {
 }
 
 // wafHost keeps any non-empty forwarded host: a name, an IP literal or junk.
-// Unlike bypass matching, an odd host must not skip the WAF.
+// An odd host must not skip the WAF or the restrictions of a host.
 func wafHost(raw string) string {
 	if h := normalizeRequestHost(raw); h != "" {
 		return h
@@ -358,6 +358,9 @@ func wafHost(raw string) string {
 	h = strings.ToLower(strings.TrimSpace(h))
 	if host, _, err := net.SplitHostPort(h); err == nil {
 		h = host
+	} else if name, _, _ := strings.Cut(h, ":"); strings.Contains(name, ".") {
+		// Some proxies route "example.com:0:0" too. An IPv6 literal has no dot here.
+		h = name
 	}
 	return strings.TrimRight(strings.Trim(h, "[]"), ".")
 }
