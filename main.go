@@ -229,6 +229,7 @@ func main() {
 // decryptable by anyone who has read the docs.
 var knownPlaceholderSecrets = []string{
 	"your_random_32_character_secret_here",
+	"your_32char_secure_random_key_here",
 	"change_me",
 	"changeme",
 	"secret",

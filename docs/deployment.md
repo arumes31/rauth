@@ -7,8 +7,8 @@
 - A registered domain name (e.g. `example.com`) with DNS records pointing to your reverse proxy.
 - An SSL Certificate (WebAuthn / Passkeys require a secure context).
 
-### Step 1: Get a free Geo-IP license (required)
-RAuth requires MaxMind GeoLite2 databases for advanced session geo-fencing and security logs.
+### Step 1: Get a free Geo-IP license (optional)
+With the MaxMind GeoLite2 databases RAuth knows the country of a visitor. Without them it runs, but `ALLOWED_COUNTRIES` then refuses every public address.
 1. Sign up for a free account at [MaxMind](https://www.maxmind.com/en/geolite2/signup).
 2. Create and generate a **License Key** from the account panel.
 3. Save your **Account ID** and **License Key** to use in the environment config.
@@ -26,8 +26,8 @@ RAuth requires MaxMind GeoLite2 databases for advanced session geo-fencing and s
 3. **Configure the `.env` settings**:
    Open `.env` in an editor and set these minimum required values:
    ```env
-   # Cryptographic Security Key (generate a random 32+ character string)
-   SERVER_SECRET=your_32char_secure_random_key_here
+   # Paste the output of: openssl rand -hex 32
+   SERVER_SECRET=
 
    # Domain & Cookie configurations
    COOKIE_DOMAIN=example.com
@@ -37,20 +37,21 @@ RAuth requires MaxMind GeoLite2 databases for advanced session geo-fencing and s
    # Exact address of your reverse proxy as RAuth sees it (see step 3)
    TRUSTED_PROXIES=172.18.0.10
 
-   # Geo-IP credentials
-   MAXMIND_ACCOUNT_ID=your_maxmind_account_id
-   MAXMIND_LICENSE_KEY=your_maxmind_license_key
+   # Geo-IP credentials from step 1, or empty
+   MAXMIND_ACCOUNT_ID=
+   MAXMIND_LICENSE_KEY=
 
-   # Seed Administrative User
+   # First administrator. The password needs 8 or more characters with upper case,
+   # lower case, a number and a symbol; a weaker one creates no account
    INITIAL_USER=admin
-   INITIAL_PASSWORD=temporary_secure_password
+   INITIAL_PASSWORD=
    INITIAL_EMAIL=admin@example.com
    # Leave empty to enrol TOTP on first sign-in (example.env ships a placeholder)
    INITIAL_2FA_SECRET=
 
-   # Datastore passwords (required by the compose files)
-   REDIS_PASSWORD=change_me
-   POSTGRES_PASSWORD=change_me
+   # Two new passwords for the datastores (required by the compose files)
+   REDIS_PASSWORD=
+   POSTGRES_PASSWORD=
    ```
 
 ### Step 3: Configure reverse proxy trust
@@ -68,7 +69,7 @@ Set `TRUSTED_PROXIES` to the exact IP of your reverse proxy (e.g. `TRUSTED_PROXI
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-The application container runs read-only, with all capabilities dropped and `no-new-privileges`. The image is published as `ghcr.io/arumes31/rauth-auth:latest`; `:stable` is promoted from `main` separately if you prefer to update less often, and `:edge` is always the newest `main` build. Verify that an image was built by this repository's workflow with:
+The application container runs read-only, with all capabilities dropped and `no-new-privileges`. The image is published as `ghcr.io/arumes31/rauth-auth:latest`; `:edge` is always the newest `main` build, and `:stable` is promoted by hand (no build has been yet). Verify that an image was built by this repository's workflow with:
 
 ```bash
 gh attestation verify oci://ghcr.io/arumes31/rauth-auth:latest --repo arumes31/rauth
