@@ -245,4 +245,4 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Issues labelled [good first issue
 [ghcr-badge]: https://img.shields.io/badge/ghcr.io-rauth--auth-ef4444?style=flat-square&labelColor=black&logo=docker
 [ghcr]: https://github.com/arumes31/rauth/pkgs/container/rauth-auth
 [stars-badge]: https://img.shields.io/github/stars/arumes31/rauth?style=flat-square&labelColor=black&color=ef4444&logo=github
-[stars]: https://github.com/arumes31/rauth/stargazers
+[stars]: https://github.com/arumes31/rauth
