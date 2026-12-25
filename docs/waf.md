@@ -43,7 +43,7 @@ A host can turn single rules off (script extensions on a PHP app), turn the WAF 
 
 ## IP reputation feeds
 
-Built-in feed rules match the client address against public lists. Each list is an IP feed that RAuth downloads on the controller and ships to workers in the signed policy. A list is downloaded only while its rule is enabled (or while a Public Access rule also blocks with it), and a list that is not downloaded yet never matches.
+Built-in feed rules match the client address against public lists. Each list is an IP feed that RAuth downloads on the controller and ships to workers in the signed policy. A list is downloaded only while its rule is enabled (or while a Public Access rule also blocks with it), and a list that is not downloaded yet never matches. In the console, **List source** opens the page of the list's publisher.
 
 | Rule | List | Default | Action |
 |---|---|---|---|
