@@ -152,6 +152,8 @@ docker run -d --name rauth -p 127.0.0.1:5980:8080 -v "$PWD/geoip-data:/app/geoip
 | `stable` | A build promoted by hand after it ran in production (none yet). |
 | `X.Y.Z`, `X.Y` | A release, and the newest patch of that minor version (none yet). |
 
+**PostgreSQL compatibility before updating:** the pgx 5.14 driver no longer supports PostgreSQL 14. If your external `DATABASE_URL` still points to PostgreSQL 14, back up and migrate the database to a supported major version (for example 16 or 18) before pulling this image. For `sslmode=verify-ca` without a configured root certificate, pgx now checks the server hostname when using the system trust store. A certificate for a different hostname can cause startup to fail after retries. Use the database hostname covered by its certificate and configure the intended trusted CA (prefer `sslmode=verify-full` for remote databases); do not disable certificate checks to restore connectivity.
+
 To update, dump PostgreSQL first, then pull. The command dumps the bundled database; with `DATABASE_URL`, dump your own server instead. Keep `SERVER_SECRET` with the dump, stored separately: without it the TOTP secrets in the [backup](docs/deployment.md#backup-and-restore) cannot be read. Migrations run at start. With Traefik, set `--providers.docker.allowEmptyServices=true` first ([why](docs/proxy-integration.md#traefik)).
 
 ```bash
