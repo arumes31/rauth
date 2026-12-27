@@ -44,6 +44,8 @@ func TestIPFeedParserAndMatching(t *testing.T) {
 	assert.Error(t, err)
 	_, err = indexFeed([]byte("192.0.2.1\n192.0.2.1/32"), false, 1)
 	require.NoError(t, err, "duplicates do not use the remaining prefix budget")
+	_, err = indexFeed([]byte(`{"prefixes":[{"ipv4Prefix":"192.0.2.1"},{"ipv4Prefix":"192.0.2.1/32"}]}`), false, 1)
+	require.NoError(t, err, "JSON and text use the same unique prefix budget")
 	_, err = indexFeed([]byte("192.0.2.1\n192.0.2.2"), false, 1)
 	require.ErrorContains(t, err, "prefix limit")
 }

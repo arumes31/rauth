@@ -61,7 +61,6 @@ func indexFeed(body []byte, allowEmpty bool, limit int) (*compiledIPFeed, error)
 			return nil, userError("feed JSON is not a prefix list")
 		}
 		var lines bytes.Buffer
-		count := 0
 		for decoder.More() {
 			var p struct {
 				IPv4 string `json:"ipv4Prefix"`
@@ -74,10 +73,6 @@ func indexFeed(body []byte, allowEmpty bool, limit int) (*compiledIPFeed, error)
 				if v == "" {
 					continue
 				}
-				if count >= MaxFeedPrefixes {
-					return nil, userError("feed exceeds prefix limit")
-				}
-				count++
 				lines.WriteString(v)
 				lines.WriteByte('\n')
 			}
