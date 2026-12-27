@@ -11,8 +11,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-
-	"github.com/google/uuid"
 )
 
 // WAF rule modes and actions. A rule in log mode only records its match.
@@ -87,8 +85,7 @@ type WAFConfig struct {
 	Score   *WAFScore `json:"score,omitempty"` // schema 5; nil in older policies
 }
 
-// BuiltinWAFRules are templates: pattern rules ship disabled and challenge once
-// enabled; the feed and scoring rules (builtinWAFFeedRules) ship enabled.
+// BuiltinWAFRules returns disabled pattern templates and the feed and scoring presets.
 func BuiltinWAFRules() []WAFRule {
 	rule := func(id, name string, m WAFMatch) WAFRule {
 		return WAFRule{ID: id, Name: name, Builtin: true, Mode: WAFModeEnforce, Action: WAFActionChallenge, Match: m}
@@ -199,28 +196,32 @@ func normalizeWAFMatch(m WAFMatch) (WAFMatch, error) {
 	}); err != nil {
 		return m, err
 	}
-	if m.Feeds, err = normalizeWAFValues("feeds", m.Feeds, func(v string) (string, error) {
-		id, err := uuid.Parse(v)
-		if err != nil {
-			return "", errors.New("a feed is an IP feed id")
-		}
-		return id.String(), nil
-	}); err != nil {
+	if m.Feeds, err = normalizeWAFFeedIDs(m.Feeds); err != nil {
 		return m, err
 	}
-	if m.NotInFeeds, err = normalizeWAFValues("not in feeds", m.NotInFeeds, func(v string) (string, error) {
-		id, err := uuid.Parse(v)
-		if err != nil {
-			return "", errors.New("a feed is an IP feed id")
-		}
-		return id.String(), nil
-	}); err != nil {
+	if m.NotInFeeds, err = normalizeWAFFeedIDs(m.NotInFeeds); err != nil {
 		return m, err
 	}
 	if m.empty() {
 		return m, errors.New("a rule needs at least one condition")
 	}
 	return m, nil
+}
+
+func normalizeWAFFeedIDs(values []string) ([]string, error) {
+	if len(values) > MaxIPFeeds {
+		return nil, errors.New("too many attached feeds")
+	}
+	var ids []string
+	for _, v := range values {
+		if id := strings.TrimSpace(v); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	return normalizeFeedIDs(ids)
 }
 
 func normalizeWAFHost(h string) (string, error) {

@@ -42,6 +42,10 @@ func TestIPFeedParserAndMatching(t *testing.T) {
 	assert.Equal(t, 0, empty.count)
 	_, _, err = parseFeed(make([]byte, MaxFeedBytes+1), true)
 	assert.Error(t, err)
+	_, err = indexFeed([]byte("192.0.2.1\n192.0.2.1/32"), false, 1)
+	require.NoError(t, err, "duplicates do not use the remaining prefix budget")
+	_, err = indexFeed([]byte("192.0.2.1\n192.0.2.2"), false, 1)
+	require.ErrorContains(t, err, "prefix limit")
 }
 
 type stubFeedResolver struct {
@@ -108,7 +112,10 @@ func testFeedClient(body string) *http.Client {
 }
 func TestIPFeedFetcherBoundsAndRedaction(t *testing.T) {
 	ctx := context.Background()
-	_, err := fetchIPFeed(ctx, testFeedClient(strings.Repeat("x", MaxFeedBytes+1)), "https://example.org/list")
+	oversized := &http.Client{Transport: feedRoundTrip(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, ContentLength: int64(MaxFeedBytes) + 1, Body: http.NoBody, Request: r}, nil
+	})}
+	_, err := fetchIPFeed(ctx, oversized, "https://example.org/list")
 	assert.Error(t, err)
 	client := &http.Client{Transport: feedRoundTrip(func(r *http.Request) (*http.Response, error) { return nil, errors.New("sensitive query token") })}
 	_, err = fetchIPFeed(ctx, client, "https://example.org/list?secret=hidden")

@@ -63,6 +63,7 @@ RAuth is a self-hosted forward-auth gate written in Go. For each request, nginx,
 Also included:
 
 - **WAF:** Spamhaus DROP, FireHOL level 1 and threat scoring are on by default. [Optional feeds](docs/waf.md#ip-reputation-feeds) such as [Vetter](https://vetter.sh/) and rules for paths, URLs and User-Agents start switched off.
+- [IP feeds](docs/public-access.md#country-policies-and-ip-feeds) support up to 428 lists, 255 MiB per download and 6,076,974 active prefixes in total.
 - **Sessions:** device binding, optional token rotation and an optional country allowlist.
 - **Operations:** Prometheus metrics, webhook or email alerts on denial bursts, and an [HA cluster mode](docs/deployment.md#clustered-mode-in-progress) in progress ([`deploy/ha`](deploy/ha)).
 

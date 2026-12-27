@@ -152,8 +152,7 @@ func syncWAFFeeds(ctx context.Context, tx pgx.Tx, c WAFConfig) error {
 	on := func(id string) bool {
 		return c.Enabled && slices.ContainsFunc(c.Rules, func(r WAFRule) bool { return r.ID == id && r.Enabled })
 	}
-	// Preset rows count toward the feed limit. Only rules that are on need
-	// theirs: refuse before inserting any. The others take slots that are left.
+	// Preset rows count toward the feed limit. Reserve slots only on first use.
 	var total, needed int
 	if err := tx.QueryRow(ctx, "SELECT count(*) FROM ip_feeds").Scan(&total); err != nil {
 		return err
@@ -171,17 +170,13 @@ func syncWAFFeeds(ctx context.Context, tx pgx.Tx, c WAFConfig) error {
 			}
 		}
 	}
-	spare := MaxIPFeeds - total - needed
-	if needed > 0 && spare < 0 {
+	if needed > 0 && total+needed > MaxIPFeeds {
 		return WAFChangeError{fmt.Errorf("the WAF feed rules need %d IP feed slots; remove custom feeds to stay within %d", needed, MaxIPFeeds)}
 	}
 	for _, f := range wafFeedRules {
 		for _, p := range f.feeds {
 			if missing[p.ID()] && !on(f.id) {
-				if spare <= 0 {
-					continue
-				}
-				spare--
+				continue
 			}
 			_, err := tx.Exec(ctx, `INSERT INTO ip_feeds(id,name,source_url,refresh_minutes,enabled,created_by,created_at,updated_by,updated_at)
 VALUES($1,$2,$3,$4,$5,'system',extract(epoch from now())::bigint,'system',extract(epoch from now())::bigint)
@@ -196,7 +191,7 @@ WHERE ip_feeds.enabled IS DISTINCT FROM (EXCLUDED.enabled OR EXISTS(SELECT 1 FRO
 	if err := tx.QueryRow(ctx, "SELECT coalesce(sum(entry_count),0) FROM ip_feeds WHERE enabled").Scan(&entries); err != nil {
 		return err
 	}
-	if entries > MaxWorkerFeedPrefixes {
+	if entries > int64(MaxWorkerFeedPrefixes) {
 		return WAFChangeError{fmt.Errorf("enabled IP feeds would hold %d prefixes, over the %d limit; switch a feed off first", entries, MaxWorkerFeedPrefixes)}
 	}
 	return nil

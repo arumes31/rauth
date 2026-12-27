@@ -19,6 +19,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - WAF: IP reputation feeds. Spamhaus DROP and FireHOL level 1 deny by default, also after an upgrade.
 - WAF: an optional rule for addresses that attacked the sensors of NetAPI in the last 48 hours (`feed-netapi`), off by default.
 - The optional [Vetter](https://vetter.sh/) WAF rule (`feed-vetter`) challenges IPv4 addresses listed for attacks in the last seven days. It ships disabled.
+- IP feeds now support 428 slots, 255 MiB per download and 6,076,974 active prefixes in total. Upgrade all cluster nodes before using the higher limits.
 - WAF: each list rule in the console links to the page of the list's publisher.
 - WAF: a threat score per client network with bans of 1 hour, 24 hours and 7 days, detection of fake search-engine crawlers, and a trap link with a tarpit.
 - HA: PostgreSQL images on Debian trixie with post-quantum TLS key exchange (X25519MLKEM768).

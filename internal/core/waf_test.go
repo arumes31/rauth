@@ -2,9 +2,11 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -318,6 +320,37 @@ func TestVetterFeedOptIn(t *testing.T) {
 	}
 	if v := enabledWAF(t, "feed-vetter").evaluate(req); !v.Enforce || v.Rule != "feed-vetter" || v.Action != WAFActionChallenge {
 		t.Fatalf("expected Vetter challenge: %+v", v)
+	}
+}
+
+func TestVetterUpgradePreservesFullPolicy(t *testing.T) {
+	c := DefaultWAFConfig()
+	c.Rules = slices.DeleteFunc(c.Rules, func(r WAFRule) bool { return r.ID == "feed-vetter" })
+	size := func() int {
+		raw, err := json.Marshal(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(raw)
+	}
+	// Fill the pre-upgrade policy to within one match value of the byte cap.
+	values := make([]string, maxWAFValues)
+	for j := range values {
+		values[j] = fmt.Sprintf("%0*d", maxWAFValueLength, j)
+	}
+	for i := 0; size() <= maxWAFPolicyBytes; i++ {
+		c.Rules = append(c.Rules, WAFRule{ID: fmt.Sprintf("custom-%d", i), Name: "R", Enabled: true, Mode: WAFModeEnforce, Action: WAFActionDeny, Match: WAFMatch{URIContains: values}})
+	}
+	last := &c.Rules[len(c.Rules)-1].Match
+	for size() > maxWAFPolicyBytes {
+		last.URIContains = last.URIContains[:len(last.URIContains)-1]
+	}
+	w, err := compileWAF(mergeBuiltinWAFRules(c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := w.evaluate(wafReq("/" + values[0])); !v.Enforce || v.Rule != "custom-0" {
+		t.Fatalf("lost custom rule on upgrade: %+v", v)
 	}
 }
 

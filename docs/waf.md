@@ -61,7 +61,7 @@ When enabled, RAuth downloads the Vetter list directly from vetter.sh. See [Vett
 
 FireHOL level 1 includes private and bogon ranges; private, Tailscale and proxy addresses are exempt from the WAF anyway, and entries wider than /8 (IPv4) or /16 (IPv6) are dropped from preset lists. Switch any feed rule to log mode first to see what it would block. The IPsum, NetAPI, Vetter and Tor lists can include ordinary users, for example behind an infected home router. These rules default to a challenge. Pick **Deny (403)** as the action in the console to block their addresses outright. Datacenter and cloud ranges only add score points (R4): one hosting address alone is never challenged, but it reaches the challenge threshold sooner when it also trips other rules. A rule with the **score only** action adds points without blocking.
 
-**Upgrades use the defaults shown above for new rules.** Vetter stays off until you enable it. Spamhaus DROP and FireHOL level 1 deny by default, and the datacenter and fake-crawler rules score. Switch them off or to log mode in the WAF section if you do not want that. The pattern templates above still arrive disabled.
+**Upgrades use the defaults shown above for new rules.** Vetter stays off until you enable it. A new optional feed takes a feed slot only when first enabled. If adding a disabled template would exceed the 128 KiB policy limit, it appears once you free enough space in the policy.
 
 The default policy, with the default-on feeds, is stored once every cluster node supports policy schema 5, so workers enforce the same feeds as the controller.
 

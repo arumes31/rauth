@@ -72,10 +72,7 @@ func (c WAFConfig) score() WAFScore {
 	return *c.Score
 }
 
-// mergeBuiltinWAFRules keeps templates added in newer releases visible: a
-// stored config gains any missing built-in rule with its shipped Enabled
-// state (pattern templates arrive disabled, the IP reputation feed rules and
-// datacenter/crawler scoring rules arrive enabled).
+// mergeBuiltinWAFRules adds missing templates with their shipped defaults.
 func mergeBuiltinWAFRules(c WAFConfig) WAFConfig {
 	have := map[string]bool{}
 	for _, r := range c.Rules {
@@ -84,6 +81,12 @@ func mergeBuiltinWAFRules(c WAFConfig) WAFConfig {
 	for _, r := range BuiltinWAFRules() {
 		if !have[r.ID] {
 			c.Rules = append(c.Rules, r)
+			// Defer optional templates that would prevent a saved policy from loading.
+			if !r.Enabled {
+				if raw, err := json.Marshal(c); err == nil && len(raw) > maxWAFPolicyBytes {
+					c.Rules = c.Rules[:len(c.Rules)-1]
+				}
+			}
 		}
 	}
 	return c
