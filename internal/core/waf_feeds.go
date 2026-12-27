@@ -51,7 +51,7 @@ func (p WAFFeedPreset) ID() string { return uuid.NewSHA1(uuid.NameSpaceURL, []by
 
 // wafFeedRules are the R3 feed templates. Spamhaus DROP and FireHOL level 1
 // list hijacked, bogon and criminal networks and are on by default; the rest
-// are opt-in. Lists with ordinary users behind them (Tor, IPsum, NetAPI) challenge.
+// are opt-in. Lists that may include ordinary users default to challenge.
 var wafFeedRules = []struct {
 	id, name, action string
 	on               bool
@@ -93,6 +93,9 @@ var wafFeedRules = []struct {
 	{"feed-netapi", "NetAPI compromised IPs (attacked its sensors in the last 48 hours)", WAFActionChallenge, false, []WAFFeedPreset{
 		{"WAF: NetAPI compromised IPs", "https://netapi.com/api2/netapi-compromised-ips.txt", 60},
 	}, "", "https://netapi.com/compromised-ips/"},
+	{"feed-vetter", "Vetter attackers (last 7 days, IPv4)", WAFActionChallenge, false, []WAFFeedPreset{
+		{"WAF: Vetter attackers", "https://vetter.sh/lists/vetter-all-7d.v4.txt", 60},
+	}, "", "https://vetter.sh/"},
 	{"feed-tor-exits", "Tor exit nodes", WAFActionChallenge, false, []WAFFeedPreset{
 		{"WAF: Tor exit nodes", "https://check.torproject.org/torbulkexitlist", 60},
 	}, "", "https://blog.torproject.org/changes-tor-exit-list-service/"},

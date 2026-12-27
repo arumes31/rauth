@@ -54,11 +54,14 @@ Built-in feed rules match the client address against public lists. Each list is 
 | `feed-feodo` | abuse.ch Feodo Tracker | off | deny |
 | `feed-ipsum-3` | IPsum level 3 (on 3+ lists) | off | challenge |
 | `feed-netapi` | [NetAPI compromised IPs](https://netapi.com/compromised-ips/) (CC BY 4.0): IPv4 addresses that attacked its sensors in the last 48 hours | off | challenge |
+| `feed-vetter` | [Vetter attackers](https://vetter.sh/) (IPv4, last 7 days, refreshed hourly) | off | challenge |
 | `feed-tor-exits` | Tor exit nodes | off | challenge |
 
-FireHOL level 1 includes private and bogon ranges; private, Tailscale and proxy addresses are exempt from the WAF anyway, and entries wider than /8 (IPv4) or /16 (IPv6) are dropped from preset lists. Switch any feed rule to log mode first to see what it would block. The IPsum, NetAPI and Tor lists can include ordinary users, for example behind an infected home router, so these rules only challenge; pick **Deny (403)** as the action in the console to block their addresses outright. Datacenter and cloud ranges only add score points (R4): one hosting address alone is never challenged, but it reaches the challenge threshold sooner when it also trips other rules. A rule with the **score only** action adds points without blocking.
+When enabled, RAuth downloads the Vetter list directly from vetter.sh. See [Vetter’s terms](https://vetter.sh/terms.html) for permitted uses.
 
-**Upgrades add these rules enabled.** A stored WAF policy that predates a built-in rule gains it with the Default shown above, so after an upgrade Spamhaus DROP and FireHOL level 1 deny, and the datacenter and fake-crawler rules score, without any change in the console. Switch them off or to log mode in the WAF section if you do not want that. The pattern templates above still arrive disabled.
+FireHOL level 1 includes private and bogon ranges; private, Tailscale and proxy addresses are exempt from the WAF anyway, and entries wider than /8 (IPv4) or /16 (IPv6) are dropped from preset lists. Switch any feed rule to log mode first to see what it would block. The IPsum, NetAPI, Vetter and Tor lists can include ordinary users, for example behind an infected home router. These rules default to a challenge. Pick **Deny (403)** as the action in the console to block their addresses outright. Datacenter and cloud ranges only add score points (R4): one hosting address alone is never challenged, but it reaches the challenge threshold sooner when it also trips other rules. A rule with the **score only** action adds points without blocking.
+
+**Upgrades use the defaults shown above for new rules.** Vetter stays off until you enable it. Spamhaus DROP and FireHOL level 1 deny by default, and the datacenter and fake-crawler rules score. Switch them off or to log mode in the WAF section if you do not want that. The pattern templates above still arrive disabled.
 
 The default policy, with the default-on feeds, is stored once every cluster node supports policy schema 5, so workers enforce the same feeds as the controller.
 

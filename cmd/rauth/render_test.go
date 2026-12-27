@@ -138,6 +138,7 @@ func TestWAFListRulesLinkTheirSource(t *testing.T) {
 	}))
 	// NetAPI's licence (CC BY 4.0) asks for this link wherever the list is used.
 	assert.Contains(t, page.String(), `href="https://netapi.com/compromised-ips/" target="_blank" rel="noopener noreferrer"`)
+	assert.Contains(t, page.String(), `href="https://vetter.sh/" target="_blank" rel="noopener noreferrer"`)
 	assert.Equal(t, lists, strings.Count(page.String(), `href="https://`), "every list rule links its source, and nothing else links outside")
 }
 

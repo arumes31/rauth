@@ -202,7 +202,9 @@ func TestWAFSaveSyncsPresetFeeds(t *testing.T) {
 		enabled[name] = on
 	}
 	require.NoError(t, rows.Err())
-	require.Len(t, enabled, 13)
+	require.Len(t, enabled, 14)
+	require.Contains(t, enabled, "WAF: Vetter attackers")
+	require.False(t, enabled["WAF: Vetter attackers"])
 	require.True(t, enabled["WAF: Spamhaus DROP IPv4"] && enabled["WAF: Spamhaus DROP IPv6"] && enabled["WAF: FireHOL level 1"] && enabled["WAF: Datacenter IPv4 (X4BNet)"])
 	require.False(t, enabled["WAF: Tor exit nodes"] || enabled["WAF: IPsum level 3"] || enabled["WAF: NetAPI compromised IPs"] || enabled["WAF: Feodo Tracker"])
 

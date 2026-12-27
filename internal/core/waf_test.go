@@ -304,6 +304,23 @@ func TestWAFFeedRules(t *testing.T) {
 	}
 }
 
+func TestVetterFeedOptIn(t *testing.T) {
+	index, _, err := parseFeed([]byte("198.51.100.1\n"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	feed := WAFFeedPreset{URL: "https://vetter.sh/lists/vetter-all-7d.v4.txt"}
+	req := wafReq("/")
+	req.ClientIP = netip.MustParseAddr("198.51.100.1")
+	req.feeds = &feedSnapshot{indexes: map[string]*compiledIPFeed{feed.ID(): index}}
+	if v := enabledWAF(t).evaluate(req); v.Enforce {
+		t.Fatalf("Vetter must be off by default: %+v", v)
+	}
+	if v := enabledWAF(t, "feed-vetter").evaluate(req); !v.Enforce || v.Rule != "feed-vetter" || v.Action != WAFActionChallenge {
+		t.Fatalf("expected Vetter challenge: %+v", v)
+	}
+}
+
 func TestWAFCapsCountCustomRulesOnly(t *testing.T) {
 	c := DefaultWAFConfig()
 	for i := range maxWAFRules {
