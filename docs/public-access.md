@@ -91,9 +91,23 @@ docker compose -f docker-compose.ghcr.yml run --rm --no-deps --entrypoint /app/r
 
 It prints JSON with `"ready": true` once the feed is stored.
 
-Downloads are bounded to 10 MiB decompressed / 500,000 prefixes per feed,
-32 feeds and 2 million active prefixes per worker. Only HTTPS public
-destinations are accepted, including after DNS resolution and redirects.
+RAuth supports **428 feed slots**, including built-in feeds. Downloads can
+reach **255 MiB** after decompression. All enabled feeds share a limit of
+**6,076,974 prefixes**. A single feed can use the entire allowance. RAuth
+counts identical prefixes once within each list. The limit leaves room for
+full-length IPv6 prefixes, GeoIP and rules in the signed cluster bundle.
+
+Large lists need extra memory during refresh and policy changes. Allow for
+both the old and new indexes while a replacement loads. A refresh allows
+two minutes for the download and five minutes overall. For very large
+feeds, use scheduled refreshes or the controller directly. A proxy or
+worker relaying a manual refresh can time out sooner.
+
+Upgrade all cluster nodes before exceeding the previous limits of 32 feeds,
+10 MiB or 500,000 prefixes per feed and 2 million active prefixes in total. Older workers
+reject policies above those limits.
+
+Only public HTTPS destinations are accepted, including after DNS resolution and redirects.
 Private sources need a separately reviewed narrow egress policy; they are
 not enabled by a generic private-address override.
 

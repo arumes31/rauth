@@ -99,7 +99,7 @@ func newFeedClient() *http.Client {
 		DisableKeepAlives:      true,
 	}
 	return &http.Client{
-		Timeout: 20 * time.Second, Transport: transport,
+		Timeout: 2 * time.Minute, Transport: transport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 3 {
 				return userError("too many feed redirects")
@@ -130,7 +130,10 @@ func fetchIPFeed(ctx context.Context, client *http.Client, raw string) ([]byte, 
 	if strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/html") {
 		return nil, userError("feed server returned HTML")
 	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, MaxFeedBytes+1))
+	if response.ContentLength > int64(MaxFeedBytes) {
+		return nil, userError("feed exceeds download size limit")
+	}
+	body, err := io.ReadAll(io.LimitReader(response.Body, int64(MaxFeedBytes)+1))
 	if err != nil {
 		return nil, userError("failed reading feed response")
 	}

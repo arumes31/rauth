@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"rauth/internal/core"
 	"strconv"
+	"time"
 
 	"github.com/labstack/echo/v5"
 )
@@ -87,6 +88,10 @@ func (h *AdminHandler) RefreshIPFeed(c *echo.Context) error {
 	empty, drop := c.FormValue("accept_empty"), c.FormValue("accept_large_drop")
 	if (empty != "" && empty != "on") || (drop != "" && drop != "on") {
 		return echo.NewHTTPError(400, "Invalid acceptance option")
+	}
+	controller := http.NewResponseController(c.Response())
+	if err := controller.SetWriteDeadline(time.Now().Add(core.FeedRefreshTimeout + 5*time.Second)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		return adminFormError(err)
 	}
 	err := core.RefreshIPFeed(c.Request().Context(), id, core.FeedRefreshOptions{AcceptEmpty: empty == "on", AcceptLargeDrop: drop == "on"})
 	if err != nil {

@@ -133,6 +133,7 @@ type WorkerPolicyCompiler struct {
 	document *WorkerPolicyDocument
 	payloads map[string]clusterpolicy.Blob
 	indexes  map[string]*compiledIPFeed
+	prefixes int
 	geo      geoCountryReader
 	openGeo  func([]byte) (geoCountryReader, error)
 	finished bool
@@ -210,18 +211,19 @@ func (c *WorkerPolicyCompiler) Validate(ctx context.Context, b clusterpolicy.Blo
 		}
 		c.document = &document
 	case "feed":
-		if !policyUUID(b.ID) {
+		if !policyUUID(b.ID) || len(c.indexes) >= MaxIPFeeds {
 			return clusterpolicy.ErrInvalid
 		}
-		body, err := policyBytes(b, r, MaxFeedBytes)
+		body, err := policyBytes(b, r, clusterpolicy.MaxFeedBytes)
 		if err != nil {
 			return err
 		}
-		index, _, err := parseFeed(body, true)
+		index, err := indexFeed(body, true, MaxWorkerFeedPrefixes-c.prefixes)
 		if err != nil {
 			return err
 		}
 		c.indexes[b.ID] = index
+		c.prefixes += index.count
 	case "geoip":
 		if b.ID != "geoip" || c.geo != nil {
 			return clusterpolicy.ErrInvalid
@@ -282,7 +284,6 @@ func (c *WorkerPolicyCompiler) finishManifest(ctx context.Context, identity clus
 		}
 	}
 	snapshot := &PolicySnapshot{identity: identity, feeds: feedSnapshot{indexes: map[string]*compiledIPFeed{}, versions: map[string]int64{}, defaultConfigured: doc.DefaultFeedConfigured}, countries: NewGeoLRUCache(geoCacheCapacity)}
-	total := 0
 	for _, feed := range doc.Feeds {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -293,10 +294,6 @@ func (c *WorkerPolicyCompiler) finishManifest(ctx context.Context, identity clus
 		}
 		if index.count == 0 && !feed.ApprovedEmpty {
 			return nil, errors.New("empty signed feed requires explicit approval")
-		}
-		total += index.count
-		if total > MaxWorkerFeedPrefixes {
-			return nil, errors.New("combined feed prefix limit exceeded")
 		}
 		snapshot.feeds.indexes[feed.ID] = index
 		snapshot.feeds.versions[feed.ID] = feed.Version

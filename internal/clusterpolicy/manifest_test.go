@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -50,6 +51,24 @@ func fixture(t *testing.T, revision int64) (VerifiedManifest, VerifiedBundle, []
 	require.NoError(t, err)
 	return head, bundle, raw, verifier
 }
+func TestFullFeedCatalogFitsManifest(t *testing.T) {
+	head, _, _, verifier := fixture(t, 1<<63-1)
+	m := head.Manifest()
+	m.PublishedAt = time.Date(2026, 12, 27, 12, 0, 0, 123456789, time.FixedZone("CET", 3600))
+	m.Blobs = []Blob{{Kind: "policy", ID: "policy", SHA256: hashText("policy"), Bytes: MaxPolicyBytes},
+		{Kind: "geoip", ID: "geoip", SHA256: hashText("geoip"), Bytes: 100 << 20}}
+	for i := range MaxFeeds {
+		id := fmt.Sprintf("00000000-0000-4000-8000-%012d", i)
+		m.Blobs = append(m.Blobs, Blob{Kind: "feed", ID: id, SHA256: hashText(id), Bytes: 1_000_000})
+	}
+	raw, err := Sign(m, "one", testKey("one"))
+	require.NoError(t, err)
+	_, err = verifier.Verify(raw)
+	require.NoError(t, err)
+	m.Blobs = append(m.Blobs, testBlob("feed", testFeed, ""))
+	require.ErrorIs(t, m.validate(), ErrInvalid)
+}
+
 func TestSignedManifestPinsIdentityAndCopiesKeysAndMetadata(t *testing.T) {
 	head, bundle, raw, v := fixture(t, 8)
 	assert.EqualValues(t, 8, head.Identity().Revision)

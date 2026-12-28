@@ -202,7 +202,8 @@ func TestWAFSaveSyncsPresetFeeds(t *testing.T) {
 		enabled[name] = on
 	}
 	require.NoError(t, rows.Err())
-	require.Len(t, enabled, 13)
+	require.Len(t, enabled, 9)
+	require.NotContains(t, enabled, "WAF: Vetter attackers")
 	require.True(t, enabled["WAF: Spamhaus DROP IPv4"] && enabled["WAF: Spamhaus DROP IPv6"] && enabled["WAF: FireHOL level 1"] && enabled["WAF: Datacenter IPv4 (X4BNet)"])
 	require.False(t, enabled["WAF: Tor exit nodes"] || enabled["WAF: IPsum level 3"] || enabled["WAF: NetAPI compromised IPs"] || enabled["WAF: Feodo Tracker"])
 
@@ -217,16 +218,14 @@ func TestWAFSaveSyncsPresetFeeds(t *testing.T) {
 func TestWAFSaveWithoutFreeFeedSlot(t *testing.T) {
 	wafTestConfig(t, nil)
 	t.Cleanup(func() { _, _ = core.PG.Exec(core.Ctx, "DELETE FROM ip_feeds WHERE name LIKE 'slot %'") })
-	_, err := core.PG.Exec(core.Ctx, "DELETE FROM ip_feeds WHERE name='WAF: NetAPI compromised IPs'")
-	require.NoError(t, err)
-	_, err = core.PG.Exec(core.Ctx, `INSERT INTO ip_feeds(id,name,source_url,refresh_minutes,created_by,created_at,updated_by,updated_at)
-SELECT gen_random_uuid(),'slot '||n,'https://example.com/'||n,60,'test',0,'test',0 FROM generate_series(1,$1::int-(SELECT count(*) FROM ip_feeds)) n`, core.MaxIPFeeds)
+	_, err := core.PG.Exec(core.Ctx, `INSERT INTO ip_feeds(id,name,source_url,refresh_minutes,created_by,created_at,updated_by,updated_at)
+SELECT gen_random_uuid(),'slot '||n,'https://example.com/'||n,60,'test',0,'test',0 FROM generate_series(1,$1::int-(SELECT count(*) FROM ip_feeds)) n`, core.MaxIPFeeds-1)
 	require.NoError(t, err)
 
 	enable := func(on bool) error {
 		_, err := core.UpdateWAFConfig(core.Ctx, "test", func(c *core.WAFConfig) error {
 			for i := range c.Rules {
-				if c.Rules[i].ID == "feed-netapi" {
+				if c.Rules[i].ID == "feed-vetter" {
 					c.Rules[i].Enabled = on
 				}
 			}
@@ -235,10 +234,15 @@ SELECT gen_random_uuid(),'slot '||n,'https://example.com/'||n,60,'test',0,'test'
 		return err
 	}
 	require.NoError(t, enable(false))
+	_, err = core.AddIPFeed(core.Ctx, "slot last", "https://example.com/last", 60, "test")
+	require.NoError(t, err)
 	require.ErrorContains(t, enable(true), "need 1 IP feed slots")
 	_, err = core.PG.Exec(core.Ctx, "DELETE FROM ip_feeds WHERE name='slot 1'")
 	require.NoError(t, err)
 	require.NoError(t, enable(true))
+	var minutes int
+	require.NoError(t, core.PG.QueryRow(core.Ctx, "SELECT refresh_minutes FROM ip_feeds WHERE name='WAF: Vetter attackers' AND enabled").Scan(&minutes))
+	require.Equal(t, 60, minutes)
 }
 
 func TestWAFPresetFeedsStayWhileBypassRulesUseThem(t *testing.T) {

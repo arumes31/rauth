@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"github.com/oschwald/geoip2-golang"
 	"github.com/oschwald/maxminddb-golang"
 	"github.com/stretchr/testify/assert"
@@ -76,6 +77,24 @@ func compileSnapshot(t *testing.T, document WorkerPolicyDocument, contents map[s
 	}
 	return compiler.Finish(context.Background(), bundle)
 }
+func TestWorkerPolicyFullFeedCatalog(t *testing.T) {
+	doc := snapshotDocument()
+	contents := map[string][]byte{snapshotFeed: []byte("192.0.2.1")}
+	for i := 1; i < MaxIPFeeds; i++ {
+		id := fmt.Sprintf("00000000-0000-4000-8000-%012d", i)
+		doc.Feeds = append(doc.Feeds, WorkerPolicyFeed{ID: id, Version: 1})
+		doc.Rules[0].Policy.BlockedFeedIDs = append(doc.Rules[0].Policy.BlockedFeedIDs, id)
+		contents[id] = []byte("192.0.2.2")
+	}
+	doc.Schema = MaxWorkerPolicySchema
+	doc.WAF = &WAFConfig{Enabled: true, Rules: []WAFRule{{ID: "all-feeds", Name: "All feeds", Enabled: true, Mode: WAFModeEnforce, Action: WAFActionDeny, Match: WAFMatch{Feeds: doc.Rules[0].Policy.BlockedFeedIDs}}}}
+	snapshot, err := compileSnapshot(t, doc, contents, nil, nil)
+	require.NoError(t, err)
+	defer func() { _ = snapshot.Close() }()
+	require.Len(t, snapshot.feeds.indexes, MaxIPFeeds)
+	require.False(t, snapshot.Evaluate(doc.Rules[0].Policy, "192.0.2.1").Allowed)
+}
+
 func TestWorkerPolicySnapshotKeepsRulesAndFeedsIndependentOfGlobals(t *testing.T) {
 	doc := snapshotDocument()
 	snapshot, err := compileSnapshot(t, doc, map[string][]byte{snapshotFeed: []byte("203.0.113.42/32\n")}, nil, nil)

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -345,14 +346,11 @@ func ReloadIPFeeds(ctx context.Context) error {
 		if hex.EncodeToString(hash[:]) != checksum {
 			return errors.New("feed snapshot checksum failed")
 		}
-		index, _, err := parseFeed(payload, true)
+		index, err := indexFeed(payload, true, MaxWorkerFeedPrefixes-total)
 		if err != nil {
 			return err
 		}
 		total += index.count
-		if total > MaxWorkerFeedPrefixes {
-			return userError("combined feed prefix limit exceeded")
-		}
 		next.indexes[f.ID] = index
 		next.versions[f.ID] = f.Version
 	}
@@ -377,10 +375,15 @@ func matchSnapshotFeeds(snapshot *feedSnapshot, ids []string, address netip.Addr
 
 type FeedRefreshOptions struct{ AcceptEmpty, AcceptLargeDrop bool }
 
+// FeedRefreshTimeout covers download, normalization, storage and snapshot reload.
+const FeedRefreshTimeout = 5 * time.Minute
+
 func RefreshIPFeed(ctx context.Context, id string, options FeedRefreshOptions) error {
 	return refreshIPFeed(ctx, id, options, newFeedClient())
 }
 func refreshIPFeed(ctx context.Context, id string, options FeedRefreshOptions, client *http.Client) (result error) {
+	ctx, cancel := context.WithTimeout(ctx, FeedRefreshTimeout)
+	defer cancel()
 	f, err := GetIPFeed(ctx, id)
 	if err != nil {
 		return err
@@ -390,7 +393,7 @@ func refreshIPFeed(ctx context.Context, id string, options FeedRefreshOptions, c
 	}
 	lease := uuid.NewString()
 	now := time.Now().Unix()
-	tag, err := PG.Exec(ctx, `UPDATE ip_feeds SET refresh_lease_until=$2,lease_token=$3,last_attempt=$4 WHERE id=$1 AND revision=$5 AND refresh_lease_until<$4`, id, now+60, lease, now, f.Revision)
+	tag, err := PG.Exec(ctx, `UPDATE ip_feeds SET refresh_lease_until=$2,lease_token=$3,last_attempt=$4 WHERE id=$1 AND revision=$5 AND refresh_lease_until<$4`, id, now+int64(FeedRefreshTimeout/time.Second), lease, now, f.Revision)
 	if err != nil {
 		return err
 	}
@@ -530,6 +533,8 @@ func StartIPFeedService(parent context.Context, fetch bool) func() {
 			if err != nil {
 				continue
 			}
+			// Give overdue feeds a turn even when the catalog takes longer than one refresh interval.
+			slices.SortStableFunc(feeds, func(a, b IPFeed) int { return cmp.Compare(a.LastAttempt, b.LastAttempt) })
 			for _, f := range feeds {
 				if !ipFeedRefreshDue(f, time.Now().Unix()) {
 					continue

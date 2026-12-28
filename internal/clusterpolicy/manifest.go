@@ -24,10 +24,10 @@ const SchemaVersion = 1
 const MaxManifestBytes = 64 << 10
 const MaxEnvelopeBytes = 96 << 10
 const MaxPolicyBytes int64 = 1 << 20
-const MaxFeedBytes int64 = 10 << 20
 const MaxGeoIPBytes int64 = 256 << 20
 const MaxBundleBytes int64 = 512 << 20
-const MaxFeeds = 32
+const MaxFeedBytes = MaxBundleBytes - MaxGeoIPBytes - MaxPolicyBytes
+const MaxFeeds = 428 // Largest catalog that fits the 64 KiB manifest with policy and GeoIP.
 
 var ErrInvalid = errors.New("invalid signed policy or dependency")
 var ErrRollback = errors.New("policy revision rollback or equivocation")

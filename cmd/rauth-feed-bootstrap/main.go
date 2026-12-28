@@ -9,7 +9,6 @@ import (
 	"os"
 	"rauth/internal/clusterconfig"
 	"rauth/internal/core"
-	"time"
 )
 
 func main() {
@@ -24,7 +23,7 @@ func main() {
 		os.Exit(1)
 	}
 	defer core.PG.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), core.FeedRefreshTimeout)
 	defer cancel()
 	if err := core.EnsureDefaultIPFeed(ctx); err != nil {
 		slog.Error("Default feed catalog initialization failed", "error", err)

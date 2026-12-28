@@ -21,16 +21,17 @@ control service, separately from cookie/session keys. Loading/distributing those
 keys and mTLS node identity/revocation are separate integration work.
 
 The manifest names every dependency by kind, logical ID, SHA256 and byte length.
-It contains exactly one policy/config object, up to 32 UUID-addressed normalized
+It contains exactly one policy/config object, up to 428 UUID-addressed normalized
 feeds and optionally one GeoIP database. Logical IDs are not filesystem paths.
 The policy compiler must check country/GeoIP requirements and every feed reference;
 an omitted required dependency is an error. Trusted proxy configuration and exact
 SSO application enrollment are policy/config inputs and must be versioned too.
 No feed credentials, session keys or private node keys belong in these payloads.
 
-Engineering bounds: policy <=1 MiB, each feed <=10 MiB, GeoIP <=256 MiB,
-complete bundle <=512 MiB, manifest <=64 KiB and envelope <=96 KiB. Existing feed
-prefix/count limits still apply during semantic compilation. A zero-byte feed is
+Engineering bounds: policy <=1 MiB, each feed <=255 MiB, GeoIP <=256 MiB,
+complete bundle <=512 MiB, manifest <=64 KiB and envelope <=96 KiB. Workers
+accept up to 6,076,974 prefixes across all enabled feeds. Upgrade all nodes
+before using the higher limits. A zero-byte feed is
 only acceptable if the signed policy/version records an explicitly approved
 empty update. Hash verification alone does not approve an empty denylist.
 
