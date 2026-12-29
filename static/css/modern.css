@@ -36,7 +36,7 @@ body {
     overflow-x: hidden;
 }
 
-/* Background canvas (rauth-bg.js) */
+/* Matrix Canvas */
 #matrix-bg {
     position: fixed;
     top: 0;
@@ -493,8 +493,7 @@ body {
 .no-animations .navbar-brand::after {
     display: none !important;
 }
-.no-animations #matrix-bg,
-.no-animations #fg-bleed {
+.no-animations #matrix-bg {
     display: none !important;
 }
 
@@ -646,7 +645,7 @@ body {
 .extra-small { font-size: 0.75rem; }
 /* Recovery codes: print only the codes and the account line, black on white. */
 @media print {
-    .no-print, #matrix-bg, #fg-bleed { display: none !important; }
+    .no-print, #matrix-bg { display: none !important; }
     body, .card, .card-body, .card-header { background: #fff !important; color: #000 !important; box-shadow: none !important; animation: none !important; }
     #recovery-codes { background: #fff !important; color: #000 !important; border: 1px solid #000 !important; }
 }
