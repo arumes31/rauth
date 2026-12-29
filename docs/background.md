@@ -10,7 +10,7 @@
 | `crimson-nebula` | WebGL2 | Slowly folding red dust |
 | `hex-glyph-tide` | Canvas 2D | Streams of hex characters, also the fallback without a GPU |
 
-The live look is `plasma-veins` with a faint `crimson-nebula` over it. To change it, edit `static/js/login-bg.js` and rebuild.
+The live look is `plasma-veins` with a faint `crimson-nebula` over it, without any reaction to the mouse. To change it, edit `static/js/login-bg.js` and rebuild.
 
 ## Options
 
@@ -24,7 +24,7 @@ The live look is `plasma-veins` with a faint `crimson-nebula` over it. To change
 | `overflow.chromaticBleed` | `0.25` | 0 to 1, red ghosts that move apart on an impact |
 | `overflow.bufferSpill` | `true` | A burst of hex fragments on a click |
 | `foregroundCanvas`, `foregroundTarget` | none | A canvas above the card and the card's selector. Particles leave the card outwards; the inside of the card is always kept clear. |
-| `interactive` | `true` | React to the pointer |
+| `interactive` | `true` | React to the pointer and to clicks |
 | `maxFps`, `maxPixelRatio` | `60`, `2` | Upper limits |
 | `reducedMotion` | `'static'` | `'static'` shows one still picture if the system asks for reduced motion. `'ignore'` leaves that decision to the page. |
 | `softwareWebGL` | `false` | Allow WebGL without a GPU (slow) |
