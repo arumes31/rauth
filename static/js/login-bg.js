@@ -1,6 +1,7 @@
 // The look of the sign-in background. A file of its own, because the CSP forbids inline scripts. Loaded after rauth-bg.js.
 RauthBackground.mount('#matrix-bg', {
     reducedMotion: 'ignore', // login.js already honours the system setting
+    interactive: false, // no reaction to the pointer or to clicks
     foregroundCanvas: '#fg-bleed',
     foregroundTarget: '.card',
     overflow: { trailDecay: 0.85 },

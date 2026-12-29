@@ -58,11 +58,19 @@ const isRed = (c) => {
   return r >= high && (r - low < 8 || (high - low) / (r - low) <= 0.34); // hue within about 20 degrees of red
 };
 
-test("the live look uses presets that exist", () => {
+test("the live look uses presets that exist and ignores clicks", () => {
   let look;
   new Function("RauthBackground", readFileSync(new URL("../static/js/login-bg.js", import.meta.url), "utf8"))({ mount: (target, o) => { look = o; assert.equal(target, "#matrix-bg"); } });
-  const bg = RB.mount(canvas("main"), { ...look, foregroundCanvas: undefined }); // throws on an unknown preset, blend or profile
+  const main = canvas("main"), text = [];
+  main.getContext("2d").fillText = (t) => text.push(t); // only a click burst writes straight to the main canvas
+  const bg = RB.mount(main, { ...look, foregroundCanvas: undefined }); // throws on an unknown preset, blend or profile
+  listeners.pointerdown({ clientX: 200, clientY: 125 });
   run(2);
+  assert.deepEqual(text, []);
+  bg.update({ interactive: true });
+  listeners.pointerdown({ clientX: 200, clientY: 125 });
+  run(0.5);
+  assert.ok(text.length, "the check above would miss a burst");
   assert.deepEqual(bg.config.layers.map((l) => l.preset), ["plasma-veins", "crimson-nebula"]);
   bg.destroy();
 });
