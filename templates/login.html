@@ -12,11 +12,11 @@
 </head>
 <body class="d-flex align-items-center justify-content-center vh-100">
     <div class="position-fixed top-0 end-0 p-3" style="z-index: 1000;">
-        <button id="toggle-animations" class="btn btn-sm btn-outline-secondary opacity-50 hover-opacity-100 transition-all">
+        <button id="toggle-animations" class="btn btn-sm btn-outline-secondary text-light transition-all" style="background: rgba(10, 3, 5, 0.85);">
             <i class="bi bi-cpu me-1"></i> <span id="anim-text">Disable Animations</span>
         </button>
     </div>
-    <canvas id="matrix-bg"></canvas>
+    <canvas id="matrix-bg" aria-hidden="true"></canvas>
     <div class="card animate-fade-in shadow-lg" style="width: 100%; max-width: 420px; z-index: 1;">
         <div class="card-header text-center pt-5 pb-4 border-0">
             <h2 class="navbar-brand fs-1 mb-0" data-text="RAuth">RAuth</h2>
@@ -117,8 +117,11 @@
             </div>
         </div>
     </div>
-    <script src="/static/js/matrix.js"></script>
+    <canvas id="fg-bleed" aria-hidden="true" style="position: fixed; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none;"></canvas>
+    <!-- login.js first: it hides the background for visitors who turned animations off -->
     <script src="/static/js/login.js"></script>
+    <script src="/static/js/rauth-bg.js"></script>
+    <script src="/static/js/login-bg.js"></script>
 </body>
 </html>
 {{end}}
