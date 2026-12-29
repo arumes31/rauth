@@ -27,6 +27,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Docs: tested [backup and restore](docs/deployment.md#backup-and-restore) steps, and how to give the proxy a fixed address for `TRUSTED_PROXIES`.
 
 ### Changed
+- Login: a new red animated background (`rauth-bg.js`), glowing veins over a dark nebula, replaces the falling letters. It lowers its own resolution and frame rate on slow machines and falls back to hex streams without a GPU. The animation switch and the reduced-motion setting still turn it off. See [docs/background.md](docs/background.md).
 - README reworked into a short landing page; the full reference moved to [`docs/`](docs/README.md).
 - Console: one unlock covers Public Access, IP Feeds and the WAF.
 - Console: deleting a user or changing an email address needs the admin's step-up, and a change of groups or admin rights ends that user's sessions.
