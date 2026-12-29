@@ -118,9 +118,10 @@
         </div>
     </div>
     <canvas id="fg-bleed" aria-hidden="true" style="position: fixed; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none;"></canvas>
+    <!-- login.js first: it hides the background for visitors who turned animations off -->
+    <script src="/static/js/login.js"></script>
     <script src="/static/js/rauth-bg.js"></script>
     <script src="/static/js/login-bg.js"></script>
-    <script src="/static/js/login.js"></script>
 </body>
 </html>
 {{end}}

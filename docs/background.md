@@ -22,7 +22,7 @@ The live look is `plasma-veins` with a faint `crimson-nebula` over it. To change
 | `overflow.bloom` | `0.65` | 0 to 1.5, glow around bright parts |
 | `overflow.edge` | `0.5` | 0 to 1. How far the picture extends past the canvas (0.5 is 10 % on each side), and how many particles leave the card's border |
 | `overflow.chromaticBleed` | `0.25` | 0 to 1, red ghosts that move apart on an impact |
-| `overflow.bufferSpill` | `true` | Occasional bursts of hex fragments, also on a click |
+| `overflow.bufferSpill` | `true` | A burst of hex fragments on a click |
 | `foregroundCanvas`, `foregroundTarget` | none | A canvas above the card and the card's selector. Particles leave the card outwards; the inside of the card is always kept clear. |
 | `interactive` | `true` | React to the pointer |
 | `maxFps`, `maxPixelRatio` | `60`, `2` | Upper limits |

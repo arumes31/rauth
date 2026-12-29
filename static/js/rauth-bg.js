@@ -90,7 +90,7 @@ const css = (c, a) => `rgba(${round(c[0])},${round(c[1])},${round(c[2])},${clamp
 // ---------------------------------------------------------------- preset registry
 // 2D:     def(id, (w, h, r) => (g, t, dt, e) => draw)
 // shader: def(id, glsl [, (w, h, r) => (u, t, dt, e) => fill u])
-// e = { ink(tier, alpha, offset), spike(x, y, strength), mx, my, on }
+// e = { ink(tier, alpha, offset), mx, my, on }
 const PRESETS = new Map();
 function def(id, make, uniforms) {
     PRESETS.set(id, { id, make, uniforms, shader: typeof make === 'string' });
@@ -250,8 +250,8 @@ function mount(target, options = {}) {
     const buffer = () => { const c = document.createElement('canvas'), g = c.getContext('2d'); return { c, g }; };
     const frame = buffer(), glow = [buffer(), buffer(), buffer(), buffer()];
     const mouse = { x: 0, y: 0, on: false }, rand = rng(0xA11CE), motion = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)');
-    let W = 0, H = 0, k = 1, layers = [], raf = 0, last = 0, time = 0, paused = false, dead = false, energy = 0;
-    let quality = 0, slow = 0, frames = 0, fps = 0, cost = 0, hot = null, spill = null, nextSpill = 6, sparks = [];
+    let W = 0, H = 0, k = 1, layers = [], raf = 0, last = 0, ticked = 0, time = 0, paused = false, dead = false, energy = 0;
+    let quality = 0, slow = 0, frames = 0, fps = 0, cost = 0, spill = null, sparks = [];
 
     const still = () => cfg.reducedMotion !== 'ignore' && !!motion && motion.matches;
     const lutFor = (l) => makeLut(palette(l.drift || cfg.colorDrift.palette));
@@ -292,14 +292,12 @@ function mount(target, options = {}) {
         if (l.sized !== k) { l.trail.c.width = max(1, round(pw / 2)); l.trail.c.height = max(1, round(ph / 2)); l.sized = k; }
         const step = dt * c.speed, dr = cfg.colorDrift; l.t += step;
         const wob = time * dr.speed * c.driftSpeed, phase = c.driftOffset + (dr.enabled ? wob * 0.1 + 0.05 * sin(wob * 0.9 + c.driftOffset * TAU) : 0);
-        const X = (x) => x * c.scale - over * W, Y = (y) => y * c.scale - over * H;
         const e = {
             ink: (tier, a = 1, off = 0) => css(tone(l.lut, phase + off, tier), a), on: mouse.on && cfg.interactive,
             mx: (mouse.x + over * W) / c.scale, my: (mouse.y + over * H) / c.scale,
-            spike: (x, y, s) => { energy = min(1, energy + s * 0.5 * c.opacity); hot = { x: X(x), y: Y(y), s }; },
         };
         g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, pw, ph);
-        if (p.shader) shade(l, p, step, phase, e, over);
+        if (p.shader) shade(l, p, step, phase, e);
         else {
             g.save(); g.setTransform(k * c.scale, 0, 0, k * c.scale, -over * W * k, -over * H * k); g.lineCap = g.lineJoin = 'round';
             l.run(g, l.t, step, e); g.restore();
@@ -307,7 +305,7 @@ function mount(target, options = {}) {
         trail(l, dt);
     }
 
-    function shade(l, p, step, phase, e, over) {
+    function shade(l, p, step, phase, e) {
         const { gl, canvas: gc } = GL, pr = program(p), pw = frame.c.width, ph = frame.c.height;
         if (gc.width < pw || gc.height < ph) { gc.width = max(gc.width, pw); gc.height = max(gc.height, ph); }
         if (l.run) l.run(l.uni, l.t, step, e);
@@ -335,7 +333,7 @@ function mount(target, options = {}) {
         const o = cfg.overflow, pw = canvas.width, ph = canvas.height; if (!o.bloom && !o.chromaticBleed) return;
         let src = canvas;
         for (const b of glow) { b.g.globalCompositeOperation = 'copy'; b.g.drawImage(src, 0, 0, b.c.width, b.c.height); src = b.c; }
-        if (o.chromaticBleed) { // two ghosts of the picture, further apart on a threat spike
+        if (o.chromaticBleed) { // two ghosts of the picture, further apart on an impact
             const s = (1.2 + energy * 13 * o.chromaticBleed) * k; main.globalCompositeOperation = 'lighter'; main.globalAlpha = o.chromaticBleed * (0.16 + energy * 0.5);
             main.drawImage(glow[0].c, -s, 0, pw, ph); main.drawImage(glow[0].c, s, s * 0.3, pw, ph);
         }
@@ -351,7 +349,6 @@ function mount(target, options = {}) {
         energy = min(1, energy + 0.4 * s);
     }
     function drawSpill(dt) {
-        if (cfg.overflow.bufferSpill && (nextSpill -= dt) < 0) { nextSpill = 7 + rand() * 9; if (hot) burst(hot.x, hot.y, 0.7); }
         if (!spill) return;
         spill.age += dt / 0.95; const p = spill.age; if (p >= 1) { spill = null; return; }
         const { x, y, s } = spill, env = sin(PI * pow(p, 0.6)) * s, lut = layers[0].lut, ph = time * 0.05; // out fast, then snapped back
@@ -418,19 +415,21 @@ function mount(target, options = {}) {
     function tick(now) {
         raf = 0; if (dead || paused) return;
         raf = requestAnimationFrame(tick);
-        const gap = 1000 / min(cfg.maxFps, QUALITY_FPS[quality]), ms = now - last;
+        const gap = 1000 / min(cfg.maxFps, QUALITY_FPS[quality]), ms = now - last, step = now - ticked;
+        ticked = now;
         if (ms < gap - 2) return;
         last = now;
         if (!canvas.getClientRects().length || !resize()) return; // hidden by the page
         const t0 = performance.now(); draw(min(ms, 50) / 1000); cost = lerp(cost, performance.now() - t0, 0.1);
         fps = fps ? lerp(fps, 1000 / ms, 0.06) : 1000 / ms;
-        // Guard: after two slow seconds, draw fewer pixels. The cap keeps one long gap, as after a hidden tab, from counting.
-        if (++frames > 45) { slow = ms > gap * 1.45 ? slow + min(ms, 250) : max(0, slow - ms * 0.6); if (slow > 2000 && quality < QUALITY.length - 1) { quality++; slow = 0; frames = 0; } }
+        // Guard: after two slow seconds, draw fewer pixels. It measures callbacks, not drawn frames, because the frame cap
+        // skips callbacks on purpose, on a 75 Hz display every second one. The limit keeps one long gap, as after a hidden tab, from counting.
+        if (++frames > 45) { slow = step > gap * 1.45 ? slow + min(step, 250) : max(0, slow - ms * 0.6); if (slow > 2000 && quality < QUALITY.length - 1) { quality++; slow = 0; frames = 0; } }
     }
     function start() {
         cancelAnimationFrame(raf); raf = 0; if (dead || paused) return;
         if (still()) { if (resize()) for (let i = 0; i < 45; i++) draw(1 / 30); if (fctx) fctx.clearRect(0, 0, fg.width, fg.height); return; } // one settled picture
-        last = performance.now(); raf = requestAnimationFrame(tick);
+        last = ticked = performance.now(); raf = requestAnimationFrame(tick);
     }
 
     const onMove = (ev) => { const b = canvas.getBoundingClientRect(); mouse.x = ev.clientX - b.left; mouse.y = ev.clientY - b.top; mouse.on = mouse.x >= 0 && mouse.y >= 0 && mouse.x <= b.width && mouse.y <= b.height && ev.pointerType !== 'touch'; };

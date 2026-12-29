@@ -116,6 +116,11 @@ test("four layers fuse, extra ones are dropped, and update keeps the rest of the
   assert.equal(listeners.pointermove, undefined, "destroy removes its listeners");
 });
 
+test("login.js runs before the background, so a visitor's opt-out applies first", () => {
+  const html = readFileSync(new URL("../templates/login.html", import.meta.url), "utf8");
+  assert.ok(html.indexOf("js/login.js") > 0 && html.indexOf("js/login.js") < html.indexOf("js/login-bg.js"));
+});
+
 test("bad input is refused, a missing canvas is not an error", () => {
   assert.equal(RB.mount("#missing"), null);
   assert.throws(() => RB.mount(canvas("main"), { layers: [{ preset: "nope" }] }), RangeError);
@@ -126,6 +131,13 @@ for (const ms of [90, 300]) test(`the guard lowers resolution when every frame t
   const bg = RB.mount(canvas("main"), { layers: [{ preset: "hex-glyph-tide" }] });
   for (let i = 0; i < 300; i++) { now += ms; frame(now); }
   assert.equal(bg.stats.quality, 0.4);
+  bg.destroy();
+});
+
+for (const hz of [60, 75, 144]) test(`a healthy ${hz} Hz display keeps full resolution`, () => {
+  const bg = RB.mount(canvas("main"), { layers: [{ preset: "hex-glyph-tide" }] });
+  for (let i = 0; i < hz * 12; i++) { now += 1000 / hz; frame(now); }
+  assert.equal(bg.stats.quality, 1);
   bg.destroy();
 });
 
