@@ -15,7 +15,10 @@ function context(canvas) {
       if (k in o) return o[k];
       return (...args) => {
         for (const a of args) if (typeof a === "number" && !Number.isFinite(a)) assert.fail(`${String(k)}(${args})`);
+        if (k === "arc" || k === "ellipse") assert.ok(args[2] >= 0 && (k === "arc" || args[3] >= 0), `${k} with a negative radius`);
+        if (k === "createRadialGradient") assert.ok(args[2] >= 0 && args[5] >= 0, "gradient with a negative radius");
         if (k === "save") depth++;
+        if (k === "fillRect" && canvas.tag === "main" && o.globalCompositeOperation === "destination-over") assert.equal(o.globalAlpha, 1, "the ground must be opaque");
         if (k === "restore") assert.ok(--depth >= 0, "restore without save");
         if (k === "fillRect" && canvas.tag !== "main" && o.globalCompositeOperation === "source-over") opaqueFills++;
         return String(k).startsWith("create") ? gradient : undefined;
@@ -75,6 +78,13 @@ for (const p of RB.presets.filter((p) => !p.shader)) {
   });
 }
 
+test("every 2D preset survives a small canvas at the largest scale", () => {
+  for (const p of RB.presets.filter((p) => !p.shader)) {
+    const bg = RB.mount(canvas("main"), { overflow: { edge: 0 }, layers: [{ preset: p.id, scale: 4 }] });
+    run(1); bg.burst(100, 100); run(1); bg.destroy();
+  }
+});
+
 test("a palette outside the red family is pulled back to red", () => {
   colours.clear();
   const bg = RB.mount(canvas("main"), { colorDrift: { palette: ["#00FFFF", "#22C55E", "#8B5CF6"] }, layers: [{ preset: "prime-sieve" }] });
@@ -108,9 +118,25 @@ test("bad input is refused, a missing canvas is not an error", () => {
   assert.throws(() => RB.mount(canvas("main"), { layers: [{ preset: "pcb-trace", blend: "multiply" }] }), RangeError);
 });
 
-test("the guard lowers resolution and frame rate when frames stay slow", () => {
+for (const ms of [90, 300]) test(`the guard lowers resolution when every frame takes ${ms} ms`, () => {
   const bg = RB.mount(canvas("main"), { layers: [{ preset: "dark-fiber" }] });
-  for (let i = 0; i < 400; i++) { now += 90; frame(now); }
+  for (let i = 0; i < 300; i++) { now += ms; frame(now); }
   assert.equal(bg.stats.quality, 0.4);
+  bg.destroy();
+});
+
+test("one long gap does not lower the resolution", () => {
+  const bg = RB.mount(canvas("main"), { maxFps: 20, layers: [{ preset: "dark-fiber" }] });
+  run(5); now += 60000; frame(now); run(1);
+  assert.equal(bg.stats.quality, 1);
+  bg.destroy();
+});
+
+test("the foreground clears the card where it is now", () => {
+  const fg = canvas("fg"), cleared = [], card = { left: 100, top: 50, width: 200, height: 150 };
+  fg.getContext("2d").clearRect = (...a) => cleared.push(a);
+  const bg = RB.mount(canvas("main"), { foregroundCanvas: fg, foregroundTarget: { getBoundingClientRect: () => card }, layers: [{ preset: "dark-fiber" }] });
+  run(1); card.top = 20; run(0.05);
+  assert.deepEqual(cleared.at(-1), [107, 27, 186, 136]);
   bg.destroy();
 });

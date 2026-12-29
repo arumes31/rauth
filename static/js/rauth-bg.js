@@ -130,8 +130,8 @@ def('cipher-sigil-orrery', 'Cipher Sigil Orrery', 0, 'Cryptographic rings turn, 
             const a0 = turn * q.k * TAU / 2, off = i * 0.09;
             stroke(g, e.ink(0.35 + lock * 0.4, 0.4 + lock * 0.4, off), 1, () => {
                 ring(g, 0, 0, q.rad + 13);
-                g.moveTo(cos(a0 + q.gap) * (q.rad - 13), sin(a0 + q.gap) * (q.rad - 13));
-                g.arc(0, 0, q.rad - 13, a0 + q.gap, a0 + q.gap + TAU * 0.8);
+                const inner = max(q.rad - 13, 0); g.moveTo(cos(a0 + q.gap) * inner, sin(a0 + q.gap) * inner);
+                g.arc(0, 0, inner, a0 + q.gap, a0 + q.gap + TAU * 0.8);
             });
             stroke(g, e.ink(0.55 + lock * 0.4, 0.55, off), 1, () => {
                 for (let j = 0; j < q.n * 2; j++) {
@@ -1005,19 +1005,23 @@ vec3 ink(float t, float o) {
 `;
 const GLSL_MAIN = `
 void main() { vec2 p = vec2(gl_FragCoord.x, uH - gl_FragCoord.y) * uK; vec3 v = fx(p, (p - .5 * uR) / min(uR.x, uR.y)); float a = clamp(v.y, 0., 1.); fragColor = vec4(ink(clamp(v.x, 0., 1.), v.z) * a, a); }`;
-let GL; // undefined: not tried yet, null: unavailable
+const CONTEXTS = new Map(); // one for hardware, one for software if asked for; null: unavailable
+let GL = null; // the one in use
 
 function openGL(software) {
-    if (GL !== undefined) return GL;
+    software = !!software;
+    if (CONTEXTS.has(software)) return (GL = CONTEXTS.get(software));
     const canvas = document.createElement('canvas');
     // Software WebGL is slower than the 2D fallback, so it counts as unavailable unless asked for.
     const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, failIfMajorPerformanceCaveat: !software });
+    CONTEXTS.set(software, null);
     if (!gl) return (GL = null);
-    canvas.addEventListener('webglcontextlost', () => { GL = undefined; }); // the next frame opens a new one
+    canvas.addEventListener('webglcontextlost', () => CONTEXTS.delete(software)); // the next frame opens a new one
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    return (GL = { gl, canvas, programs: new Map() });
+    GL = { gl, canvas, programs: new Map() }; CONTEXTS.set(software, GL);
+    return GL;
 }
 
 function program(def_) {
@@ -1084,7 +1088,7 @@ function mount(target, options = {}) {
     const frame = buffer(), glow = [buffer(), buffer(), buffer(), buffer()];
     const mouse = { x: 0, y: 0, on: false }, rand = rng(0xA11CE), motion = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)');
     let W = 0, H = 0, k = 1, layers = [], raf = 0, last = 0, time = 0, paused = false, dead = false, energy = 0;
-    let quality = 0, slow = 0, frames = 0, fps = 0, cost = 0, hot = null, spill = null, nextSpill = 6, sparks = [], card = null, cardAge = 9;
+    let quality = 0, slow = 0, frames = 0, fps = 0, cost = 0, hot = null, spill = null, nextSpill = 6, sparks = [];
 
     const still = () => cfg.reducedMotion !== 'ignore' && !!motion && motion.matches;
     const lutFor = (l) => makeLut(palette(l.drift || cfg.colorDrift.palette));
@@ -1192,7 +1196,7 @@ function mount(target, options = {}) {
             const y0 = clamp((y + dy) * k, 0, canvas.height - 1), hh = min(h * k, canvas.height - y0), w = min(W, 520) * k, x0 = clamp(x * k - w / 2, 0, max(0, canvas.width - w)), ww = min(w, canvas.width);
             if (hh > 0) { main.globalCompositeOperation = 'lighter'; main.globalAlpha = 0.5 * env; main.drawImage(canvas, x0, y0, ww, hh, x0 + dx * env * k, y0, ww, hh); }
         }
-        main.save(); main.setTransform(k, 0, 0, k, 0, 0); main.globalAlpha = 1;
+        main.globalAlpha = 1; main.save(); main.setTransform(k, 0, 0, k, 0, 0);
         const R = 40 + 210 * env, l = main.createRadialGradient(x, y, 0, x, y, R); l.addColorStop(0, css(tone(lut, ph, 0.6), 0.3 * env)); l.addColorStop(0.5, css(tone(lut, ph + 0.2, 0.4), 0.14 * env)); l.addColorStop(1, css(tone(lut, ph, 0.2), 0));
         fill(main, l, () => ring(main, x, y, R));
         for (const b of spill.bits) { font(main, b.z); main.fillStyle = css(tone(lut, ph + b.a * 0.05, 0.62 + 0.35 * env), env); main.fillText(b.c, x + cos(b.a) * b.d * env, y + sin(b.a) * b.d * env * 0.7); }
@@ -1213,7 +1217,8 @@ function mount(target, options = {}) {
     function foreground(dt) {
         if (!fg) return;
         fctx.clearRect(0, 0, fg.width, fg.height);
-        if ((cardAge += dt) > 0.5) { cardAge = 0; const el = find(cfg.foregroundTarget), a = el && el.getBoundingClientRect(), b = fg.getBoundingClientRect(); card = a && { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height }; }
+        // Measured every frame: the card moves on scroll and grows with a message, and must stay clear.
+        const el = find(cfg.foregroundTarget), a = el && el.getBoundingClientRect(), b = fg.getBoundingClientRect(), card = a && { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height };
         if (!card || !card.w) { sparks = []; return; }
         const rate = (16 + energy * 60) * (0.3 + cfg.overflow.edge * 1.4);
         for (let n = rate * dt; n > 0 && sparks.length < 110; n--) {
@@ -1255,10 +1260,9 @@ function mount(target, options = {}) {
         last = now;
         if (!canvas.getClientRects().length || !resize()) return; // hidden by the page
         const t0 = performance.now(); draw(min(ms, 50) / 1000); cost = lerp(cost, performance.now() - t0, 0.1);
-        if (ms > 250) return; // came back from a background tab
         fps = fps ? lerp(fps, 1000 / ms, 0.06) : 1000 / ms;
-        // Guard: after two slow seconds, draw fewer pixels.
-        if (++frames > 45) { slow = ms > gap * 1.45 ? slow + ms : max(0, slow - ms * 0.6); if (slow > 2000 && quality < QUALITY.length - 1) { quality++; slow = 0; frames = 0; } }
+        // Guard: after two slow seconds, draw fewer pixels. The cap keeps one long gap, as after a hidden tab, from counting.
+        if (++frames > 45) { slow = ms > gap * 1.45 ? slow + min(ms, 250) : max(0, slow - ms * 0.6); if (slow > 2000 && quality < QUALITY.length - 1) { quality++; slow = 0; frames = 0; } }
     }
     function start() {
         cancelAnimationFrame(raf); raf = 0; if (dead || paused) return;
@@ -1268,7 +1272,7 @@ function mount(target, options = {}) {
 
     const onMove = (ev) => { const b = canvas.getBoundingClientRect(); mouse.x = ev.clientX - b.left; mouse.y = ev.clientY - b.top; mouse.on = mouse.x >= 0 && mouse.y >= 0 && mouse.x <= b.width && mouse.y <= b.height && ev.pointerType !== 'touch'; };
     const onDown = (ev) => { onMove(ev); if (cfg.interactive && cfg.overflow.bufferSpill && !spill && mouse.on) burst(mouse.x, mouse.y); };
-    const onLeave = () => { mouse.on = false; }, onResize = () => { cardAge = 9; if (still()) start(); };
+    const onLeave = () => { mouse.on = false; }, onResize = () => { if (still()) start(); };
     const events = [[root, 'pointermove', onMove], [root, 'pointerdown', onDown], [root, 'resize', onResize], [document.documentElement, 'pointerleave', onLeave]];
     events.forEach(([o, n, f]) => o.addEventListener(n, f, { passive: true }));
     if (motion && motion.addEventListener) motion.addEventListener('change', start);
