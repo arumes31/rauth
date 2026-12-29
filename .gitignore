@@ -37,6 +37,9 @@ graphify-out/
 docs/plans/
 docs/superpowers/
 
+# Local background studio (docs/background.md)
+.bg-preview/
+
 .claudeignore
 .env.*
 !example.env

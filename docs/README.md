@@ -10,6 +10,7 @@
 | [Security design](security.md) | Sessions, auth generations, encryption, CSP |
 | [Monitoring](monitoring.md) | Prometheus metrics and health checks |
 | [Screenshots](screenshots.md) | The login page, console and profile |
+| [Sign-in background](background.md) | The animated login background: presets, options, adding one |
 | [Development](development.md) | Project structure, workflow, coding standards, tests |
 | [Troubleshooting](troubleshooting.md) | Cookies, passkeys, GeoIP, networking, recovery |
 
