@@ -13,8 +13,7 @@ internal/middleware/      session and admin checks, request feed capture
 internal/authstate/       PostgreSQL-backed auth state for clustered mode
 internal/cluster*/        cluster config, transport (mTLS), policy, registry, status
 internal/event*/          request-event spool, relay and store
-templates/, static/       server-rendered pages and locally hosted JS, CSS and fonts;
-                          static/js/rauth-bg.js is the sign-in background (docs/background.md)
+templates/, static/       server-rendered pages and locally hosted JS, CSS and fonts
 deploy/ha/                design notes and tooling for clustered mode
 tests/                    frontend regression tests (node --test)
 .github/workflows/        CI: tests, linters, security scans, image build and release
